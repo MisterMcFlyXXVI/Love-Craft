@@ -1,0 +1,455 @@
+:root {
+  --bone: #d8cfb8;
+  --charcoal: #181a1c;
+  --void: #0d0f11;
+  --rust: #7a3b2a;
+  --ochre: #9e8647;
+  --panel-bg: rgba(20, 22, 24, 0.92);
+}
+
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--void);
+  color: var(--bone);
+  font-family: 'Georgia', 'Times New Roman', serif;
+}
+
+.game-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+canvas.viewport-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Title Splash */
+.title-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0d0f11 url('/assets/ui/title_splash.png') center / cover no-repeat;
+}
+
+.title-card {
+  width: min(92vw, 480px);
+  padding: 20px 24px;
+  background: rgba(16, 18, 20, 0.9);
+  border: 2px solid var(--ochre);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85), inset 0 0 28px rgba(122, 59, 42, 0.25);
+  text-align: center;
+}
+
+.title-sigil {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--ochre);
+}
+
+.title-card h1 {
+  margin: 4px 0 6px;
+  font-size: clamp(1.5rem, 4vw, 2.2rem);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--bone);
+}
+
+.title-subtitle {
+  margin: 0 0 16px;
+  font-size: 0.88rem;
+  color: var(--ochre);
+  font-style: italic;
+}
+
+.btn-row {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+button.eldritch-btn {
+  background: linear-gradient(180deg, #272a2d, #181a1c);
+  color: var(--bone);
+  border: 1px solid var(--ochre);
+  padding: 8px 14px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+  letter-spacing: 0.04em;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+button.eldritch-btn:hover:not(:disabled) {
+  border-color: var(--bone);
+  background: #2f2622;
+}
+
+button.eldritch-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button.eldritch-btn.primary {
+  border-color: var(--rust);
+  background: linear-gradient(180deg, #5d2b1e, #361912);
+}
+
+/* HUD */
+.hud-top {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 15;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.hud-pill {
+  pointer-events: auto;
+  background: var(--panel-bg);
+  border: 1px solid rgba(158, 134, 71, 0.65);
+  padding: 6px 10px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.stat-meters {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.meter-bar {
+  width: 66px;
+  height: 6px;
+  background: #0d0f11;
+  border: 1px solid #444;
+  margin-top: 2px;
+}
+
+.meter-fill {
+  height: 100%;
+  transition: width 0.25s;
+}
+
+.hud-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+
+.hud-bottom {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  gap: 6px;
+  background: var(--panel-bg);
+  border: 1px solid rgba(158, 134, 71, 0.65);
+  padding: 5px 8px;
+}
+
+.tool-btn {
+  background: #1b1e20;
+  color: var(--bone);
+  border: 1px solid #474238;
+  padding: 5px 9px;
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.tool-btn.active {
+  border-color: var(--ochre);
+  background: #332c20;
+  color: #fff6dc;
+}
+
+/* Toast & Context Hint */
+.toast-banner {
+  position: absolute;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  background: rgba(20, 22, 24, 0.94);
+  border: 1px solid var(--ochre);
+  padding: 6px 14px;
+  font-size: 0.8rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+  max-width: 90vw;
+  text-align: center;
+}
+
+.toast-banner.visible {
+  opacity: 1;
+}
+
+.context-prompt {
+  position: absolute;
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  background: rgba(18, 20, 22, 0.88);
+  border: 1px solid var(--rust);
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  color: var(--bone);
+  pointer-events: none;
+}
+
+/* Fishing Overlay */
+.fishing-hud {
+  position: absolute;
+  bottom: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: min(84vw, 270px);
+  background: var(--panel-bg);
+  border: 1px solid var(--ochre);
+  padding: 8px 12px;
+  font-size: 0.78rem;
+}
+
+.fishing-track {
+  width: 100%;
+  height: 10px;
+  background: #0d0f11;
+  border: 1px solid #555;
+  margin: 4px 0;
+}
+
+.fishing-fill {
+  height: 100%;
+  background: var(--ochre);
+}
+
+/* Dialogue Box */
+.dialogue-box {
+  position: absolute;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  width: min(94vw, 660px);
+  background: linear-gradient(180deg, rgba(28, 26, 23, 0.97), rgba(16, 17, 19, 0.98));
+  border: 2px solid var(--ochre);
+  padding: 12px;
+  display: flex;
+  gap: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85);
+}
+
+.portrait-frame {
+  width: 104px;
+  height: 104px;
+  flex-shrink: 0;
+  border: 1px solid var(--rust);
+  background: #0d0f11;
+}
+
+.dialogue-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dialogue-speaker {
+  font-size: 0.92rem;
+  color: var(--ochre);
+  font-weight: bold;
+}
+
+.dialogue-text {
+  font-size: 0.84rem;
+  line-height: 1.4;
+  min-height: 44px;
+}
+
+.dialogue-choices {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Modal Panels (Inventory, Crafting, Reliquary, Tithes) */
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background: rgba(8, 10, 12, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.modal-panel {
+  width: min(94vw, 620px);
+  max-height: 86vh;
+  overflow-y: auto;
+  background: #1a1816 url('/assets/ui/parchment_frame.png') center / cover no-repeat;
+  background-blend-mode: multiply;
+  border: 2px solid var(--ochre);
+  padding: 16px;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.9);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(158, 134, 71, 0.45);
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--ochre);
+  letter-spacing: 0.06em;
+}
+
+.grid-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.card-tile {
+  background: rgba(20, 22, 24, 0.86);
+  border: 1px solid #4e4637;
+  padding: 8px;
+  font-size: 0.76rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* Touch Controls */
+.touch-controls {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  pointer-events: none;
+  display: none;
+}
+
+.touch-controls.enabled {
+  display: block;
+}
+
+.joystick-base {
+  position: absolute;
+  left: 16px;
+  bottom: 58px;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  border: 1px solid rgba(158, 134, 71, 0.65);
+  background: rgba(18, 20, 22, 0.45);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  margin-left: -17px;
+  margin-top: -17px;
+  border-radius: 50%;
+  background: rgba(216, 207, 184, 0.65);
+  border: 1px solid var(--ochre);
+}
+
+.touch-action-btn {
+  position: absolute;
+  right: 18px;
+  bottom: 66px;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(122, 59, 42, 0.8);
+  border: 2px solid var(--ochre);
+  color: var(--bone);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: bold;
+  pointer-events: auto;
+}
+
+/* Compact 480x320 landscape & narrow mobile screens */
+@media (max-width: 720px), (max-height: 400px) {
+  .hud-pill {
+    padding: 4px 7px;
+    font-size: 0.68rem;
+  }
+  .meter-bar {
+    width: 46px;
+  }
+  button.eldritch-btn {
+    padding: 5px 9px;
+    font-size: 0.72rem;
+  }
+  .dialogue-box {
+    bottom: 44px;
+    padding: 8px;
+  }
+  .portrait-frame {
+    width: 72px;
+    height: 72px;
+  }
+  .hud-bottom {
+    bottom: 4px;
+    padding: 3px 6px;
+  }
+  .tool-btn {
+    padding: 4px 6px;
+    font-size: 0.68rem;
+  }
+}

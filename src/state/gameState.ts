@@ -1,0 +1,398 @@
+import { ITEMS, NPCS } from '../data/catalog';
+import {
+  ChoreType,
+  NpcRuntime,
+  PlacedProp,
+  SaveState,
+  SceneLocation,
+  TideLevel,
+  TimePhase,
+  WorldPickup,
+} from '../types';
+
+export const SAVE_KEY = 'drowned_hollow_save_v1';
+
+export type TileKind =
+  | 'grass'
+  | 'cobble'
+  | 'sand'
+  | 'shallow_water'
+  | 'deep_water'
+  | 'plank'
+  | 'cliff'
+  | 'bridge_gap'
+  | 'incline_gap'
+  | 'wood_floor'
+  | 'stone_floor'
+  | 'wall';
+
+export const PENINSULA_W = 36;
+export const PENINSULA_H = 28;
+export const INTERIOR_W = 14;
+export const INTERIOR_H = 12;
+
+export const SANCTUM_DOOR = { tx: 13, ty: 12 };
+export const RELIQUARY_DOOR = { tx: 20, ty: 12 };
+export const WORKBENCH_POS = { tx: 15, ty: 13 };
+export const LIGHTHOUSE_POS = { tx: 7, ty: 8 };
+export const SUNKEN_BOAT_POS = { tx: 10, ty: 22 };
+export const SANCTUM_MIRROR_POS = { tx: 7, ty: 2 };
+export const SANCTUM_REST_POS = { tx: 3, ty: 3 };
+export const INTERIOR_EXIT_POS = { tx: 7, ty: 10 };
+
+export const PUDDLES: Array<{ tx: number; ty: number }> = [
+  { tx: 14, ty: 15 },
+  { tx: 18, ty: 15 },
+  { tx: 11, ty: 19 },
+  { tx: 22, ty: 19 },
+];
+
+export function buildPeninsulaGrid(): TileKind[][] {
+  const g: TileKind[][] = Array.from({ length: PENINSULA_H }, () =>
+    Array.from({ length: PENINSULA_W }, () => 'grass' as TileKind)
+  );
+
+  for (let y = 0; y < PENINSULA_H; y++) {
+    for (let x = 0; x < PENINSULA_W; x++) {
+      // Perimeter ocean
+      if (x <= 1 || x >= PENINSULA_W - 2 || y >= PENINSULA_H - 3) {
+        g[y][x] = 'deep_water';
+        continue;
+      }
+      // South & East shoreline sand
+      if (y >= 20 || (x >= 28 && y >= 10)) {
+        g[y][x] = y >= 23 || x >= 31 ? 'shallow_water' : 'sand';
+      }
+      // West tidepool cove
+      if (x >= 2 && x <= 6 && y >= 17 && y <= 22) {
+        g[y][x] = x <= 3 || y >= 21 ? 'shallow_water' : 'sand';
+      }
+      // North chasm & Eldritch Ridge
+      if (y === 6 || y === 7) {
+        g[y][x] = x === 17 || x === 18 ? 'bridge_gap' : 'deep_water';
+      } else if (y < 6) {
+        g[y][x] = x >= 6 && x <= 29 && y >= 1 ? 'grass' : 'cliff';
+      }
+    }
+  }
+
+  // Cobblestone Village Plaza & Roads
+  for (let y = 11; y <= 16; y++) {
+    for (let x = 11; x <= 23; x++) {
+      g[y][x] = 'cobble';
+    }
+  }
+  for (let y = 8; y <= 19; y++) {
+    g[y][17] = 'cobble';
+    g[y][18] = 'cobble';
+  }
+  for (let x = 8; x <= 25; x++) {
+    g[13][x] = 'cobble';
+    g[14][x] = 'cobble';
+  }
+
+  // East Tidepool Incline cliff step
+  for (let y = 15; y <= 19; y++) {
+    g[y][27] = y === 16 ? 'incline_gap' : 'cliff';
+  }
+
+  // Fishing Pier & Broker Dock
+  for (let x = 24; x <= 29; x++) {
+    g[11][x] = 'plank';
+  }
+  for (let y = 21; y <= 25; y++) {
+    g[y][24] = 'plank';
+  }
+  g[25][25] = 'plank';
+
+  // Lighthouse headland path
+  for (let y = 8; y <= 13; y++) {
+    g[y][8] = 'cobble';
+  }
+  g[8][7] = 'cliff';
+  g[9][7] = 'cliff';
+
+  return g;
+}
+
+export function buildInteriorGrid(kind: 'sanctum' | 'reliquary'): TileKind[][] {
+  const floor: TileKind = kind === 'sanctum' ? 'wood_floor' : 'stone_floor';
+  const g: TileKind[][] = Array.from({ length: INTERIOR_H }, () =>
+    Array.from({ length: INTERIOR_W }, () => floor)
+  );
+  for (let y = 0; y < INTERIOR_H; y++) {
+    for (let x = 0; x < INTERIOR_W; x++) {
+      if (y <= 1 || y === INTERIOR_H - 1 || x === 0 || x === INTERIOR_W - 1) {
+        g[y][x] = 'wall';
+      }
+    }
+  }
+  g[INTERIOR_H - 1][INTERIOR_EXIT_POS.tx] = floor;
+  return g;
+}
+
+export const PENINSULA_GRID = buildPeninsulaGrid();
+export const SANCTUM_GRID = buildInteriorGrid('sanctum');
+export const RELIQUARY_GRID = buildInteriorGrid('reliquary');
+
+export function getTimePhase(minuteOfDay: number): TimePhase {
+  if (minuteOfDay >= 300 && minuteOfDay < 600) return 'dawn';
+  if (minuteOfDay >= 600 && minuteOfDay < 1020) return 'afternoon';
+  if (minuteOfDay >= 1020 && minuteOfDay < 1260) return 'dusk';
+  return 'witching';
+}
+
+export function getPhaseLabel(phase: TimePhase): string {
+  switch (phase) {
+    case 'dawn':
+      return 'Salt Dawn';
+    case 'afternoon':
+      return 'Foggy Afternoon';
+    case 'dusk':
+      return 'Blood Dusk';
+    case 'witching':
+      return 'Witching Hour';
+  }
+}
+
+export function getTideLevel(day: number, minuteOfDay: number): TideLevel {
+  const cycle = Math.sin(((day * 1440 + minuteOfDay) / 720) * Math.PI);
+  if (cycle < -0.3) return 'low';
+  if (cycle > 0.35) return 'high';
+  return 'rising';
+}
+
+export function isTileWalkable(
+  state: SaveState,
+  loc: SceneLocation,
+  tx: number,
+  ty: number
+): boolean {
+  if (loc === 'sanctum') {
+    if (tx < 1 || tx >= INTERIOR_W - 1 || ty < 2 || ty >= INTERIOR_H) return false;
+    if (ty === INTERIOR_H - 1 && tx !== INTERIOR_EXIT_POS.tx) return false;
+    const blockedByProp = state.placedProps.some(
+      (p) => p.location === 'sanctum' && p.tx === tx && p.ty === ty
+    );
+    return !blockedByProp;
+  }
+  if (loc === 'reliquary') {
+    if (tx < 1 || tx >= INTERIOR_W - 1 || ty < 2 || ty >= INTERIOR_H) return false;
+    if (ty === INTERIOR_H - 1 && tx !== INTERIOR_EXIT_POS.tx) return false;
+    // Museum display zones
+    if (tx >= 2 && tx <= 3 && ty >= 3 && ty <= 7) return false;
+    if (tx >= 10 && tx <= 11 && ty >= 3 && ty <= 7) return false;
+    if (tx >= 5 && tx <= 8 && ty === 3) return false;
+    return true;
+  }
+
+  if (tx < 0 || tx >= PENINSULA_W || ty < 0 || ty >= PENINSULA_H) return false;
+  const tile = PENINSULA_GRID[ty][tx];
+  if (tile === 'deep_water' || tile === 'cliff') return false;
+  if (tile === 'bridge_gap' && !state.bridgeUnlocked) return false;
+  if (tile === 'incline_gap' && !state.inclineUnlocked) return false;
+  if (tile === 'shallow_water' && getTideLevel(state.day, state.minuteOfDay) === 'high') {
+    return false;
+  }
+
+  // Building footprints (Sanctum at 12..14, 10..11; Reliquary at 19..21, 10..11)
+  if (tx >= 12 && tx <= 14 && ty >= 10 && ty <= 11) return false;
+  if (tx >= 19 && tx <= 21 && ty >= 10 && ty <= 11) return false;
+  if (tx === WORKBENCH_POS.tx && ty === WORKBENCH_POS.ty) return false;
+
+  const blockedByProp = state.placedProps.some(
+    (p) => p.location === 'peninsula' && p.tx === tx && p.ty === ty
+  );
+  return !blockedByProp;
+}
+
+export function isNearWater(tx: number, ty: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = Math.round(tx) + dx;
+      const ny = Math.round(ty) + dy;
+      if (nx >= 0 && nx < PENINSULA_W && ny >= 0 && ny < PENINSULA_H) {
+        const t = PENINSULA_GRID[ny][nx];
+        if (t === 'deep_water' || t === 'shallow_water') return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function createInitialState(): SaveState {
+  const npcs: Record<string, NpcRuntime> = {};
+  for (const n of NPCS) {
+    npcs[n.id] = {
+      id: n.id,
+      affinity: 1,
+      fulfilledToday: false,
+      chore: 'none',
+      tx: n.tx,
+      ty: n.ty,
+      facing: 0,
+      blinkSeed: Math.random() * 10,
+    };
+  }
+
+  const starterProps: PlacedProp[] = [
+    { uid: 'init_lantern_1', itemId: 'sunken_lantern', location: 'peninsula', tx: 16, ty: 12, rotation: 0 },
+    { uid: 'init_lantern_2', itemId: 'sunken_lantern', location: 'peninsula', tx: 19, ty: 14, rotation: 0 },
+    { uid: 'init_idol_1', itemId: 'sunken_idol', location: 'peninsula', tx: 17, ty: 3, rotation: 0 },
+    { uid: 'init_chair_1', itemId: 'warped_armchair', location: 'sanctum', tx: 4, ty: 5, rotation: 1 },
+  ];
+
+  return {
+    version: 1,
+    day: 1,
+    minuteOfDay: 420, // 7:00 AM Salt Dawn
+    sanity: 88,
+    dread: 16,
+    devotion: 12,
+    teeth: 30,
+    pearls: 1,
+    manorTier: 0,
+    bridgeUnlocked: false,
+    inclineUnlocked: false,
+    location: 'peninsula',
+    playerX: 16.5,
+    playerY: 14.5,
+    activeTool: 'hand',
+    inventory: {
+      driftwood: 3,
+      sea_glass: 2,
+      whalebone: 1,
+      sunken_lantern: 1,
+    },
+    donations: [],
+    placedProps: starterProps,
+    npcs,
+    muted: false,
+  };
+}
+
+export function loadState(): SaveState {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return createInitialState();
+    const parsed = JSON.parse(raw) as Partial<SaveState>;
+    const base = createInitialState();
+    return {
+      ...base,
+      ...parsed,
+      inventory: { ...base.inventory, ...(parsed.inventory ?? {}) },
+      npcs: { ...base.npcs, ...(parsed.npcs ?? {}) },
+      placedProps: Array.isArray(parsed.placedProps) ? parsed.placedProps : base.placedProps,
+      donations: Array.isArray(parsed.donations) ? parsed.donations : base.donations,
+    };
+  } catch {
+    return createInitialState();
+  }
+}
+
+export function saveState(state: SaveState): void {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+export function addItem(state: SaveState, itemId: string, qty = 1): void {
+  if (!ITEMS[itemId]) return;
+  state.inventory[itemId] = (state.inventory[itemId] ?? 0) + qty;
+  if (state.inventory[itemId] <= 0) delete state.inventory[itemId];
+}
+
+export function removeItem(state: SaveState, itemId: string, qty = 1): boolean {
+  const cur = state.inventory[itemId] ?? 0;
+  if (cur < qty) return false;
+  if (cur === qty) delete state.inventory[itemId];
+  else state.inventory[itemId] = cur - qty;
+  return true;
+}
+
+export function computeCompoundDevotion(state: SaveState): number {
+  let propBonus = 0;
+  for (const p of state.placedProps) {
+    propBonus += ITEMS[p.itemId]?.devotionBonus ?? 0;
+  }
+  return state.devotion + propBonus;
+}
+
+export function spawnPickups(state: SaveState): WorldPickup[] {
+  const phase = getTimePhase(state.minuteOfDay);
+  const tide = getTideLevel(state.day, state.minuteOfDay);
+  const list: WorldPickup[] = [];
+  const shoreSpots: Array<[number, number, string]> = [
+    [9, 21, 'driftwood'],
+    [12, 22, 'sea_glass'],
+    [15, 21, 'whalebone'],
+    [19, 22, 'driftwood'],
+    [22, 21, 'sea_glass'],
+    [26, 21, 'rusted_relic'],
+    [4, 19, 'sea_glass'],
+    [5, 21, 'whalebone'],
+    [13, 23, 'void_egg'],
+    [17, 2, 'void_egg'],
+    [21, 3, 'rusted_relic'],
+    [29, 17, 'void_egg'],
+  ];
+
+  shoreSpots.forEach(([tx, ty, itemId], idx) => {
+    if (itemId === 'void_egg' && phase !== 'witching' && phase !== 'dusk' && tide !== 'low') {
+      return;
+    }
+    if (ty === 23 && tide === 'high') return;
+    if (ty <= 4 && !state.bridgeUnlocked) return;
+    if (tx >= 28 && !state.inclineUnlocked) return;
+    list.push({
+      uid: `forage_${idx}_${itemId}`,
+      itemId,
+      kind: 'forage',
+      tx,
+      ty,
+      vx: 0,
+      vy: 0,
+      bobSeed: idx * 1.3,
+    });
+  });
+
+  const bugSpots: Array<[number, number, string]> = [
+    [11, 9, 'grave_moth'],
+    [23, 15, 'grave_moth'],
+    [14, 17, 'luminescent_centipede'],
+    [20, 16, 'whisper_beetle'],
+    [7, 14, 'grave_moth'],
+    [16, 4, 'whisper_beetle'],
+  ];
+
+  bugSpots.forEach(([tx, ty, itemId], idx) => {
+    if (itemId === 'whisper_beetle' && phase === 'afternoon') return;
+    if (ty <= 5 && !state.bridgeUnlocked) return;
+    list.push({
+      uid: `bug_${idx}_${itemId}`,
+      itemId,
+      kind: 'bug',
+      tx,
+      ty,
+      vx: (Math.random() - 0.5) * 0.4,
+      vy: (Math.random() - 0.5) * 0.4,
+      bobSeed: idx * 2.1,
+    });
+  });
+
+  return list;
+}
+
+export function assignChoreEffect(state: SaveState, chore: ChoreType): void {
+  if (chore === 'forage') {
+    addItem(state, 'driftwood', 1);
+    addItem(state, 'sea_glass', 1);
+  } else if (chore === 'fish') {
+    addItem(state, 'codling', 1);
+  } else if (chore === 'tend_shrines') {
+    state.devotion += 3;
+    state.sanity = Math.min(100, state.sanity + 4);
+  }
+}

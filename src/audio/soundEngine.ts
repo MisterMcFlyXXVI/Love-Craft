@@ -1,0 +1,288 @@
+import { NpcDef } from '../types';
+
+export class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private droneGain: GainNode | null = null;
+  private droneOsc1: OscillatorNode | null = null;
+  private droneOsc2: OscillatorNode | null = null;
+  private surfGain: GainNode | null = null;
+  private surfFilter: BiquadFilterNode | null = null;
+  private muted = false;
+  private started = false;
+  private lastCreakAt = 0;
+  private lastFoghornAt = 0;
+
+  public unlock(): void {
+    if (this.started) {
+      if (this.ctx?.state === 'suspended') {
+        void this.ctx.resume();
+      }
+      return;
+    }
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    this.ctx = new AudioCtx();
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = this.muted ? 0 : 0.45;
+    this.masterGain.connect(this.ctx.destination);
+
+    this.initAmbientBed();
+    this.started = true;
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.45, this.ctx.currentTime, 0.08);
+    }
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  private initAmbientBed(): void {
+    if (!this.ctx || !this.masterGain) return;
+
+    // Ocean surf filtered noise buffer
+    const len = this.ctx.sampleRate * 3;
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.02 * white) / 1.02;
+      data[i] = last * 3.2;
+    }
+    const surfSrc = this.ctx.createBufferSource();
+    surfSrc.buffer = buf;
+    surfSrc.loop = true;
+
+    this.surfFilter = this.ctx.createBiquadFilter();
+    this.surfFilter.type = 'lowpass';
+    this.surfFilter.frequency.value = 340;
+
+    this.surfGain = this.ctx.createGain();
+    this.surfGain.gain.value = 0.14;
+
+    // LFO for wave swell
+    const lfo = this.ctx.createOscillator();
+    lfo.frequency.value = 0.13;
+    const lfoGain = this.ctx.createGain();
+    lfoGain.gain.value = 180;
+    lfo.connect(lfoGain);
+    lfoGain.connect(this.surfFilter.frequency);
+    lfo.start();
+
+    surfSrc.connect(this.surfFilter);
+    this.surfFilter.connect(this.surfGain);
+    this.surfGain.connect(this.masterGain);
+    surfSrc.start();
+
+    // Sub-bass Dread drone (41Hz + 43.2Hz beating)
+    this.droneOsc1 = this.ctx.createOscillator();
+    this.droneOsc2 = this.ctx.createOscillator();
+    this.droneOsc1.type = 'sine';
+    this.droneOsc2.type = 'triangle';
+    this.droneOsc1.frequency.value = 41;
+    this.droneOsc2.frequency.value = 43.2;
+
+    const droneLP = this.ctx.createBiquadFilter();
+    droneLP.type = 'lowpass';
+    droneLP.frequency.value = 135;
+
+    this.droneGain = this.ctx.createGain();
+    this.droneGain.gain.value = 0.04;
+
+    this.droneOsc1.connect(droneLP);
+    this.droneOsc2.connect(droneLP);
+    droneLP.connect(this.droneGain);
+    this.droneGain.connect(this.masterGain);
+    this.droneOsc1.start();
+    this.droneOsc2.start();
+  }
+
+  public updateAmbience(dread: number, nowSec: number): void {
+    if (!this.ctx || !this.droneGain || !this.surfGain || this.muted) return;
+    const dNorm = Math.max(0, Math.min(1, dread / 100));
+    this.droneGain.gain.setTargetAtTime(0.03 + dNorm * 0.24, this.ctx.currentTime, 0.35);
+    if (this.droneOsc2) {
+      this.droneOsc2.frequency.setTargetAtTime(42.5 + dNorm * 3.2, this.ctx.currentTime, 0.4);
+    }
+    this.surfGain.gain.setTargetAtTime(0.11 + dNorm * 0.08, this.ctx.currentTime, 0.4);
+
+    // Occasional distant foghorn & timber creak
+    if (nowSec - this.lastFoghornAt > 26 + Math.random() * 14) {
+      this.lastFoghornAt = nowSec;
+      this.playFoghorn(dNorm);
+    }
+    if (nowSec - this.lastCreakAt > 11 + Math.random() * 9) {
+      this.lastCreakAt = nowSec;
+      this.playWoodCreak();
+    }
+  }
+
+  private playFoghorn(dNorm: number): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const filt = this.ctx.createBiquadFilter();
+    const g = this.ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc2.type = 'sawtooth';
+    osc.frequency.setValueAtTime(73.4, t);
+    osc2.frequency.setValueAtTime(73.4 * (1 + dNorm * 0.025), t);
+    osc.frequency.linearRampToValueAtTime(69.2, t + 2.8);
+
+    filt.type = 'lowpass';
+    filt.frequency.value = 240;
+
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.08 + dNorm * 0.05, t + 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3.1);
+
+    osc.connect(filt);
+    osc2.connect(filt);
+    filt.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc2.start(t);
+    osc.stop(t + 3.2);
+    osc2.stop(t + 3.2);
+  }
+
+  private playWoodCreak(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    const base = 95 + Math.random() * 40;
+    osc.frequency.setValueAtTime(base, t);
+    osc.frequency.linearRampToValueAtTime(base * 1.24, t + 0.18);
+    osc.frequency.linearRampToValueAtTime(base * 0.85, t + 0.42);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.035, t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.46);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.48);
+  }
+
+  /** Animalese-style eldritch syllable blip during NPC typewriter text */
+  public playSyllable(npc: NpcDef, char: string, dread: number): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    if (!/[a-zA-Z0-9]/.test(char)) return;
+    const t = this.ctx.currentTime;
+    const code = char.toLowerCase().charCodeAt(0);
+    const pitchMod = 0.88 + ((code % 11) / 11) * 0.28;
+    const dreadWarp = 1 + (Math.random() - 0.5) * (dread / 450);
+    const freq = npc.voicePitch * pitchMod * dreadWarp;
+
+    const osc = this.ctx.createOscillator();
+    const filt = this.ctx.createBiquadFilter();
+    const g = this.ctx.createGain();
+
+    osc.type = npc.voiceTimbre === 'choral' ? 'sine' : npc.voiceTimbre === 'sub' ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(freq * (npc.voiceTimbre === 'raspy' ? 0.84 : 1.08), t + 0.055);
+
+    filt.type = 'bandpass';
+    filt.frequency.value = npc.voiceTimbre === 'choral' ? freq * 2.2 : freq * 1.6;
+    filt.Q.value = npc.voiceTimbre === 'raspy' ? 4.5 : 2.5;
+
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.11, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.068);
+
+    osc.connect(filt);
+    filt.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.075);
+  }
+
+  public playStep(surface: 'cobble' | 'sand' | 'wood'): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = surface === 'cobble' ? 'triangle' : 'sine';
+    const base = surface === 'cobble' ? 160 : surface === 'wood' ? 115 : 85;
+    osc.frequency.setValueAtTime(base + Math.random() * 24, t);
+    osc.frequency.exponentialRampToValueAtTime(45, t + 0.05);
+    g.gain.setValueAtTime(0.045, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.06);
+  }
+
+  public playSfx(kind: 'pickup' | 'splash' | 'bite' | 'craft' | 'place' | 'sigil' | 'thunder' | 'net'): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+
+    if (kind === 'pickup' || kind === 'craft' || kind === 'sigil') {
+      const notes =
+        kind === 'sigil' ? [220, 277.18, 329.63, 440] : kind === 'craft' ? [196, 261.63, 311.13] : [330, 415.3];
+      notes.forEach((f, idx) => {
+        if (!this.ctx || !this.masterGain) return;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = kind === 'sigil' ? 'sine' : 'triangle';
+        const start = t + idx * 0.06;
+        osc.frequency.setValueAtTime(f, start);
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.linearRampToValueAtTime(0.12, start + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'sigil' ? 0.55 : 0.22));
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.6);
+      });
+      return;
+    }
+
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    if (kind === 'thunder') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(92, t);
+      osc.frequency.exponentialRampToValueAtTime(28, t + 0.9);
+      g.gain.setValueAtTime(0.24, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 1.0);
+    } else if (kind === 'bite') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(520, t);
+      osc.frequency.setValueAtTime(740, t + 0.05);
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.16);
+    } else {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(kind === 'place' ? 120 : 280, t);
+      osc.frequency.exponentialRampToValueAtTime(kind === 'splash' ? 95 : 70, t + 0.14);
+      g.gain.setValueAtTime(0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    }
+  }
+}
+
+export const soundEngine = new SoundEngine();
