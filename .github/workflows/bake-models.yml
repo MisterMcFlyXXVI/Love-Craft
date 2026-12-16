@@ -1,0 +1,76 @@
+name: Bake GameCube-style GLB models (Blender)
+
+on:
+  push:
+    paths:
+      - "scripts/bpy/**"
+      - ".github/workflows/bake-models.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Never let two bakes race each other for the same branch.
+concurrency:
+  group: bake-models-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bake-models:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install headless Blender
+        run: |
+          sudo snap install blender --classic
+          blender --version
+
+      # Builds cottage / reliquary / villager / pine_tree / altar / dock as faceted,
+      # vertex-coloured, AO-baked low-poly GLBs and validates each one (COLOR_0 present,
+      # no UVs/textures, triangle budget). Any failure exits non-zero and fails the job.
+      - name: Bake low-poly vertex-coloured GLBs
+        run: blender -b -P scripts/bpy/bake_eldritch_props.py
+
+      - name: List baked models
+        run: ls -l public/models/*.glb
+
+      - name: Commit and push baked models
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/models/*.glb
+          if git diff --staged --quiet; then
+            echo "No model changes to commit."
+          else
+            git commit -m "chore(assets): bake GameCube-style low-poly GLB models via headless Blender"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      # Pushes made with GITHUB_TOKEN do not re-trigger workflows, and public/models/** is
+      # not in the trigger paths, so this cannot loop.
+
+  verify-3d:
+    # Render the baked models in headless Chromium/WebGL and keep the screenshots.
+    needs: bake-models
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}   # tip of the branch, i.e. including the bot's bake commit
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Screenshot GC model gallery (390x844 + 480x320)
+        run: node scripts/verify_3d.mjs --page models.html
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verify-shots
+          path: verify_shots/

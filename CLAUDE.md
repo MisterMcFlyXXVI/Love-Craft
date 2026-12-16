@@ -1,0 +1,73 @@
+# Drowned Hollow (Love-Craft)
+
+A cozy coastal life-sim with creeping Lovecraftian dread. **The visual direction is a pivot from flat 2D to authentic
+Nintendo GameCube-era 3D** (think the original 2001/2002 Animal Crossing) fused with cosmic horror. The legacy 2D canvas
+renderer (`src/render/*`) is being replaced; do not extend it with new visuals.
+
+## Stack and commands
+- TypeScript + Vite + **Three.js r186** (`three`, `@types/three`). Game state/types live in `src/state`, `src/types.ts`.
+- `npm run dev` · `npm run typecheck` · `npm run build` (typecheck + vite build).
+- `npm run bake:models`: headless Blender -> `public/models/*.glb` (CI does this automatically on push).
+- `npm run verify:models` / `npm run verify:3d`: headless WebGL screenshots into `verify_shots/` (git-ignored).
+- `models.html` is the **dev-only** GC model gallery (served by `vite dev`, not part of the production build).
+
+## Agent skills (`.claude/skills/`)
+Project skills, use them: **`gc-threejs-renderer`** (how to build the look), **`bpy-glb-modeler`** (Blender GLB pipeline),
+**`webgl-visual-gate`** (screenshot + judge before push). Vendored upstream Three.js skills (`threejs-*`, see
+`.claude/skills/README.md`) supply API detail; **where they conflict with this file (PBR, shadow maps, bloom, orbit
+camera, high-poly), this file wins.**
+
+## GameCube 3D Visual Rules (strict)
+
+### 1. Camera & Rolling-Log Shader
+- **Fixed high-angle tilted perspective camera, ~48-52 degrees pitch** (default 50), fixed yaw, fov ~40. It follows the
+  player; it never orbits, zooms freely, or goes orthographic/top-down.
+- A **custom GLSL vertex shader curves the world along a subtle cylindrical "rolling log" horizon** as the player moves:
+  bend in *view space* (`mvPosition.y -= uCurve * depth^2`, default `uCurve ~ 0.0016`), so the curve is always relative to
+  the camera. Implemented in `src/render3d/gcShader.ts` (`applyGcShader`).
+- **Every material in the world uses it**, including ground, water, blob shadows and decals. Ground/water must be
+  tessellated (~1 vertex per tile) or they will not bend.
+
+### 2. Textures & Filtering
+- Painted pixel-art textures at exactly **64x64 or 128x128**: clover grass, hexagonal cobblestone plazas, weathered timber
+  planks, corrugated roofs, wide-eyed chibi villager faces.
+- **`THREE.NearestFilter` for both mag and min filter, mipmaps off** (`gcTexture()` in `src/render3d/gcMaterial.ts`).
+  Texels must look authentically GameCube, never blurry. No `LinearFilter`, no normal/roughness/metalness maps, nothing
+  larger than 128px.
+
+### 3. Geometry & Lighting
+- Chunky **low-poly faceted `.glb` meshes** with **baked vertex ambient occlusion** and vertex colours (no UVs/textures
+  on props). Flat shaded. Triangle budgets are enforced in `scripts/bpy/bake_eldritch_props.py`.
+- **Warm directional sunlight + lantern pools** (`MeshLambertMaterial`, one `DirectionalLight` + `HemisphereLight`, a few
+  warm point lights). No PBR, no real-time shadow maps, no bloom/SSAO.
+- **Soft circular blob shadows** (`makeBlobShadow`) under every character and tree.
+- **Zero flat 2D stick-figure sprites.** Characters, props and buildings are 3D meshes. (Particles and the Dread "eye"
+  overlays are the only allowed billboards.)
+
+### 4. Lovecraftian Twist (driven by Dread, `state.dread / 100` -> `uDread`)
+- **Low Dread = pure charm**: saturated, tactile GameCube diorama. Nothing may look wrong at Dread 0.
+- **Rising Dread**: progressively warp the rolling-log curvature (tighter radius + slow roll/ripple); desaturate and shift
+  vertex colours toward **sickly ochre and bone**; **open eyes on tree bark and roofs**; make **puddle/water reflections
+  lag** behind the player.
+- Do it with uniforms (`gcUniforms`, `setGcLook()`), never by recompiling materials or swapping asset sets. Base models
+  stay cheerful; the horror is applied at runtime.
+
+## Asset pipeline
+Source of truth is code: `scripts/bpy/bake_eldritch_props.py` builds `cottage`, `reliquary`, `villager`, `pine_tree`,
+`altar`, `dock` -> `public/models/*.glb`. `.github/workflows/bake-models.yml` bakes on push to `scripts/bpy/**`, validates
+(COLOR_0 present, no UVs/textures, tri budget), commits the GLBs, then runs a headless render job.
+`src/render3d/models.ts` `loadModel()` loads the GLB and **falls back to the procedural mesh in
+`src/render3d/proceduralModels.ts`** if it is missing or broken. Keep each Blender model and its procedural twin in sync
+(same palette keys and proportions). Units: 1 = one tile, origin at footprint centre on the ground.
+
+## Verification (mandatory for visual work)
+Typecheck is not enough. Before pushing any renderer/shader/model/lighting change:
+1. `npm run typecheck`
+2. `node scripts/verify_3d.mjs --page models.html --dread 0,50,100` (or `--page` the real scene)
+3. **Open the PNGs in `verify_shots/` and look at them** (checklist in `webgl-visual-gate`), at both 390x844 and 480x320.
+The scene should set `window.__GC_READY__` after its first frame and honour `?dread=N`.
+
+## Conventions
+- No new dependencies without a reason; the production bundle should stay small (three is tree-shaken per import).
+- Do not commit `verify_shots/`, `dist/`, `node_modules/`.
+- Commits that only change baked GLBs are made by CI (`chore(assets): ...`); do not hand-edit `.glb` files.

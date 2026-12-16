@@ -4,3 +4,7 @@ dist/
 *.log
 .env
 .env.*
+
+# 3D visual-gate screenshots (regenerate with npm run verify:3d)
+verify_shots/
+__pycache__/

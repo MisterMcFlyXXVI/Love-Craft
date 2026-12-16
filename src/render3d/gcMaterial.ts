@@ -1,0 +1,57 @@
+import * as THREE from 'three';
+import { applyGcShader } from './gcShader';
+
+/**
+ * GameCube-style surface: vertex colours (with baked AO) lit by simple Lambert.
+ * No specular, no PBR, no image textures. One shared instance for every prop.
+ */
+let shared: THREE.MeshLambertMaterial | null = null;
+export function gcVertexMaterial(): THREE.MeshLambertMaterial {
+  shared ??= applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  return shared;
+}
+
+/** Crisp painted-texture helper: every GC texture is 64x64 or 128x128 with NearestFilter. */
+export function gcTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
+  const size = canvas.width;
+  if (size !== canvas.height || (size !== 64 && size !== 128)) {
+    throw new Error(`GC textures must be 64x64 or 128x128, got ${canvas.width}x${canvas.height}`);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter; // no mipmaps: texels stay crisp at any distance
+  tex.generateMipmaps = false;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 1;
+  return tex;
+}
+
+let blobTex: THREE.CanvasTexture | null = null;
+/** Soft circular blob shadow that sits just above the ground beneath characters and trees. */
+export function makeBlobShadow(radius: number, opacity = 0.42): THREE.Mesh {
+  if (!blobTex) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const grad = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    grad.addColorStop(0, 'rgba(20,12,24,1)');
+    grad.addColorStop(0.55, 'rgba(20,12,24,0.7)');
+    grad.addColorStop(1, 'rgba(20,12,24,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    blobTex = new THREE.CanvasTexture(c);
+    blobTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  // Must share the rolling-log shader or shadows slide off their props as the world bends.
+  const mat = applyGcShader(new THREE.MeshBasicMaterial({
+    map: blobTex, transparent: true, opacity, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  }));
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, 20), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.012;
+  mesh.renderOrder = 1;
+  mesh.name = 'blob-shadow';
+  return mesh;
+}

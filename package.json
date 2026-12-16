@@ -7,10 +7,18 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify:3d": "node scripts/verify_3d.mjs",
+    "verify:models": "node scripts/verify_3d.mjs --page models.html",
+    "bake:models": "blender -b -P scripts/bpy/bake_eldritch_props.py"
   },
   "devDependencies": {
+    "@types/three": "^0.186.0",
+    "playwright": "^1.63.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"
+  },
+  "dependencies": {
+    "three": "^0.186.1"
   }
 }
