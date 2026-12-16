@@ -192,8 +192,8 @@ export class FishFx {
       v.group.position.set(s.x, WATER_Y, s.y);
       v.group.rotation.y = -s.heading + swim * (s.mode === 'flee' ? 0.22 : 0.07);
       const len = s.len * pulse;
-      v.mesh.scale.set(len * 1.02, 1, len * 1.02);
-      const base = s.size === 'anomaly' ? 0.82 + Math.sin(t * 2.6 + s.seed) * 0.16 : 0.9;
+      v.mesh.scale.set(len * 1.4, 1, len * 1.4);
+      const base = s.size === 'anomaly' ? 0.86 + Math.sin(t * 2.6 + s.seed) * 0.14 : 1;
       v.mat.opacity = Math.max(0, Math.min(1, s.alpha)) * base;
     }
     for (const [id, v] of this.shadows) if (!seen.has(id)) { this.group.remove(v.group); v.mat.dispose(); this.shadows.delete(id); }
@@ -259,14 +259,14 @@ export class FishFx {
       this.heldGroup.clear();
       const obj = fishMesh(res.fishId);
       const len = fishDisplayLength(res.fishId, true);
-      obj.scale.setScalar(len);
+      obj.scale.setScalar(len * 1.7);
       this.heldGroup.add(obj);
       this.held = { id: res.fishId, obj };
     }
     const pop = Math.min(1, res.t / 0.35);
     const ease = 1 - Math.pow(1 - pop, 3) + Math.sin(pop * Math.PI) * 0.22;
     this.heldGroup.visible = true;
-    this.heldGroup.position.set(player.x, 1.95 + Math.sin(t * 3) * 0.04, player.z);
+    this.heldGroup.position.set(player.x, 2.25 + Math.sin(t * 3) * 0.04, player.z);
     this.heldGroup.scale.setScalar(Math.max(0.01, ease));
     this.heldGroup.rotation.set(0.15, t * 1.4, 0.35 * Math.sin(t * 2.2));
     // choir-gilled coelacanth: the held fish trembles to its chord

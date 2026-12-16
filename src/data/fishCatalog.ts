@@ -66,9 +66,9 @@ export const DRIFTWOOD_ROD_NAME = 'Driftwood Rod';
 export const ROD_NAMES = [DRIFTWOOD_ROD_NAME, ROD_ITEMS.barnacle_iron_rod.name, ROD_ITEMS.abyssal_sinew_rod.name];
 /** Hook window in seconds, lure radius in tiles and the share of rarer shadows that follow, per rod tier. */
 export const ROD_STATS = [
-  { window: 0.55, lure: 3.8 },
-  { window: 0.78, lure: 4.6 },
-  { window: 1.0, lure: 5.4 },
+  { window: 0.75, lure: 3.8 },
+  { window: 0.95, lure: 4.6 },
+  { window: 1.2, lure: 5.4 },
 ];
 
 const f = (d: Omit<FishDef, 'tides'> & { tides?: FishDef['tides'] }): FishDef => d;

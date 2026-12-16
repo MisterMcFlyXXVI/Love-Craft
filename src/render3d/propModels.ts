@@ -112,7 +112,7 @@ export function displayTank(): THREE.Mesh {
   const k = new Kit();
   k.box([0.7, 0.14, 0.7], [0, 0.07, 0], '#2d3134').box([0.6, 0.06, 0.6], [0, 0.17, 0], '#3f6a72');
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box([0.06, 0.8, 0.06], [sx * 0.3, 0.55, sz * 0.3], '#9e8647');
-  k.box([0.72, 0.08, 0.72], [0, 0.97, 0], '#9e8647');
+  for (const sx of [-1, 1]) { k.box([0.72, 0.06, 0.08], [0, 0.97, sx * 0.32], '#9e8647'); k.box([0.08, 0.06, 0.72], [sx * 0.32, 0.97, 0], '#9e8647'); }
   return k.build();
 }
 

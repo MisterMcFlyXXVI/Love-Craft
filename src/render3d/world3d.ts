@@ -700,11 +700,11 @@ export class World3D {
       if (perTank[tank] >= 3) return;
       const slot = perTank[tank]++;
       const obj = fishMesh(id);
-      obj.scale.setScalar(fishDisplayLength(id, false));
+      obj.scale.setScalar(fishDisplayLength(id, false) * 1.5);
       const horror = ITEMS[id]?.rarity === 'eldritch';
       const cz = 3.5 + tank * 1.2;
       this.reliquaryContent.add(obj);
-      this.tankFish.push({ obj, cx: 3.0, cz, r: 0.12 + slot * 0.02, seed: n * 1.7 + slot, horror, speed: 0.5 + slot * 0.18, baseY: 0.42 + slot * 0.2 });
+      this.tankFish.push({ obj, cx: 3.0, cz, r: 0.1 + slot * 0.025, seed: n * 1.7 + slot, horror, speed: 0.5 + slot * 0.18, baseY: 0.4 + slot * 0.18 });
     });
     // Specimen jars: pinned critters hover inside
     wing('entomology').slice(0, 4).forEach((id, i) => {

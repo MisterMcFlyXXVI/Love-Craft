@@ -556,7 +556,7 @@ button.eldritch-btn.primary {
   .season-dot { width: 6px; height: 6px; }
   .fishing-hud { bottom: 30px; padding: 2px 8px; font-size: 0.56rem; width: min(50vw, 220px); }
   .fishing-track { height: 6px; margin: 2px 0; }
-  .catch-card { bottom: auto; top: 4px; left: 4px; transform: none; width: 190px; padding: 3px 7px; }
+  .catch-card { bottom: 34px; top: auto; left: 4px; transform: none; width: 190px; padding: 3px 7px; }
   .catch-name { font-size: 0.74rem; margin: 0; } .catch-size { font-size: 0.58rem; } .catch-quip { font-size: 0.54rem; margin: 1px 0; } .catch-hint { display: none; }
   .catch-top { min-height: 0; } .catch-new, .catch-record { font-size: 0.5rem; padding: 0 3px; }
 }
