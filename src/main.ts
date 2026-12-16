@@ -1,6 +1,7 @@
 import './ui/style.css';
 import { soundEngine } from './audio/soundEngine';
 import { ITEMS, NPCS, RECIPES } from './data/catalog';
+import { DAYS_PER_SEASON, FISH_BY_ID, ROD_NAMES, SEASON_INFO, SEASON_ORDER } from './data/fishCatalog';
 import { RenderContext, World3D } from './render3d/world3d';
 import {
   addItem,
@@ -8,6 +9,8 @@ import {
   computeCompoundDevotion,
   createInitialState,
   getPhaseLabel,
+  getSeason,
+  getSeasonDay,
   getTideLevel,
   getTimePhase,
   INTERIOR_EXIT_POS,
@@ -22,10 +25,13 @@ import {
   SANCTUM_REST_POS,
   SAVE_KEY,
   saveState,
+  setSeason,
   spawnPickups,
   WORKBENCH_POS,
 } from './state/gameState';
-import { ChoreType, FishingState, LurkerEntity, SaveState, ToolId, WorldPickup } from './types';
+import { FishSim, SimEnv, SimEvent } from './state/fishSim';
+import { CatchResult, ChoreType, LurkerEntity, SaveState, Season, ToolId, WorldPickup } from './types';
+import { GuideTab, guideCounts, renderFieldGuide } from './ui/fieldGuide';
 import { PortraitOverlay } from './ui/portraitCanvas';
 
 const root = document.getElementById('app')!;
@@ -49,7 +55,8 @@ root.innerHTML = `
 
     <div class="hud-top" id="hud-top" style="display:none;">
       <div class="hud-pill">
-        <div id="hud-clock">Day 1 · Salt Dawn · Low Tide</div>
+        <div id="hud-season"><span class="season-dot" id="season-dot"></span><span id="val-season">Salt Fog Spring</span> · Day <b id="val-day">1</b> <i id="val-seasonday">(1/7)</i></div>
+        <div id="hud-clock">07:00 · Salt Dawn · Low Tide</div>
         <div class="stat-meters">
           <div>
             Sanity <span id="val-sanity">88</span>%
@@ -71,6 +78,7 @@ root.innerHTML = `
         <button class="eldritch-btn" id="btn-sigil">Sigil (Q)</button>
         <button class="eldritch-btn" id="btn-mute">Mute</button>
         <button class="eldritch-btn" id="btn-save">Save</button>
+        <button class="eldritch-btn" id="btn-season" style="display:none;">Season ▸ (T)</button>
       </div>
     </div>
 
@@ -80,7 +88,14 @@ root.innerHTML = `
     <div class="fishing-hud" id="fishing-hud" style="display:none;">
       <div id="fishing-label">Waiting for a bite...</div>
       <div class="fishing-track"><div class="fishing-fill" id="fishing-progress" style="width:0%;"></div></div>
-      <div class="fishing-track"><div class="fishing-fill" id="fishing-tension" style="width:20%;background:#7a3b2a;"></div></div>
+    </div>
+
+    <div class="catch-card" id="catch-card" style="display:none;">
+      <div class="catch-top"><span class="catch-new" id="catch-new">NEW!</span><span class="catch-record" id="catch-record">Record!</span></div>
+      <div class="catch-name" id="catch-name"></div>
+      <div class="catch-size" id="catch-size"></div>
+      <div class="catch-quip" id="catch-quip"></div>
+      <div class="catch-hint">E · Space · Click to continue</div>
     </div>
 
     <div class="dialogue-box" id="dialogue-box" style="display:none;">
@@ -107,7 +122,7 @@ root.innerHTML = `
     <div class="hud-bottom" id="hud-bottom" style="display:none;">
       <button class="tool-btn active" data-tool="hand">1 Hand</button>
       <button class="tool-btn" data-tool="net">2 Net</button>
-      <button class="tool-btn" data-tool="rod">3 Rod</button>
+      <button class="tool-btn" data-tool="rod" id="tool-rod">3 Rod</button>
       <button class="tool-btn" data-tool="lantern">4 Lantern</button>
       <button class="tool-btn" id="btn-rotate-prop" style="display:none;">Rotate (R)</button>
       <button class="tool-btn" id="btn-cancel-place" style="display:none;">Cancel</button>
@@ -151,20 +166,16 @@ let lastSpawnCheck = 0;
 let placementItemId: string | null = null;
 let placementRotation: 0 | 1 | 2 | 3 = 0;
 let activeModal: 'inventory' | 'craft' | 'museum' | null = null;
+let lastSeason: Season | null = null;
 
 const history: Array<{ x: number; y: number; t: number; facing: number }> = [];
 
-const fishing: FishingState = {
-  active: false,
-  phase: 'waiting',
-  bobX: 0,
-  bobY: 0,
-  waitTimer: 0,
-  biteTimer: 0,
-  tension: 25,
-  progress: 0,
-  targetFishId: 'codling',
-};
+const sim = new FishSim();
+const fishing = sim.fishing;
+let playerMoving = false;
+let playerSprinting = false;
+let lastScareSfx = 0;
+let museumTab: 'donate' | GuideTab = 'donate';
 
 // Active Dialogue state
 let activeDialogueNpcId: string | null = null;
@@ -198,6 +209,21 @@ function showToast(msg: string): void {
   toastTimer = 3.2;
 }
 
+function simEnv(): SimEnv {
+  return {
+    px: state.playerX,
+    py: state.playerY,
+    moving: playerMoving,
+    sprint: playerSprinting,
+    dread: state.dread,
+    season: getSeason(state),
+    phase: getTimePhase(state.minuteOfDay),
+    tide: getTideLevel(state.day, state.minuteOfDay),
+    rodTier: state.rodTier,
+    onPeninsula: state.location === 'peninsula',
+  };
+}
+
 function beginGame(reset: boolean): void {
   soundEngine.unlock();
   if (reset) {
@@ -208,6 +234,10 @@ function beginGame(reset: boolean): void {
   }
   soundEngine.setMuted(state.muted);
   pickups = spawnPickups(state);
+  sim.cancel();
+  sim.shadows = [];
+  lastSeason = getSeason(state);
+  refreshRodButton();
   started = true;
   titleScreen.style.display = 'none';
   hudTop.style.display = 'flex';
@@ -239,7 +269,7 @@ window.addEventListener('keydown', (e) => {
     if (activeModal) closeModal();
     else if (activeDialogueNpcId) closeDialogue();
     else if (placementItemId) cancelPlacement();
-    else if (fishing.active) fishing.active = false;
+    else if (fishing.active) sim.cancel();
     return;
   }
   if (activeModal || activeDialogueNpcId) {
@@ -256,13 +286,16 @@ window.addEventListener('keydown', (e) => {
   else if (k === '4') selectTool('lantern');
   else if (k === 'i') openModal('inventory');
   else if (k === 'c') openModal('craft');
-  else if (k === 'm') openModal('museum');
+  else if (k === 'm') { museumTab = 'donate'; openModal('museum'); }
+  else if (k === 'g') { museumTab = 'fish'; openModal('museum'); }
+  else if (k === 't') advanceSeason();
   else if (k === 'q') triggerElderSigil();
   else if (k === 'r' && placementItemId) {
     placementRotation = ((placementRotation + 1) % 4) as 0 | 1 | 2 | 3;
     showToast('Rotated prop');
   } else if (k === 'e' || k === ' ') {
     e.preventDefault();
+    if (e.repeat && fishing.active) return;   // a held key must not count as a second press of the hook
     performContextAction();
   }
 });
@@ -345,7 +378,7 @@ document.querySelectorAll<HTMLButtonElement>('.tool-btn[data-tool]').forEach((bt
 });
 document.getElementById('btn-inv')!.addEventListener('click', () => openModal('inventory'));
 document.getElementById('btn-craft')!.addEventListener('click', () => openModal('craft'));
-document.getElementById('btn-museum')!.addEventListener('click', () => openModal('museum'));
+document.getElementById('btn-museum')!.addEventListener('click', () => { museumTab = 'donate'; openModal('museum'); });
 document.getElementById('btn-sigil')!.addEventListener('click', () => triggerElderSigil());
 document.getElementById('btn-mute')!.addEventListener('click', () => {
   state.muted = !state.muted;
@@ -353,6 +386,7 @@ document.getElementById('btn-mute')!.addEventListener('click', () => {
   document.getElementById('btn-mute')!.textContent = state.muted ? 'Unmute' : 'Mute';
   saveState(state);
 });
+document.getElementById('btn-season')!.addEventListener('click', () => advanceSeason());
 document.getElementById('btn-save')!.addEventListener('click', () => {
   saveState(state);
   showToast('Vigil saved to localStorage.');
@@ -366,7 +400,7 @@ document.getElementById('btn-cancel-place')!.addEventListener('click', cancelPla
 function selectTool(tool: ToolId): void {
   state.activeTool = tool;
   if (fishing.active && tool !== 'rod') {
-    fishing.active = false;
+    sim.cancel();
   }
   document.querySelectorAll<HTMLButtonElement>('.tool-btn[data-tool]').forEach((b) => {
     b.classList.toggle('active', b.dataset.tool === tool);
@@ -440,33 +474,10 @@ function performContextAction(): void {
     return;
   }
 
-  // Fishing reel / hook
+  // Fishing: ACT lands the catch on the bite, spooks the fish if too early, or reels in an idle line
   if (fishing.active) {
-    if (fishing.phase === 'biting') {
-      fishing.phase = 'reeling';
-      fishing.progress = 32;
-      fishing.tension = 30;
-      soundEngine.playSfx('bite');
-      return;
-    }
-    if (fishing.phase === 'reeling') {
-      fishing.progress += 14;
-      fishing.tension += 16;
-      soundEngine.playSfx('net');
-      if (fishing.progress >= 100) {
-        const fishId = fishing.targetFishId;
-        addItem(state, fishId, 1);
-        fishing.active = false;
-        soundEngine.playSfx('pickup');
-        showToast(`Landed ${ITEMS[fishId].name}!`);
-        if (ITEMS[fishId].rarity === 'eldritch') {
-          state.dread = Math.min(100, state.dread + 6);
-        }
-        saveState(state);
-      }
-      return;
-    }
-    fishing.active = false;
+    const r = sim.act(simEnv());
+    if (r === 'hook') soundEngine.playSfx('splash');
     return;
   }
 
@@ -541,10 +552,12 @@ function performContextAction(): void {
   }
 
   if (state.activeTool === 'rod' && state.location === 'peninsula') {
-    if (isNearWater(state.playerX, state.playerY)) {
-      startFishing();
-    } else {
+    if (!isNearWater(state.playerX, state.playerY)) {
       showToast('Stand near dark water or the pier to cast your line.');
+    } else if (sim.cast(simEnv(), aimAngle)) {
+      soundEngine.playSfx('net');
+    } else {
+      showToast('No water that way. Aim toward the surf, the pier or a tidepool.');
     }
     return;
   }
@@ -584,7 +597,8 @@ function performContextAction(): void {
 }
 
 function restInSanctum(): void {
-  state.day += 1;
+  // Past midnight the calendar already rolled over (see tick), so only count a new day when resting before it.
+  if (state.minuteOfDay >= 420) state.day += 1;
   state.minuteOfDay = 420; // Next Salt Dawn
   state.sanity = Math.min(100, state.sanity + 32);
   state.dread = Math.max(10, state.dread - 15);
@@ -599,25 +613,81 @@ function restInSanctum(): void {
   soundEngine.playSfx('sigil');
   saveState(state);
   showToast(`Day ${state.day} dawns. Sanity restored & cultist chores yielded goods.`);
+  checkSeasonTurn();
 }
 
-function startFishing(): void {
-  const phase = getTimePhase(state.minuteOfDay);
-  const tide = getTideLevel(state.day, state.minuteOfDay);
-  let pool = ['codling', 'lantern_eel'];
-  if (phase === 'dusk' || phase === 'witching') pool.push('three_eyed_haddock');
-  if (phase === 'witching' || tide === 'low') pool.push('whispering_coelacanth');
+// ---- seasons ---------------------------------------------------------------
+function checkSeasonTurn(): void {
+  const cur = getSeason(state);
+  if (lastSeason !== null && cur !== lastSeason) {
+    showToast(`The season turns: ${SEASON_INFO[cur].name}. ${SEASON_INFO[cur].blurb}`);
+    pickups = spawnPickups(state);
+  }
+  lastSeason = cur;
+}
 
-  fishing.active = true;
-  fishing.phase = 'waiting';
-  fishing.bobX = state.playerX + Math.cos(aimAngle) * 1.8;
-  fishing.bobY = state.playerY + Math.sin(aimAngle) * 1.8;
-  fishing.waitTimer = 1.6 + Math.random() * 1.8;
-  fishing.biteTimer = 2.6;
-  fishing.tension = 20;
-  fishing.progress = 0;
-  fishing.targetFishId = pool[Math.floor(Math.random() * pool.length)];
-  soundEngine.playSfx('splash');
+/** Dev / debug: jump to the next season (key T, or the Season button with ?debug=1). */
+function advanceSeason(): void {
+  if (!started) return;
+  setSeason(state, SEASON_ORDER[(SEASON_ORDER.indexOf(getSeason(state)) + 1) % 4]);
+  checkSeasonTurn();
+  saveState(state);
+}
+
+// ---- fishing ---------------------------------------------------------------
+const ROD_ROMAN = ['I', 'II', 'III'];
+function refreshRodButton(): void {
+  const b = document.getElementById('tool-rod');
+  if (b) b.textContent = `3 Rod ${ROD_ROMAN[state.rodTier]}`;
+}
+
+function equipRod(tier: 0 | 1 | 2): void {
+  state.rodTier = tier;
+  refreshRodButton();
+  showToast(`Equipped the ${ROD_NAMES[tier]}.`);
+  saveState(state);
+}
+
+/** Record the catch, hand over the fish and decorate the result the 3D fanfare / card will show. */
+function applyCatch(result: CatchResult): void {
+  const id = result.fishId;
+  const item = ITEMS[id];
+  const rec = (state.records[id] ??= { count: 0, best: 0 });
+  result.isNew = !state.donations.includes(id);
+  result.isRecord = rec.count > 0 && result.cm > rec.best;
+  rec.count += 1;
+  rec.best = Math.max(rec.best, result.cm);
+  addItem(state, id, 1);
+  if (item?.rarity === 'eldritch') {
+    state.dread = Math.min(100, state.dread + 6);
+    state.sanity = Math.max(0, state.sanity - 2);
+  }
+  soundEngine.playSfx('fanfare');
+  if (FISH_BY_ID[id]?.horror) soundEngine.playSfx('choir');
+  saveState(state);
+}
+
+function handleSimEvents(events: SimEvent[]): void {
+  for (const e of events) {
+    switch (e.kind) {
+      case 'cast': soundEngine.playSfx('net'); break;
+      case 'land': soundEngine.playSfx('splash'); break;
+      case 'nibble': soundEngine.playSfx('plop'); break;
+      case 'bite':
+        soundEngine.playSfx('bigsplash');
+        soundEngine.playSfx('bite');
+        navigator.vibrate?.([40, 30, 60]);     // controller / phone micro-shake
+        break;
+      case 'scare':
+        if (timeSec - lastScareSfx > 0.45) { lastScareSfx = timeSec; soundEngine.playSfx('scare'); }
+        break;
+      case 'tooSoon': showToast('Too soon! The fish bolted (and so did its neighbours).'); break;
+      case 'miss': showToast('Too slow... it slipped off the hook.'); break;
+      case 'nothing': showToast('Nothing seems interested here. Try another spot.'); break;
+      case 'catch': if (e.result) applyCatch(e.result); break;
+      default: break;
+    }
+  }
 }
 
 function openDialogue(npcId: string): void {
@@ -689,6 +759,7 @@ function renderDialogueChoices(npcId: string): void {
   if (npcId === 'mordecai') {
     mkBtn('Donate Specimens', () => {
       closeDialogue();
+      museumTab = 'donate';
       openModal('museum');
     }, true);
   }
@@ -793,6 +864,18 @@ function openModal(kind: 'inventory' | 'craft' | 'museum'): void {
         pb.addEventListener('click', () => startPlacement(id));
         row.appendChild(pb);
       }
+      if (def.rodTier !== undefined) {
+        const rb = document.createElement('button');
+        const tier = def.rodTier;
+        rb.className = 'eldritch-btn primary';
+        rb.textContent = state.rodTier === tier ? 'Equipped' : 'Equip';
+        rb.disabled = state.rodTier === tier;
+        rb.addEventListener('click', () => { equipRod(tier); openModal('inventory'); });
+        row.appendChild(rb);
+        card.appendChild(row);
+        grid.appendChild(card);
+        continue;
+      }
       const sb = document.createElement('button');
       sb.className = 'eldritch-btn';
       sb.textContent = `Tithe (+${def.valueTeeth}T)`;
@@ -841,6 +924,8 @@ function openModal(kind: 'inventory' | 'craft' | 'museum'): void {
         addItem(state, r.resultId, 1);
         soundEngine.playSfx('craft');
         showToast(`Crafted ${r.name}!`);
+        const crafted = ITEMS[r.resultId];
+        if (crafted?.rodTier !== undefined && crafted.rodTier > state.rodTier) equipRod(crafted.rodTier);
         saveState(state);
         openModal('craft');
       });
@@ -851,14 +936,59 @@ function openModal(kind: 'inventory' | 'craft' | 'museum'): void {
     return;
   }
 
-  // Reliquary Museum catalog & donations
+  renderMuseum();
+}
+
+/** The Reliquary: donate specimens (one by one or all new), and read the Field Guide tabs. */
+function renderMuseum(): void {
+  modalContent.innerHTML = '';
   modalTitle.textContent = `The Reliquary (${state.donations.length} Specimens Preserved)`;
-  const donatable = Object.keys(state.inventory).filter(
-    (id) => ITEMS[id]?.museumWing && !state.donations.includes(id)
-  );
+  const counts = guideCounts(state);
+  const tabs = document.createElement('div');
+  tabs.className = 'btn-row guide-tabs';
+  const mkTab = (id: 'donate' | GuideTab, label: string) => {
+    const b = document.createElement('button');
+    b.className = `eldritch-btn${museumTab === id ? ' primary' : ''}`;
+    b.textContent = label;
+    b.addEventListener('click', () => { museumTab = id; renderMuseum(); });
+    tabs.appendChild(b);
+  };
+  mkTab('donate', 'Donate');
+  mkTab('fish', `Fish ${counts.fishKnown}/${counts.fishTotal}`);
+  mkTab('bugs', `Critters ${counts.bugKnown}/${counts.bugTotal}`);
+  modalContent.appendChild(tabs);
+
+  if (museumTab !== 'donate') {
+    modalContent.appendChild(renderFieldGuide(state, museumTab, { season: getSeason(state), phase: getTimePhase(state.minuteOfDay), tide: getTideLevel(state.day, state.minuteOfDay), dread: state.dread }));
+    return;
+  }
+
+  const donatable = Object.keys(state.inventory).filter((id) => ITEMS[id]?.museumWing && !state.donations.includes(id));
   const section = document.createElement('div');
-  section.innerHTML = `<p style="margin-top:0;font-size:0.82rem;">Donate newly discovered fish, coastal insects, and sunken relics. Wings mutate as the archive swells.</p>`;
+  section.innerHTML = `<p style="margin-top:0;font-size:0.82rem;">Donate newly discovered fish, coastal insects, and sunken relics to Archivist Mordecai. Wings mutate as the archive swells; the horrors in the tanks multiply faster than the ordinary fish.</p>`;
+  const donate = (id: string, quiet = false): void => {
+    if (!removeItem(state, id, 1)) return;
+    state.donations.push(id);
+    state.devotion += 10;
+    state.pearls += 1;
+    if (!quiet) {
+      soundEngine.playSfx('sigil');
+      showToast(`Donated ${ITEMS[id].name}! (+10 Devotion, +1 Pearl)`);
+    }
+  };
   if (donatable.length > 0) {
+    const all = document.createElement('button');
+    all.className = 'eldritch-btn primary donate-all';
+    all.textContent = `Donate All New (${donatable.length})`;
+    all.addEventListener('click', () => {
+      const n = donatable.length;
+      donatable.forEach((id) => donate(id, true));
+      soundEngine.playSfx('sigil');
+      showToast(`Mordecai catalogues ${n} new specimens! (+${n * 10} Devotion, +${n} Pearls)`);
+      saveState(state);
+      renderMuseum();
+    });
+    section.appendChild(all);
     const grid = document.createElement('div');
     grid.className = 'grid-cards';
     for (const id of donatable) {
@@ -870,15 +1000,9 @@ function openModal(kind: 'inventory' | 'craft' | 'museum'): void {
       b.className = 'eldritch-btn primary';
       b.textContent = 'Donate to Reliquary';
       b.addEventListener('click', () => {
-        if (removeItem(state, id, 1)) {
-          state.donations.push(id);
-          state.devotion += 10;
-          state.pearls += 1;
-          soundEngine.playSfx('sigil');
-          showToast(`Donated ${def.name}! (+10 Devotion, +1 Pearl)`);
-          saveState(state);
-          openModal('museum');
-        }
+        donate(id);
+        saveState(state);
+        renderMuseum();
       });
       card.appendChild(b);
       grid.appendChild(card);
@@ -939,8 +1063,12 @@ function updateHud(): void {
   const hh = Math.floor(state.minuteOfDay / 60) % 24;
   const mm = Math.floor(state.minuteOfDay % 60);
   const timeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-  document.getElementById('hud-clock')!.textContent =
-    `Day ${state.day} · ${timeStr} · ${getPhaseLabel(phase)} · ${tide.toUpperCase()} Tide`;
+  document.getElementById('hud-clock')!.textContent = `${timeStr} · ${getPhaseLabel(phase)} · ${tide.toUpperCase()} Tide`;
+  const seasonNow = getSeason(state);
+  document.getElementById('val-season')!.textContent = SEASON_INFO[seasonNow].name;
+  document.getElementById('val-day')!.textContent = String(state.day);
+  document.getElementById('val-seasonday')!.textContent = `(${getSeasonDay(state)}/${DAYS_PER_SEASON})`;
+  (document.getElementById('season-dot') as HTMLElement).style.background = SEASON_INFO[seasonNow].color;
 
   const dev = computeCompoundDevotion(state);
   document.getElementById('val-sanity')!.textContent = String(Math.round(state.sanity));
@@ -972,21 +1100,38 @@ function updateHud(): void {
   contextPromptEl.style.display = prompt ? 'block' : 'none';
   contextPromptEl.textContent = prompt;
 
-  // Fishing HUD
-  fishingHudEl.style.display = fishing.active ? 'block' : 'none';
-  if (fishing.active) {
+  // Fishing HUD: cast -> float -> nibbles -> BITE window; the catch itself shows as a card
+  const showFishing = fishing.active && fishing.phase !== 'result' && fishing.phase !== 'casting';
+  fishingHudEl.style.display = showFishing ? 'block' : 'none';
+  fishingHudEl.classList.toggle('bite', fishing.phase === 'bite');
+  if (showFishing) {
     const lbl = document.getElementById('fishing-label')!;
     lbl.textContent =
-      fishing.phase === 'waiting'
-        ? 'Bobber drifting... wait for a tug.'
-        : fishing.phase === 'biting'
-          ? 'A TUG FROM BELOW! Press E / Space / Click!'
-          : `Reeling ${ITEMS[fishing.targetFishId].name}! Tap E / Space!`;
-    document.getElementById('fishing-progress')!.style.width = `${Math.min(100, Math.round(fishing.progress))}%`;
-    document.getElementById('fishing-tension')!.style.width = `${Math.min(100, Math.round(fishing.tension))}%`;
+      fishing.phase === 'floating'
+        ? sim.engaged
+          ? 'Something is circling the bobber... hold steady.'
+          : 'Bobber floating... wait for a nibble. (E: reel in)'
+        : fishing.phase === 'nibbling'
+          ? 'A nibble... wait for the plunge!'
+          : '!! BITE !! Press E / Space / Click NOW!';
+    const bar = document.getElementById('fishing-progress')!;
+    bar.style.width = fishing.phase === 'bite' ? `${Math.max(0, Math.round((fishing.biteLeft / fishing.biteWindow) * 100))}%` : '0%';
+  }
+  const card = document.getElementById('catch-card')!;
+  const res = fishing.active && fishing.phase === 'result' ? fishing.result : null;
+  card.style.display = res ? 'block' : 'none';
+  if (res) {
+    const def = ITEMS[res.fishId];
+    document.getElementById('catch-name')!.textContent = def.name;
+    document.getElementById('catch-size')!.textContent = `${res.cm.toFixed(1)} cm · ${res.kg.toFixed(2)} kg`;
+    document.getElementById('catch-quip')!.textContent = res.quip;
+    (document.getElementById('catch-new') as HTMLElement).style.display = res.isNew ? 'inline-block' : 'none';
+    (document.getElementById('catch-record') as HTMLElement).style.display = res.isRecord ? 'inline-block' : 'none';
+    card.classList.toggle('horror', def.rarity === 'eldritch');
   }
 }
 
+let fishEvents: SimEvent[] = [];
 let readyPublished = false;
 let lastFrame = performance.now();
 let autoSaveTimer = 0;
@@ -1010,7 +1155,15 @@ function tick(now: number): void {
 
   if (started) {
     // Advance clock (1 game hour = ~18 real seconds)
+    const prevMinute = state.minuteOfDay;
     state.minuteOfDay = (state.minuteOfDay + dt * 3.33) % 1440;
+    if (state.minuteOfDay < prevMinute) {
+      // midnight: the calendar turns over (seasons advance every DAYS_PER_SEASON days)
+      state.day += 1;
+      for (const id of Object.keys(state.npcs)) state.npcs[id].fulfilledToday = false;
+      pickups = spawnPickups(state);
+      checkSeasonTurn();
+    }
     const phase = getTimePhase(state.minuteOfDay);
 
     // Passive Dread & Sanity drift
@@ -1036,11 +1189,13 @@ function tick(now: number): void {
     if (keys.has('d') || keys.has('arrowright')) mx += 1;
 
     const moving = !activeModal && !activeDialogueNpcId && !fishing.active && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+    playerMoving = moving;
+    playerSprinting = moving && (keys.has('shift') || Math.hypot(joyX, joyY) > 0.94);
     if (moving) {
       const mag = Math.hypot(mx, my);
       const nx = mx / mag;
       const ny = my / mag;
-      const speed = 4.4;
+      const speed = playerSprinting ? 6.6 : 4.4;
       if (joyPointerId === null) {
         // keyboard: the avatar, lantern and interaction cone lead the way
         aimAngle = Math.atan2(ny, nx);
@@ -1067,29 +1222,10 @@ function tick(now: number): void {
     history.push({ x: state.playerX, y: state.playerY, t: timeSec, facing: playerFacing });
     if (history.length > 90) history.shift();
 
-    // Update fishing state
-    if (fishing.active) {
-      if (fishing.phase === 'waiting') {
-        fishing.waitTimer -= dt;
-        if (fishing.waitTimer <= 0) {
-          fishing.phase = 'biting';
-          soundEngine.playSfx('bite');
-        }
-      } else if (fishing.phase === 'biting') {
-        fishing.biteTimer -= dt;
-        if (fishing.biteTimer <= 0) {
-          fishing.active = false;
-          showToast('It slipped back into the deep trench.');
-        }
-      } else if (fishing.phase === 'reeling') {
-        fishing.tension = Math.max(0, fishing.tension - dt * 18);
-        fishing.progress = Math.max(0, fishing.progress - dt * 7);
-        if (fishing.tension >= 100) {
-          fishing.active = false;
-          showToast('Line snapped under abyssal weight!');
-        }
-      }
-    }
+    // Fishing: swimming shadows + the cast/nibble/bite state machine
+    sim.update(dt, simEnv());
+    fishEvents = sim.drain();
+    handleSimEvents(fishEvents);
 
     // Respawn pickups occasionally
     if (timeSec - lastSpawnCheck > 20) {
@@ -1157,6 +1293,8 @@ function tick(now: number): void {
       pickups,
       lurkers,
       fishing,
+      fishSim: sim,
+      fishEvents,
       aimAngle,
       timeSec,
       history,
@@ -1179,9 +1317,13 @@ function tick(now: number): void {
 
 requestAnimationFrame(tick);
 
-// Dev / visual-gate hooks: /?autostart=1&dread=50&minute=1140&loc=sanctum&x=16.5&y=14.5
+// Dev / visual-gate hooks:
+//   /?autostart=1&dread=50&minute=1140&loc=sanctum|reliquary&x=16.5&y=14.5&donate=a,b&tier=0..2
+//   &season=spring|summer|autumn|winter  &rod=0..2  &caught=id,id  &debug=1  &guide=fish|bugs
+//   &fishdemo=shadows|float|nibble|bite|catch[&fish=id]   (fishing visuals without waiting for a bite)
 {
   const q = new URLSearchParams(location.search);
+  if (q.get('debug')) document.getElementById('btn-season')!.style.display = 'inline-block';
   if (q.has('autostart')) {
     beginGame(true);
     const num = (k: string): number | null => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null);
@@ -1198,6 +1340,59 @@ requestAnimationFrame(tick);
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
     if (q.has('tier')) state.manorTier = Math.max(0, Math.min(2, Number(q.get('tier')))) as 0 | 1 | 2;
+    const season = q.get('season');
+    if (season && (SEASON_ORDER as string[]).includes(season)) setSeason(state, season as Season);
+    if (q.has('rod')) state.rodTier = Math.max(0, Math.min(2, Number(q.get('rod')))) as 0 | 1 | 2;
+    if (q.has('caught')) {
+      String(q.get('caught')).split(',').filter((id) => ITEMS[id]).forEach((id, i) => { state.records[id] = { count: 1 + (i % 3), best: ITEMS[id].category === 'fish' ? (FISH_BY_ID[id]?.cm[0] ?? 20) * 1.2 : 0 }; });
+    }
+    lastSeason = getSeason(state);
     pickups = spawnPickups(state);
+    refreshRodButton();
+    const demo = q.get('fishdemo');
+    if (demo) runFishDemo(demo, q.get('fish'));
+    const guide = q.get('guide');
+    if (guide === 'fish' || guide === 'bugs') { museumTab = guide; openModal('museum'); }
   }
+}
+
+/** Stage the fishing visuals deterministically (shadow line-up, floating bobber, nibble, bite, catch). */
+function runFishDemo(mode: string, fishId: string | null): void {
+  const set = (x: number, y: number, a = 0): void => { state.playerX = x; state.playerY = y; aimAngle = a; playerFacing = a; };
+  state.activeTool = 'rod';
+  selectTool('rod');
+  if (mode === 'shadows') {
+    set(18.5, 22.4, Math.PI / 2);
+    const lineup: Array<[string, number, number, number]> = [
+      ['sand_lance', 13.2, 23.9, 0.4], ['atlantic_mackerel', 15.4, 23.6, -0.3], ['bluefish', 17.8, 24.2, 0.2],
+      ['striped_bass', 20.6, 23.7, 3.0], ['coelacanth', 14.8, 26.4, 0.1], ['six_jawed_trench_eel', 21.4, 26.6, 3.3],
+      ['winter_flounder', 23.0, 24.0, 0.5], ['whispering_pale_skate', 18.6, 26.8, 1.0],
+    ];
+    for (const [id, x, y, h] of lineup) sim.spawnAt(id, x, y, h);
+    return;
+  }
+  set(24.5, 23.5, 0);                                  // on the south pier, aiming east over the water
+  sim.prime(simEnv());
+  if (mode === 'catch') {
+    Object.assign(fishing, { active: true, phase: 'result', result: { fishId: fishId && FISH_BY_ID[fishId] ? fishId : 'ocular_lamprey', cm: 61.4, kg: 1.12, isNew: true, isRecord: false, quip: '', t: 0.5 } });
+    fishing.result!.quip = FISH_BY_ID[fishing.result!.fishId].quip;
+    return;
+  }
+  if (!sim.cast(simEnv(), 0)) return;
+  fishing.castT = 1;
+  fishing.phase = 'floating';
+  const near = [...sim.shadows].sort((a, b) => Math.hypot(a.x - fishing.bobX, a.y - fishing.bobY) - Math.hypot(b.x - fishing.bobX, b.y - fishing.bobY))[0];
+  const pick = near ?? sim.spawnAt(fishId && FISH_BY_ID[fishId] ? fishId : 'atlantic_mackerel', fishing.bobX - 0.6, fishing.bobY, 0);
+  if (!pick) return;
+  if (mode === 'float') {
+    pick.x = fishing.bobX - 2.4; pick.y = fishing.bobY + 0.4; pick.heading = 0.1;
+    return;
+  }
+  pick.x = fishing.bobX - 0.25; pick.y = fishing.bobY;
+  fishing.shadowId = pick.id;
+  if (mode === 'nibble') { pick.mode = 'nibble'; fishing.phase = 'nibbling'; fishing.nibblesLeft = 3; fishing.nibbleTimer = 0.3; return; }
+  pick.mode = 'bite';
+  fishing.phase = 'bite';
+  fishing.biteWindow = fishing.biteLeft = 30;
+  fishing.shake = 0.6;
 }

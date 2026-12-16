@@ -7,6 +7,7 @@ import {
   PENINSULA_H,
   PENINSULA_W,
   PUDDLES,
+  TIDEPOOLS,
   TileKind,
 } from '../state/gameState';
 import { applyGcShader } from './gcShader';
@@ -67,9 +68,9 @@ class MeshBuilder {
 
 const tint = (x: number, z: number): number => 0.94 + ((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 + 1) % 1 * 0.1;
 
-function texturedMesh(geo: THREE.BufferGeometry | null, map: THREE.Texture, name: string): THREE.Mesh | null {
+function texturedMesh(geo: THREE.BufferGeometry | null, map: THREE.Texture, name: string, season?: 'grass' | 'pave'): THREE.Mesh | null {
   if (!geo) return null;
-  const m = new THREE.Mesh(geo, applyGcShader(new THREE.MeshLambertMaterial({ map, vertexColors: true })));
+  const m = new THREE.Mesh(geo, applyGcShader(new THREE.MeshLambertMaterial({ map, vertexColors: true }), { season }));
   m.name = name;
   return m;
 }
@@ -81,7 +82,7 @@ export interface PeninsulaTerrain {
   puddles: PuddleDef[];
   puddleMeshes: THREE.Mesh[];
   setUnlocks(bridge: boolean, incline: boolean): void;
-  update(timeSec: number, tide: 'low' | 'rising' | 'high', dread01: number): void;
+  update(timeSec: number, tide: 'low' | 'rising' | 'high', dread01: number, waterTint?: THREE.Color): void;
 }
 
 const isLand = (t: TileKind | undefined): boolean => t !== undefined && t !== 'deep_water' && t !== 'shallow_water' && t !== 'bridge_gap';
@@ -133,7 +134,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   // Terrain meshes (all share the rolling-log shader via texturedMesh)
   const tex = { grass: grassTexture(), cobble: cobbleTexture(), sand: sandTexture(), plank: plankTexture(), cliff: cliffTexture() };
   for (const k of Object.keys(B)) {
-    const m = texturedMesh(B[k].build(), tex[k as keyof typeof tex], `terrain-${k}`);
+    const m = texturedMesh(B[k].build(), tex[k as keyof typeof tex], `terrain-${k}`, k === 'grass' ? 'grass' : 'pave');
     if (m) group.add(m);
   }
   const seabedMesh = texturedMesh(seabed.build(), tex.sand, 'seabed');
@@ -172,8 +173,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   // Puddles (wet plaza) + tidepools on the west cove sand. Each gets its own stencil ref for false reflections.
   const puddles: PuddleDef[] = [
     ...PUDDLES.map((p) => ({ x: p.tx + 0.5, z: p.ty + 0.5, r: 0.68, oil: false })),
-    { x: 4.8, z: 18.7, r: 1.0, oil: true },
-    { x: 5.7, z: 20.3, r: 0.8, oil: true },
+    ...TIDEPOOLS.map((p) => ({ ...p, oil: true })),
   ];
   const puddleMeshes = puddles.map((p, i) => {
     const mat = applyGcShader(new THREE.MeshBasicMaterial({
@@ -193,14 +193,16 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   return {
     group, puddles, puddleMeshes,
     setUnlocks(bridgeOn: boolean) { if (bridge) bridge.visible = bridgeOn; },
-    update(t, tide, dread01) {
+    update(t, tide, dread01, waterTint) {
       const lift = tide === 'high' ? 0.11 : tide === 'rising' ? 0.05 : -0.01;
       if (shallowMesh && tide !== lastTide) { shallowMesh.position.y = lift; lastTide = tide; }
       deepTex.offset.set(t * 0.012, t * 0.008);
       shTex.offset.set(-t * 0.02, t * 0.015);
       foamMat.opacity = 0.55 + 0.35 * Math.sin(t * 1.7);
       foamTex.offset.set(Math.sin(t * 0.9) * 0.04, Math.cos(t * 0.7) * 0.04);
-      oceanMat.color.set('#cfe4ee').lerp(new THREE.Color('#bda96a'), Math.min(1, dread01));
+      oceanMat.color.set('#cfe4ee');
+      if (waterTint) oceanMat.color.lerp(waterTint, 0.8);
+      oceanMat.color.lerp(new THREE.Color('#bda96a'), Math.min(1, dread01));
     },
   };
 }

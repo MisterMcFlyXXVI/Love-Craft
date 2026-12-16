@@ -151,14 +151,27 @@ export interface BugRig { group: THREE.Group; wings: THREE.Mesh[]; }
 export function bugRig(itemId: string, color: Tone): BugRig {
   const group = new THREE.Group();
   const body = new Kit();
-  if (itemId === 'luminescent_centipede') {
-    for (let i = 0; i < 6; i++) body.blob(0.07, [i * 0.1 - 0.25, 0.08, Math.sin(i) * 0.04], i % 2 ? color : '#c8e4a0', [1, 0.8, 1], 0);
+  const centipede = itemId.endsWith('centipede');
+  if (centipede) {
+    const glow = itemId === 'phosphor_centipede' ? '#b6f08a' : '#c8e4a0';
+    for (let i = 0; i < 6; i++) body.blob(0.07, [i * 0.1 - 0.25, 0.08, Math.sin(i) * 0.04], i % 2 ? color : glow, [1, 0.8, 1], 0);
+  } else if (itemId === 'shore_crab') {
+    body.blob(0.11, [0, 0.1, 0], color, [1.4, 0.55, 1], 0);
+    for (const s of [-1, 1]) {
+      body.blob(0.05, [s * 0.17, 0.13, 0.1], '#e8734f', [1.2, 0.8, 1], 0);        // claws
+      body.blob(0.025, [s * 0.05, 0.19, 0.06], '#fffdf2', [1, 1, 1], 0);         // eye stalks
+      for (let i = 0; i < 3; i++) body.box([0.1, 0.015, 0.015], [s * 0.15, 0.06, -0.04 - i * 0.04], '#8a3d28', [0, 0, s * 0.4]);
+    }
+  } else if (itemId === 'salt_scarab') {
+    body.blob(0.09, [0, 0.11, 0], color, [1, 0.85, 1.3], 0);
+    for (let i = 0; i < 4; i++) body.blob(0.018, [(i % 2 ? 1 : -1) * 0.04, 0.17, -0.05 + i * 0.03], '#f4f1e6', [1, 1, 1], 0); // brine crystals
+    body.blob(0.04, [0, 0.11, 0.12], '#1f4040', [1, 1, 1], 0);
   } else {
     body.blob(0.08, [0, 0.2, 0], itemId === 'whisper_beetle' ? '#2b2431' : '#6f6a78', [1, 0.9, 1.5], 0);
   }
   group.add(body.build());
   const wings: THREE.Mesh[] = [];
-  if (itemId !== 'luminescent_centipede') {
+  if (!centipede && itemId !== 'shore_crab' && itemId !== 'salt_scarab') {
     for (const s of [-1, 1]) {
       const w = new Kit().box([0.16, 0.015, 0.12], [s * 0.09, 0.2, 0], itemId === 'whisper_beetle' ? '#4a3d57' : color).build();
       wings.push(w); group.add(w);

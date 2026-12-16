@@ -1,9 +1,11 @@
 import { ITEMS, NPCS } from '../data/catalog';
+import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import {
   ChoreType,
   NpcRuntime,
   PlacedProp,
   SaveState,
+  Season,
   SceneLocation,
   TideLevel,
   TimePhase,
@@ -11,6 +13,8 @@ import {
 } from '../types';
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
+/** v2 adds seasons, rod tiers and Field Guide records. v1 saves load fine: every new field has a default. */
+export const SAVE_VERSION = 2;
 
 export type TileKind =
   | 'grass'
@@ -45,6 +49,12 @@ export const PUDDLES: Array<{ tx: number; ty: number }> = [
   { tx: 18, ty: 15 },
   { tx: 11, ty: 19 },
   { tx: 22, ty: 19 },
+];
+
+/** Oil-slick tidepools on the west cove sand (also fishable by tiny shadows). */
+export const TIDEPOOLS: Array<{ x: number; z: number; r: number }> = [
+  { x: 4.8, z: 18.7, r: 1.0 },
+  { x: 5.7, z: 20.3, r: 0.8 },
 ];
 
 export function buildPeninsulaGrid(): TileKind[][] {
@@ -134,6 +144,24 @@ export function buildInteriorGrid(kind: 'sanctum' | 'reliquary'): TileKind[][] {
 export const PENINSULA_GRID = buildPeninsulaGrid();
 export const SANCTUM_GRID = buildInteriorGrid('sanctum');
 export const RELIQUARY_GRID = buildInteriorGrid('reliquary');
+
+/** 4-season cycle, DAYS_PER_SEASON days each. `seasonShift` is the dev fast-forward offset. */
+export function getSeasonIndex(state: Pick<SaveState, 'day' | 'seasonShift'>): number {
+  const raw = Math.floor((Math.max(1, state.day) - 1) / DAYS_PER_SEASON) + (state.seasonShift ?? 0);
+  return ((raw % 4) + 4) % 4;
+}
+export function getSeason(state: Pick<SaveState, 'day' | 'seasonShift'>): Season {
+  return SEASON_ORDER[getSeasonIndex(state)];
+}
+/** 1-based day within the current season. */
+export function getSeasonDay(state: Pick<SaveState, 'day'>): number {
+  return ((Math.max(1, state.day) - 1) % DAYS_PER_SEASON) + 1;
+}
+/** Dev: jump to a given season (keeps the day). */
+export function setSeason(state: SaveState, season: Season): void {
+  const cur = getSeasonIndex(state);
+  state.seasonShift = (((state.seasonShift ?? 0) + SEASON_ORDER.indexOf(season) - cur) % 4 + 4) % 4;
+}
 
 export function getTimePhase(minuteOfDay: number): TimePhase {
   if (minuteOfDay >= 300 && minuteOfDay < 600) return 'dawn';
@@ -243,7 +271,7 @@ export function createInitialState(): SaveState {
   ];
 
   return {
-    version: 1,
+    version: SAVE_VERSION,
     day: 1,
     minuteOfDay: 420, // 7:00 AM Salt Dawn
     sanity: 88,
@@ -268,6 +296,9 @@ export function createInitialState(): SaveState {
     placedProps: starterProps,
     npcs,
     muted: false,
+    seasonShift: 0,
+    rodTier: 0,
+    records: {},
   };
 }
 
@@ -284,6 +315,11 @@ export function loadState(): SaveState {
       npcs: { ...base.npcs, ...(parsed.npcs ?? {}) },
       placedProps: Array.isArray(parsed.placedProps) ? parsed.placedProps : base.placedProps,
       donations: Array.isArray(parsed.donations) ? parsed.donations : base.donations,
+      // v1 -> v2 migration: new fields fall back to their defaults
+      version: SAVE_VERSION,
+      seasonShift: Number.isFinite(parsed.seasonShift) ? (parsed.seasonShift as number) : 0,
+      rodTier: parsed.rodTier === 1 || parsed.rodTier === 2 ? parsed.rodTier : 0,
+      records: parsed.records && typeof parsed.records === 'object' ? { ...parsed.records } : {},
     };
   } catch {
     return createInitialState();
@@ -358,18 +394,24 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
     });
   });
 
-  const bugSpots: Array<[number, number, string]> = [
-    [11, 9, 'grave_moth'],
-    [23, 15, 'grave_moth'],
-    [14, 17, 'luminescent_centipede'],
-    [20, 16, 'whisper_beetle'],
-    [7, 14, 'grave_moth'],
-    [16, 4, 'whisper_beetle'],
+  // Critters: every spot rolls a species that is in season, in this phase and in this tide.
+  const season = getSeason(state);
+  const eligible = BUG_DEFS.filter(
+    (b) => b.seasons.includes(season) && b.phases.includes(phase) && (!b.tides || b.tides.includes(tide)) && ITEMS[b.id]
+  );
+  const pool = eligible.length ? eligible : BUG_DEFS.filter((b) => b.seasons.includes(season) && ITEMS[b.id]);
+  const total = pool.reduce((a, b) => a + b.weight, 0);
+  const pickBug = (): string => {
+    let r = Math.random() * total;
+    for (const b of pool) { r -= b.weight; if (r <= 0) return b.id; }
+    return pool[0].id;
+  };
+  const bugSpots: Array<[number, number]> = [
+    [11, 9], [23, 15], [14, 17], [20, 16], [7, 14], [16, 4], [9, 19], [26, 13], [5, 18],
   ];
-
-  bugSpots.forEach(([tx, ty, itemId], idx) => {
-    if (itemId === 'whisper_beetle' && phase === 'afternoon') return;
+  bugSpots.forEach(([tx, ty], idx) => {
     if (ty <= 5 && !state.bridgeUnlocked) return;
+    const itemId = pickBug();
     list.push({
       uid: `bug_${idx}_${itemId}`,
       itemId,

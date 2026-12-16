@@ -1,4 +1,5 @@
 import { ItemDef, NpcDef, RecipeDef } from '../types';
+import { BUG_ITEMS, FISH_ITEMS, ROD_ITEMS } from './fishCatalog';
 
 export const ITEMS: Record<string, ItemDef> = {
   driftwood: {
@@ -105,9 +106,9 @@ export const ITEMS: Record<string, ItemDef> = {
   },
   whispering_coelacanth: {
     id: 'whispering_coelacanth',
-    name: 'Whispering Coelacanth',
+    name: 'Choir-Gilled Coelacanth',
     category: 'fish',
-    description: 'Its gill plates click out faint coastal coordinates at midnight.',
+    description: 'Its gill plates hum a faint dissonant chord when held up. Do not resolve the chord.',
     rarity: 'eldritch',
     museumWing: 'ichthyology',
     valueTeeth: 48,
@@ -240,7 +241,34 @@ export const ITEMS: Record<string, ItemDef> = {
   },
 };
 
+// Field Guide roster, seasonal critters and rods (see data/fishCatalog.ts). Legacy entries above keep their ids.
+Object.assign(ITEMS, FISH_ITEMS, BUG_ITEMS, ROD_ITEMS);
+
 export const RECIPES: RecipeDef[] = [
+  {
+    id: 'craft_rod_barnacle',
+    resultId: 'barnacle_iron_rod',
+    name: 'Barnacle-Iron Rod',
+    ingredients: [
+      { itemId: 'driftwood', qty: 2 },
+      { itemId: 'whalebone', qty: 1 },
+      { itemId: 'rusted_relic', qty: 1 },
+    ],
+    devotionReq: 8,
+    description: 'Tier 2 rod: a wider hook window, and Huge shadows take the bait.',
+  },
+  {
+    id: 'craft_rod_abyssal',
+    resultId: 'abyssal_sinew_rod',
+    name: 'Abyssal Sinew Rod',
+    ingredients: [
+      { itemId: 'whalebone', qty: 2 },
+      { itemId: 'void_egg', qty: 1 },
+      { itemId: 'lantern_eel', qty: 1 },
+    ],
+    devotionReq: 22,
+    description: 'Tier 3 rod: the widest hook window. Anomaly shadows answer to it.',
+  },
   {
     id: 'craft_lantern',
     resultId: 'sunken_lantern',

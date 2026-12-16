@@ -12,6 +12,8 @@ crafting, fishing, Reliquary, tithes, Web Audio, touch controls) is renderer-agn
 - `npm run verify:3d -- --dread 0,50,100`: headless WebGL screenshots of the real game (autostarted) into `verify_shots/` (git-ignored).
   `npm run verify:models`: same for the dev model gallery.
 - Game debug URL hooks: `/?autostart=1&dread=50&minute=1140&x=16.5&y=14.5&loc=sanctum|reliquary&donate=codling,...&tier=2`.
+- Pass-1 hooks: `&season=spring|summer|autumn|winter` `&rod=0..2` `&caught=id,id` `&guide=fish|bugs` `&debug=1` (shows the season button; `T` also advances a season)
+  `&fishdemo=shadows|float|nibble|bite|catch[&fish=id]` stages fishing visuals without waiting for a bite.
 - `models.html` is the **dev-only** GC model gallery (served by `vite dev`, not part of the production build).
 
 ## Agent skills (`.claude/skills/`)
@@ -76,3 +78,10 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - No new dependencies without a reason; the production bundle should stay small (three is tree-shaken per import).
 - Do not commit `verify_shots/`, `dist/`, `node_modules/`.
 - Commits that only change baked GLBs are made by CI (`chore(assets): ...`); do not hand-edit `.glb` files.
+
+## Seasons & fishing (Pass 1)
+- Four seasons (`DAYS_PER_SEASON = 7`, `src/data/fishCatalog.ts`; `getSeason/setSeason` in `gameState.ts`). Looks live in `src/render3d/seasonFx.ts`
+  and the season uniforms of `gcShader.ts` (recolour runs *before* the Dread ochre/bone shift, so Dread bleaches every season).
+  Bump the `gc-rolling-log-vN` cache key when changing shader snippets.
+- Fishing is a renderer-agnostic sim (`src/state/fishSim.ts`: shadows, cast, nibble, bite, scare); visuals in `fishFx.ts`/`fishModels.ts`;
+  roster + Field Guide data in `fishCatalog.ts`, UI in `src/ui/fieldGuide.ts`. Saves are v2 (v1 migrates).

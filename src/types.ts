@@ -2,7 +2,11 @@ export type TimePhase = 'dawn' | 'afternoon' | 'dusk' | 'witching';
 export type TideLevel = 'low' | 'rising' | 'high';
 export type ToolId = 'hand' | 'net' | 'rod' | 'lantern';
 export type SceneLocation = 'peninsula' | 'sanctum' | 'reliquary';
-export type ItemCategory = 'forage' | 'fish' | 'bug' | 'relic' | 'crafted';
+export type ItemCategory = 'forage' | 'fish' | 'bug' | 'relic' | 'crafted' | 'tool';
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
+export type ShadowSize = 'tiny' | 'small' | 'medium' | 'large' | 'huge' | 'anomaly';
+export type FishZone = 'surf' | 'dock' | 'tidepool';
+export type FishShape = 'fish' | 'long' | 'flat' | 'anomaly';
 
 export interface ItemDef {
   id: string;
@@ -12,12 +16,44 @@ export interface ItemDef {
   rarity: 'common' | 'uncommon' | 'eldritch';
   museumWing?: 'ichthyology' | 'entomology' | 'lithic';
   placeable?: boolean;
+  /** Fishing rod tier granted when this tool is equipped (0 driftwood, 1 barnacle-iron, 2 abyssal sinew). */
+  rodTier?: 0 | 1 | 2;
   spriteKey?: string;
   animatedFrames?: number;
   devotionBonus?: number;
   valueTeeth: number;
   valuePearls: number;
   color: string;
+}
+
+/** A fish species: where, when and how it shows up as a shadow, and what it looks like once caught. */
+export interface FishDef {
+  id: string;
+  shadow: ShadowSize;
+  shape: FishShape;
+  seasons: Season[];
+  phases: TimePhase[];
+  tides?: TideLevel[];
+  zones: FishZone[];
+  /** Relative spawn weight among eligible species. */
+  weight: number;
+  cm: [number, number];
+  kg: [number, number];
+  /** Smallest rod tier that can lure it (it still appears as a shadow). */
+  rodMin: 0 | 1 | 2;
+  minDread?: number;
+  horror?: boolean;
+  quip: string;
+}
+
+/** A net-catchable critter and when it spawns. */
+export interface BugDef {
+  id: string;
+  seasons: Season[];
+  phases: TimePhase[];
+  tides?: TideLevel[];
+  weight: number;
+  horror?: boolean;
 }
 
 export interface RecipeDef {
@@ -91,16 +127,39 @@ export interface LurkerEntity {
   fadeOut: boolean;
 }
 
+export interface CatchResult {
+  fishId: string;
+  cm: number;
+  kg: number;
+  isNew: boolean;
+  isRecord: boolean;
+  quip: string;
+  /** Seconds the fanfare has been showing. */
+  t: number;
+}
+
+/** ACNH-style cast -> float -> nibble(s) -> bite -> hook. Owned by FishSim (state/fishSim.ts). */
 export interface FishingState {
   active: boolean;
-  phase: 'casting' | 'waiting' | 'biting' | 'reeling';
+  phase: 'casting' | 'floating' | 'nibbling' | 'bite' | 'result';
+  startX: number;
+  startY: number;
   bobX: number;
   bobY: number;
-  waitTimer: number;
-  biteTimer: number;
-  tension: number;
-  progress: number;
-  targetFishId: string;
+  /** 0..1 progress of the casting arc. */
+  castT: number;
+  /** Seconds the bobber has been floating. */
+  floatT: number;
+  /** Shadow id currently engaged with the bobber (-1: none). */
+  shadowId: number;
+  nibblesLeft: number;
+  nibbleTimer: number;
+  /** Seconds left in the hook window (phase 'bite'). */
+  biteLeft: number;
+  biteWindow: number;
+  /** 0..1 screen shake, decays. */
+  shake: number;
+  result: CatchResult | null;
 }
 
 export interface SaveState {
@@ -124,4 +183,10 @@ export interface SaveState {
   placedProps: PlacedProp[];
   npcs: Record<string, NpcRuntime>;
   muted: boolean;
+  /** Seasons the calendar is shifted by (dev fast-forward). Missing in v1 saves -> 0. */
+  seasonShift: number;
+  /** Equipped fishing rod tier. Missing in v1 saves -> 0 (Driftwood Rod). */
+  rodTier: 0 | 1 | 2;
+  /** Field Guide records: how many caught and the biggest (cm; 0 for critters). */
+  records: Record<string, { count: number; best: number }>;
 }

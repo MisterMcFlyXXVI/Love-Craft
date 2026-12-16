@@ -486,6 +486,55 @@ button.eldritch-btn.primary {
 .gc-label.near { border-color: #ffd877; background: rgba(40, 30, 18, 0.9); }
 .gc-label.prompt { border-radius: 4px; }
 
+
+/* Seasons HUD */
+#hud-season { font-size: 0.72rem; color: var(--bone); display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+#hud-season i { font-style: normal; opacity: 0.65; font-size: 0.64rem; }
+.season-dot { width: 8px; height: 8px; border-radius: 50%; background: #9ccf7a; border: 1px solid #0d0f11; display: inline-block; }
+.fishing-hud.bite { border-color: #ffd877; background: rgba(70, 40, 18, 0.95); animation: bitepulse 0.28s steps(2) infinite; }
+@keyframes bitepulse { 50% { transform: translateX(-50%) translateY(-3px); } }
+
+/* Catch card (held-aloft fanfare) */
+.catch-card {
+  position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 22; text-align: center;
+  width: min(86vw, 280px); padding: 8px 12px 6px; background: rgba(28, 24, 14, 0.94); border: 2px solid #ffd877;
+  box-shadow: 0 0 0 2px #0d0f11; pointer-events: none;
+}
+.catch-card.horror { border-color: #9be0c0; background: rgba(12, 28, 26, 0.95); }
+.catch-top { min-height: 16px; display: flex; gap: 6px; justify-content: center; }
+.catch-new, .catch-record { font-size: 0.66rem; font-weight: bold; padding: 1px 6px; border: 1px solid #0d0f11; color: #1a1408; display: none; }
+.catch-new { background: #ff8a5c; animation: bitepulse 0.5s steps(2) infinite; }
+.catch-record { background: #ffd877; }
+.catch-name { font-size: 1rem; color: #ffe9a8; margin: 2px 0; }
+.catch-size { font-size: 0.78rem; color: var(--bone); }
+.catch-quip { font-size: 0.72rem; font-style: italic; opacity: 0.85; margin: 3px 0; }
+.catch-hint { font-size: 0.6rem; opacity: 0.55; }
+
+/* Field Guide */
+.guide-head { margin: 0 0 6px; font-size: 0.78rem; color: var(--bone); }
+.guide-tabs { margin-bottom: 6px; }
+.guide-card { text-align: left; font-size: 0.7rem; }
+.guide-card.unknown { opacity: 0.7; }
+.guide-card.horror strong { color: #9be0c0; }
+.g-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 0.6rem; margin-bottom: 2px; }
+.g-no { opacity: 0.6; }
+.g-shadow { padding: 0 5px; border: 1px solid #555; background: #0d0f11; }
+.g-shadow.tiny { color: #9aa; } .g-shadow.small { color: #bcd; } .g-shadow.medium { color: #cdb; }
+.g-shadow.large { color: #fc8; } .g-shadow.huge { color: #f98; } .g-shadow.anomaly { color: #b8f0d0; border-color: #6fb; }
+.g-status { margin-left: auto; opacity: 0.6; }
+.g-status.caught { color: #ffd877; opacity: 1; } .g-status.donated { color: #9be0c0; opacity: 1; }
+.g-place { font-size: 0.62rem; opacity: 0.7; margin-bottom: 2px; }
+.g-row { display: flex; align-items: center; gap: 3px; font-size: 0.62rem; margin: 1px 0; flex-wrap: wrap; }
+.g-k { width: 44px; opacity: 0.6; }
+.chip { padding: 0 4px; border: 1px solid #333; color: #555; }
+.chip.on { color: var(--bone); border-color: #777; background: #23272a; }
+.chip.now { color: #1a1408; background: #ffd877; border-color: #ffd877; }
+.g-note, .g-now { font-size: 0.62rem; color: #ffd877; }
+.g-now { color: #9ccf7a; font-weight: bold; }
+.g-desc { font-size: 0.64rem; opacity: 0.8; margin: 2px 0; }
+.g-rec { font-size: 0.62rem; opacity: 0.65; }
+.donate-all { margin: 0 0 6px; }
+
 /* Short landscape (e.g. 480x320): shrink the HUD so the 3D diorama stays visible */
 @media (max-height: 400px) and (orientation: landscape) {
   .hud-top { top: 3px; left: 3px; right: 3px; gap: 4px; }
@@ -502,4 +551,12 @@ button.eldritch-btn.primary {
   .joystick-knob { width: 26px; height: 26px; margin-left: -13px; margin-top: -13px; }
   .touch-action-btn { width: 44px; height: 44px; right: 8px; bottom: 6px; font-size: 0.58rem; }
   .gc-label { font-size: 0.56rem; padding: 1px 5px 2px; }
+  #hud-season { font-size: 0.54rem; gap: 3px; }
+  #hud-season i { font-size: 0.5rem; }
+  .season-dot { width: 6px; height: 6px; }
+  .fishing-hud { bottom: 30px; padding: 2px 8px; font-size: 0.56rem; width: min(50vw, 220px); }
+  .fishing-track { height: 6px; margin: 2px 0; }
+  .catch-card { bottom: auto; top: 4px; left: 4px; transform: none; width: 190px; padding: 3px 7px; }
+  .catch-name { font-size: 0.74rem; margin: 0; } .catch-size { font-size: 0.58rem; } .catch-quip { font-size: 0.54rem; margin: 1px 0; } .catch-hint { display: none; }
+  .catch-top { min-height: 0; } .catch-new, .catch-record { font-size: 0.5rem; padding: 0 3px; }
 }

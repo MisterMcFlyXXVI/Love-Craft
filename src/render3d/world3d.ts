@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, NPCS } from '../data/catalog';
 import {
+  getSeason,
   getTideLevel,
   INTERIOR_EXIT_POS,
   INTERIOR_H,
@@ -15,13 +16,17 @@ import {
   SUNKEN_BOAT_POS,
   WORKBENCH_POS,
 } from '../state/gameState';
+import { FishSim, SimEvent } from '../state/fishSim';
 import { FishingState, LurkerEntity, NpcDef, SaveState, WorldPickup } from '../types';
 import { DreadFx, veinStrand } from './dreadFx';
+import { FishFx } from './fishFx';
+import { fishDisplayLength, fishMesh } from './fishModels';
 import { gcTexture, makeBlobShadow } from './gcMaterial';
 import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
 import { loadModel, MODEL_NAMES, ModelName } from './models';
 import * as P from './propModels';
 import { Kit, Tone } from './proceduralModels';
+import { SeasonFx } from './seasonFx';
 import { buildInterior, buildPeninsulaTerrain, CLIFF_HEIGHT, PeninsulaTerrain } from './terrain';
 
 export interface RenderContext {
@@ -29,6 +34,8 @@ export interface RenderContext {
   pickups: WorldPickup[];
   lurkers: LurkerEntity[];
   fishing: FishingState;
+  fishSim: FishSim;
+  fishEvents: SimEvent[];
   aimAngle: number;
   timeSec: number;
   history: Array<{ x: number; y: number; t: number; facing: number }>;
@@ -144,8 +151,16 @@ export class World3D {
   private lantern!: THREE.Group;
   private toolRod = new THREE.Group();
   private toolNet = new THREE.Group();
-  private bobber = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 0), applyGcShader(new THREE.MeshBasicMaterial({ color: '#c0392b' })));
-  private fishLine!: THREE.Line;
+  private fishFx = new FishFx();
+  private seasonFx!: SeasonFx;
+  /** Pines take the foliage season (snow caps); roofs/towers take the roof season. Both stay vertex-coloured Lambert. */
+  private matFoliage = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'foliage' });
+  private matRoof = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'roof' });
+  private tankFish: Array<{ obj: THREE.Object3D; cx: number; cz: number; r: number; seed: number; horror: boolean; speed: number; baseY: number }> = [];
+  private museumGlass: THREE.MeshBasicMaterial[] = [];
+  private museumEyes: THREE.Mesh[] = [];
+  private eerie = 0;
+  private horrorsOutnumber = false;
   private ghost: { id: string; obj: THREE.Object3D } | null = null;
   private ghostMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#7be07b', transparent: true, opacity: 0.55, depthWrite: false }));
   // lights
@@ -205,6 +220,10 @@ export class World3D {
   }
   get modelReport(): Record<string, string> { return { ...this.modelSources }; }
   private inst(n: ModelName): THREE.Object3D { return this.models[n].clone(true); }
+  private reskin<T extends THREE.Object3D>(o: T, mat: THREE.Material): T {
+    o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh) m.material = mat; });
+    return o;
+  }
 
   // ---------------------------------------------------------------- world construction
   private place<T extends THREE.Object3D>(o: T, x: number, z: number, y = 0, rotY = 0, scale = 1): T {
@@ -234,12 +253,12 @@ export class World3D {
     pen.add(this.terrain.group);
 
     // Buildings: Sanctum (Player Shack / Manor) and The Reliquary
-    const sanctum = this.inst('cottage');
+    const sanctum = this.reskin(this.inst('cottage'), this.matRoof);
     this.place(sanctum, 13.5, 11.0, 0, 0, 1.4);
     sanctum.name = 'sanctum-exterior';
     pen.add(sanctum, this.manorExtras);
     this.blob(pen, 13.5, 11.1, 1.9, 0, 0.35);
-    const reli = this.inst('reliquary');
+    const reli = this.reskin(this.inst('reliquary'), this.matRoof);
     this.place(reli, 20.5, 11.0, 0, 0, 1.95);
     reli.name = 'reliquary-exterior';
     pen.add(reli);
@@ -255,7 +274,7 @@ export class World3D {
     this.poolDecal(pen, 'peninsula', RELIQUARY_DOOR.tx + 0.5, RELIQUARY_DOOR.ty + 0.7, 1.7);
 
     // Lighthouse, workbench, sunken boat
-    const lh = P.lighthouse();
+    const lh = this.reskin(P.lighthouse(), this.matRoof);
     this.place(lh, LIGHTHOUSE_POS.tx + 0.5, LIGHTHOUSE_POS.ty + 0.5, 0, 0, 1.15);
     pen.add(lh);
     this.blob(pen, LIGHTHOUSE_POS.tx + 0.5, LIGHTHOUSE_POS.ty + 0.6, 1.1, 0, 0.35);
@@ -291,7 +310,7 @@ export class World3D {
       [8, 2, 0], [27, 2, 0], [6.5, 4.5, 0], [29, 4.5, 0], [9.2, 5, 0], [26, 5, 0],
     ];
     treeSpots.forEach(([tx, ty, y], i) => {
-      const t = this.inst('pine_tree');
+      const t = this.reskin(this.inst('pine_tree'), this.matFoliage);
       const sc = 0.95 + ((i * 37) % 10) / 40;
       this.place(t, tx + 0.5, ty + 0.5, y, (i * 1.7) % 6.28, sc);
       t.rotation.z = (((i * 13) % 7) - 3) * 0.018;
@@ -302,6 +321,9 @@ export class World3D {
         this.fx.addTendrils(t, [0, 0.05, 0], 3, 0.26, 0.9, 42 + i * 3);
       } else if (i % 3 === 0) this.fx.addEye(t, [0, 0.4, 0.2], 0.1, 60 + (i % 5) * 7);
     });
+
+    this.seasonFx = new SeasonFx(treeSpots.filter((t) => t[2] === 0).map((t) => [t[0], t[1]] as [number, number]));
+    pen.add(this.seasonFx.group);
 
     // Rubble barricade over the unrepaired Tidepool Incline
     const rk = new Kit();
@@ -331,13 +353,8 @@ export class World3D {
     this.reflection.visible = false;
     this.scene.add(this.reflection);
 
-    // Fishing line & tools
-    const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]);
-    this.fishLine = new THREE.Line(lineGeo, applyGcShader(new THREE.LineBasicMaterial({ color: '#efe4c4' })));
-    this.fishLine.frustumCulled = false;
-    this.fishLine.visible = false;
-    this.bobber.visible = false;
-    this.scene.add(this.fishLine, this.bobber);
+    // Fish shadows, cast arc, bobber, line, ripples, spray and the held catch
+    this.scene.add(this.fishFx.group);
 
     // starter light sources are registered as placed props change; fixed ones here
     this.lightSources.push({ x: SANCTUM_DOOR.tx + 0.5, z: SANCTUM_DOOR.ty + 0.8, loc: 'peninsula', i: 0.9, seed: 1 });
@@ -381,8 +398,18 @@ export class World3D {
     for (let i = 0; i < 4; i++) {
       const tank = P.displayTank(); this.place(tank, 3.0, 3.5 + i * 1.2); r.add(tank);
       const glass = P.glassCase('#9fd6d8', [0.58, 0.72, 0.58]); glass.position.set(3.0, 0.62, 3.5 + i * 1.2); r.add(glass);
+      this.museumGlass.push(glass.material as THREE.MeshBasicMaterial);
+      // something is watching from the back of the tank once the horrors outnumber the ordinary fish
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.IcosahedronGeometry(0.035, 0), applyGcShader(new THREE.MeshBasicMaterial({ color: '#ffd877', transparent: true, opacity: 0 })));
+        eye.position.set(3.0 + sx * 0.11, 0.78, 3.5 + i * 1.2 - 0.24);
+        eye.visible = false;
+        r.add(eye);
+        this.museumEyes.push(eye);
+      }
       const jar = P.jarStand(); this.place(jar, 11.0, 3.5 + i * 1.2); r.add(jar);
       const jarGlass = P.glassCase('#e8e0c8', [0.34, 0.34, 0.34]); jarGlass.position.set(11.0, 0.82, 3.5 + i * 1.2); r.add(jarGlass);
+      this.museumGlass.push(jarGlass.material as THREE.MeshBasicMaterial);
     }
     for (let i = 0; i < 3; i++) { const ped = P.pedestal(); this.place(ped, 5.9 + i * 1.4, 3.5); r.add(ped); }
     r.add(this.reliquaryContent);
@@ -504,16 +531,26 @@ export class World3D {
     const sky = loc === 'peninsula'
       ? sampleSky(state.minuteOfDay)
       : { fog: '#1a1512', sun: '#ffd9a0', sunI: 0.5, hemiSky: '#d8b88a', hemiGround: '#3a2a20', hemiI: 0.95, lantern: 1 } as Sky;
-    const sallow = new THREE.Color(sky.fog).lerp(new THREE.Color('#8a8460'), Math.min(0.55, d01 * 0.6));
+    // --- seasons: palette + atmosphere (daylight-weighted so nights stay dark), blended before the Dread sallowing
+    const season = getSeason(state);
+    this.seasonFx.setSeason(season);
+    const sl = this.seasonFx.look;
+    const peninsulaOn = loc === 'peninsula';
+    const daylight = peninsulaOn ? Math.max(0, 1 - sky.lantern) : 0;
+    const fogCol = new THREE.Color(sky.fog);
+    if (peninsulaOn) fogCol.lerp(sl.fogTint, sl.fogMix * (0.35 + daylight * 0.65));
+    const sallow = fogCol.lerp(new THREE.Color('#8a8460'), Math.min(0.55, d01 * 0.6));
     if (rc.flash > 0) sallow.lerp(new THREE.Color('#ffffff'), Math.min(0.8, rc.flash));
     (this.scene.background as THREE.Color).copy(sallow);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(sallow);
-    fog.near = this.camDist * (loc === 'peninsula' ? 1.1 - d01 * 0.25 : 1.6);
-    fog.far = this.camDist * (loc === 'peninsula' ? 2.5 - d01 * 0.8 : 3.4);
+    fog.near = this.camDist * (peninsulaOn ? (1.1 - d01 * 0.25) * sl.fogNear : 1.6);
+    fog.far = this.camDist * (peninsulaOn ? (2.5 - d01 * 0.8) * sl.fogFar : 3.4);
     this.sun.color.set(sky.sun);
-    this.sun.intensity = sky.sunI * (1 + rc.flash);
+    if (peninsulaOn) this.sun.color.lerp(sl.sunTint, sl.sunMix * daylight);
+    this.sun.intensity = sky.sunI * (peninsulaOn ? sl.sunMul : 1) * (1 + rc.flash);
     this.hemi.color.set(sky.hemiSky);
+    if (peninsulaOn) this.hemi.color.lerp(sl.hemiTint, sl.hemiMix * daylight);
     this.hemi.groundColor.set(sky.hemiGround);
     this.hemi.intensity = sky.hemiI * (1 + rc.flash * 0.8);
     const night = sky.lantern;
@@ -549,6 +586,8 @@ export class World3D {
     const want = this.tmpV.set(state.playerX, 0.35, state.playerY);
     if (!this.camInit) { this.camTarget.copy(want); this.camInit = true; } else this.camTarget.lerp(want, 1 - Math.exp(-dt * 7));
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * this.camDist, this.camTarget.z + Math.cos(PITCH) * this.camDist);
+    const shake = this.fishFx.shake;
+    if (shake > 0.01) this.camera.position.add(this.tmpV.set((Math.random() - 0.5) * 0.3 * shake, (Math.random() - 0.5) * 0.22 * shake, (Math.random() - 0.5) * 0.12 * shake)); // the bite's micro-shake
     this.camera.lookAt(this.camTarget);
     this.camera.updateMatrixWorld();
     this.sun.position.set(this.camTarget.x - 6, 10, this.camTarget.z + 7);
@@ -557,7 +596,8 @@ export class World3D {
     gcUniforms.uOil.value = 0.03 + d01 * 0.6;
 
     // --- terrain & static animation
-    this.terrain.update(t, getTideLevel(state.day, state.minuteOfDay), d01);
+    this.seasonFx.update(t, dt, state.playerX, state.playerY, night, peninsulaOn);
+    this.terrain.update(t, getTideLevel(state.day, state.minuteOfDay), d01, sl.water);
     this.terrain.setUnlocks(state.bridgeUnlocked, state.inclineUnlocked);
     this.barricade.visible = !state.inclineUnlocked;
     this.beam.rotation.y = t * 0.6;
@@ -572,7 +612,7 @@ export class World3D {
     this.updatePickups(rc, loc, t);
     this.updateNpcs(rc, loc, dt, t);
     this.updateLurkers(rc, dt, t);
-    this.updateFishing(rc, t);
+    this.updateFishing(rc, dt, t);
     this.updateGhost(rc);
 
     // --- dread growth
@@ -591,9 +631,9 @@ export class World3D {
     if (s) s.scale.setScalar(tier === 0 ? 1.3 : 1.5);
     this.manorExtras.clear();
     if (tier >= 2) {
-      const tower = this.inst('reliquary');
+      const tower = this.reskin(this.inst('reliquary'), this.matRoof);
       this.place(tower, 11.1, 10.5, 0, 0, 1.2);
-      const tower2 = this.inst('reliquary');
+      const tower2 = this.reskin(this.inst('reliquary'), this.matRoof);
       this.place(tower2, 15.9, 10.5, 0, 0, 1.2);
       this.manorExtras.add(tower, tower2);
     }
@@ -650,20 +690,39 @@ export class World3D {
     if (sig === this.reliquarySig) return;
     this.reliquarySig = sig;
     this.reliquaryContent.clear();
+    this.tankFish = [];
     const wing = (w: string) => state.donations.filter((id) => ITEMS[id]?.museumWing === w);
-    wing('ichthyology').slice(0, 4).forEach((id, i) => {
-      const fish = new Kit().blob(0.2, [0, 0, 0], ITEMS[id].color as Tone, [1.5, 0.7, 0.7], 1).box([0.14, 0.2, 0.04], [-0.3, 0, 0], ITEMS[id].color as Tone, [0, 0, 0.5]).blob(0.04, [0.22, 0.04, 0.12], 'eyeDark', [1, 1, 1], 0).build();
-      fish.position.set(3.0, 0.6, 3.5 + i * 1.2); fish.userData.bob = i; this.reliquaryContent.add(fish);
+    const fishIds = wing('ichthyology');
+    // Glass tanks: up to three specimens swim in each of the four tanks
+    const perTank = [0, 0, 0, 0];
+    fishIds.forEach((id, n) => {
+      const tank = n % 4;
+      if (perTank[tank] >= 3) return;
+      const slot = perTank[tank]++;
+      const obj = fishMesh(id);
+      obj.scale.setScalar(fishDisplayLength(id, false));
+      const horror = ITEMS[id]?.rarity === 'eldritch';
+      const cz = 3.5 + tank * 1.2;
+      this.reliquaryContent.add(obj);
+      this.tankFish.push({ obj, cx: 3.0, cz, r: 0.12 + slot * 0.02, seed: n * 1.7 + slot, horror, speed: 0.5 + slot * 0.18, baseY: 0.42 + slot * 0.2 });
     });
+    // Specimen jars: pinned critters hover inside
     wing('entomology').slice(0, 4).forEach((id, i) => {
-      const b = new Kit().blob(0.1, [0, 0, 0], ITEMS[id].color as Tone, [1, 0.9, 1.4], 0).box([0.2, 0.02, 0.12], [0, 0.05, 0], '#d8cfb8').build();
-      b.position.set(11.0, 0.65 + 0.14, 3.5 + i * 1.2); b.userData.bob = i + 4; this.reliquaryContent.add(b);
+      const rig = P.bugRig(id, (ITEMS[id].color ?? '#aaaaaa') as Tone);
+      rig.group.scale.setScalar(0.7);
+      rig.group.position.set(11.0, 0.7, 3.5 + i * 1.2); rig.group.userData.bob = i + 4; this.reliquaryContent.add(rig.group);
     });
     wing('lithic').slice(0, 3).forEach((id, i) => {
       const r = new Kit().blob(0.17, [0, 0, 0], ITEMS[id].color as Tone, [1, 1, 1], 1).build();
       r.position.set(5.9 + i * 1.4, 1.0, 3.5); r.userData.bob = i + 8; this.reliquaryContent.add(r);
     });
+    // the museum wing sours as horrors outnumber the ordinary fish
+    const horrors = fishIds.filter((id) => ITEMS[id]?.rarity === 'eldritch').length;
+    const normals = fishIds.length - horrors;
+    this.horrorsOutnumber = horrors > normals;
+    this.eerie = fishIds.length ? horrors / fishIds.length : 0;
   }
+
   private updateVeins(donations: number, t: number): void {
     const n = donations >= 2 ? Math.min(8, donations) : 0;
     this.veins.forEach((v, i) => {
@@ -675,7 +734,24 @@ export class World3D {
       let k = 0;
       v.traverse((o) => { if (o.type === 'Group' && o !== v) o.rotation.z = Math.sin(t * 0.9 + i + k++ * 0.7) * 0.25; });
     });
-    this.reliquaryContent.children.forEach((c) => { c.position.y += Math.sin(t * 2 + (c.userData.bob as number)) * 0.0015; });
+    this.reliquaryContent.children.forEach((c) => { if (c.userData.bob !== undefined) c.position.y += Math.sin(t * 2 + (c.userData.bob as number)) * 0.0015; });
+    for (const f of this.tankFish) {
+      const sp = f.speed * (f.horror ? 1.5 : 1);
+      const a = t * sp + f.seed;
+      const jitter = f.horror ? Math.sin(t * 17 + f.seed) * 0.012 : 0;
+      f.obj.position.set(f.cx + Math.cos(a) * f.r + jitter, f.baseY + Math.sin(t * 1.3 + f.seed) * 0.05, f.cz + Math.sin(a) * f.r);
+      f.obj.rotation.y = -(a + Math.PI / 2);                                  // nose along the swim direction
+      f.obj.rotation.z = Math.sin(t * 3 + f.seed) * 0.05;
+    }
+    // eerie shift of the wing: glass turns sallow, the light goes bilious, eyes open behind the tanks
+    const k = this.horrorsOutnumber ? 0.35 + this.eerie * 0.65 : this.eerie * 0.35;
+    for (const m of this.museumGlass) m.color.set('#9fd6d8').lerp(new THREE.Color('#c9c45e'), k);
+    for (const d of this.poolDecals) if (d.loc === 'reliquary') (d.mesh.material as THREE.MeshBasicMaterial).color.set('#d9c58a').lerp(new THREE.Color('#9fd05a'), k);
+    this.museumEyes.forEach((e, i) => {
+      e.visible = this.horrorsOutnumber;
+      (e.material as THREE.MeshBasicMaterial).opacity = this.horrorsOutnumber ? 0.55 + 0.4 * Math.sin(t * 1.5 + i * 1.9) : 0;
+      e.scale.y = Math.max(0.12, 0.5 + 0.5 * Math.sin(t * 0.9 + i * 2.3) ** 3);   // slow blink
+    });
   }
 
   private updatePoolLights(loc: Loc, t: number, night: number, state: SaveState): void {
@@ -743,12 +819,13 @@ export class World3D {
         obj.scale.setScalar(pk.kind === 'bug' ? 1.8 : 1.6);
         const shadow = makeBlobShadow(0.25, 0.3);
         this.pickupGroup.add(obj, shadow);
-        v = { obj, wings, seed: pk.bobSeed, baseY: pk.kind === 'bug' ? 0.5 : 0.05, kind: pk.kind, shadow };
+        v = { obj, wings, seed: pk.bobSeed, baseY: pk.kind === 'bug' ? (isCrawler(pk.itemId) ? 0.03 : 0.5) : 0.05, kind: pk.kind, shadow };
         this.pickups.set(pk.uid, v);
       }
       const bob = Math.sin(t * 2 + v.seed);
       if (v.kind === 'bug') {
-        v.obj.position.set(pk.tx + 0.5 + Math.cos(t * 0.8 + v.seed) * 0.35, v.baseY + bob * 0.12, pk.ty + 0.5 + Math.sin(t * 1.1 + v.seed) * 0.35);
+        const crawl = isCrawler(pk.itemId);
+        v.obj.position.set(pk.tx + 0.5 + Math.cos(t * 0.8 + v.seed) * 0.35, v.baseY + bob * (crawl ? 0.006 : 0.12), pk.ty + 0.5 + Math.sin(t * 1.1 + v.seed) * 0.35);
         v.obj.rotation.y = t * 0.8 + v.seed;
         v.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * 28 + v.seed) * 0.8; });
         v.shadow.position.set(v.obj.position.x, 0.014, v.obj.position.z);
@@ -801,21 +878,15 @@ export class World3D {
     void dt;
   }
 
-  private updateFishing(rc: RenderContext, t: number): void {
+  private updateFishing(rc: RenderContext, dt: number, t: number): void {
     const f = rc.fishing;
-    const on = f.active && rc.state.location === 'peninsula';
-    this.fishLine.visible = on;
-    this.bobber.visible = on;
-    if (!on) return;
-    const dip = f.phase === 'biting' ? Math.sin(t * 28) * 0.07 : Math.sin(t * 3) * 0.02;
-    this.bobber.position.set(f.bobX, 0.02 + dip, f.bobY);
-    const tip = this.tmpV.set(0, 0, 0);
+    const on = rc.state.location === 'peninsula';
+    this.fishFx.handle(rc.fishEvents);
     this.toolRod.updateWorldMatrix(true, false);
-    tip.set(0, 0.65, 0).applyMatrix4(this.toolRod.matrixWorld);
-    const mid = new THREE.Vector3((tip.x + f.bobX) / 2, Math.max(tip.y, 0.3) + 0.35, (tip.z + f.bobY) / 2);
-    const pos = this.fishLine.geometry.attributes.position as THREE.BufferAttribute;
-    pos.setXYZ(0, tip.x, tip.y, tip.z); pos.setXYZ(1, mid.x, mid.y, mid.z); pos.setXYZ(2, f.bobX, 0.06 + dip, f.bobY);
-    pos.needsUpdate = true;
+    const tip = this.tmpV.set(0, 0.65, 0).applyMatrix4(this.toolRod.matrixWorld).clone();
+    this.fishFx.update(dt, t, rc.fishSim, f, tip, { x: rc.state.playerX, z: rc.state.playerY }, on);
+    // the player hops and beams while holding the catch up
+    if (on && f.active && f.phase === 'result') this.player.body.position.y += Math.abs(Math.sin(t * 7)) * 0.06;
   }
 
   private updateGhost(rc: RenderContext): void {
@@ -874,6 +945,9 @@ export class World3D {
     this.labels.end();
   }
 }
+
+/** Ground-dwelling critters scuttle along the sand instead of fluttering. */
+const isCrawler = (id: string): boolean => id === 'shore_crab' || id === 'salt_scarab' || id.endsWith('centipede');
 
 let poolTex: THREE.CanvasTexture | null = null;
 /** Posterised radial light-pool texture (5 hard rings, Nearest-filtered: GC-style glow). */

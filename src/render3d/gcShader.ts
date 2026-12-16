@@ -14,6 +14,14 @@ export const gcUniforms = {
   uDread: { value: 0 },
   uTime: { value: 0 },
   uOil: { value: 0.25 },
+  // Seasons (set by World3D from the season look; blended over a few seconds). Applied BEFORE the Dread shift,
+  // so rising Dread bleaches every season toward ochre/bone instead of fighting it.
+  uGrassTone: { value: new THREE.Color('#8fc16a') },
+  uGrassMix: { value: 0.5 },
+  uFoliTone: { value: new THREE.Color('#3f9a53') },
+  uFoliMix: { value: 0.0 },
+  uPave: { value: new THREE.Color('#ffffff') },
+  uFrost: { value: 0 },
 };
 
 const HEADER = /* glsl */ `
@@ -22,8 +30,59 @@ uniform float uCenter;
 uniform float uDread;
 uniform float uTime;
 uniform float uOil;
+uniform vec3 uGrassTone;
+uniform float uGrassMix;
+uniform vec3 uFoliTone;
+uniform float uFoliMix;
+uniform vec3 uPave;
+uniform float uFrost;
 varying vec2 vGcWorld;
+varying float vGcH;
 `;
+
+// Pixel-quantised speckle (1/10 tile cells) so frost and snow stay crisp like the 64px textures.
+const SPECKLE = /* glsl */ `
+float gcSpeckle(vec2 w) {
+  vec2 q = floor(w * 10.0);
+  return fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453);
+}
+`;
+
+const SEASON_GRASS = /* glsl */ `
+{
+  float sL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  vec3 sT = uGrassTone * (0.34 + sL * 1.85);                      // keeps the clover/moss detail of the texture
+  diffuseColor.rgb = mix(diffuseColor.rgb, sT, uGrassMix);
+  float sN = gcSpeckle(vGcWorld);
+  float sF = uFrost * (0.5 + 0.5 * step(0.42, sN));              // rime on the blades, thicker in patches
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.88, 0.95) * (0.66 + sL * 0.7), sF * 0.7);
+}
+`;
+const SEASON_PAVE = /* glsl */ `
+{
+  diffuseColor.rgb *= uPave;
+  float sN = gcSpeckle(vGcWorld + 3.7);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.92, 0.98), uFrost * 0.34 * step(0.5, sN));
+}
+`;
+const SEASON_FOLIAGE = /* glsl */ `
+{
+  float sL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  diffuseColor.rgb = mix(diffuseColor.rgb, uFoliTone * (0.3 + sL * 1.7), uFoliMix);
+  float sN = gcSpeckle(vec2(vGcWorld.x + vGcH * 3.1, vGcWorld.y - vGcH * 2.3));
+  float sM = uFrost * smoothstep(0.45, 1.5, vGcH) * (0.62 + 0.38 * step(0.35, sN));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0) * (0.78 + sL * 0.35), sM);
+}
+`;
+const SEASON_ROOF = /* glsl */ `
+{
+  float sL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  float sN = gcSpeckle(vec2(vGcWorld.x + vGcH * 3.1, vGcWorld.y - vGcH * 2.3));
+  float sM = uFrost * smoothstep(1.0, 1.55, vGcH) * (0.7 + 0.3 * step(0.3, sN));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0) * (0.8 + sL * 0.3), sM);
+}
+`;
+const SEASON_CODE: Record<string, string> = { grass: SEASON_GRASS, pave: SEASON_PAVE, foliage: SEASON_FOLIAGE, roof: SEASON_ROOF };
 
 // Fragment side: runs AFTER map + vertex colour are multiplied in, so it shifts textured terrain too.
 // Pull toward sickly ochre, then toward bone at high Dread.
@@ -77,6 +136,8 @@ export interface GcShaderOptions {
   wave?: boolean;
   /** Oil-slick iridescence on top of the base colour. */
   oil?: boolean;
+  /** Seasonal recolour: meadow grass, paving/sand, tree foliage (snow caps) or building roofs (snow caps). */
+  season?: 'grass' | 'pave' | 'foliage' | 'roof';
 }
 
 /** Patch a MeshLambert/MeshBasic material with the rolling-log vertex shader + Dread colour shift. */
@@ -88,13 +149,13 @@ export function applyGcShader<T extends THREE.Material>(material: T, opts: GcSha
       : '';
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${HEADER}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${wave}\nvGcWorld = (modelMatrix * vec4(transformed, 1.0)).xz;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${wave}\nvGcWorld = (modelMatrix * vec4(transformed, 1.0)).xz;\nvGcH = (modelMatrix * vec4(transformed, 1.0)).y;`)
       .replace('#include <project_vertex>', PROJECT);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${HEADER}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${opts.oil ? OIL : ''}\n${FRAG_SHIFT}`);
+      .replace('#include <common>', `#include <common>\n${HEADER}\n${SPECKLE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${opts.oil ? OIL : ''}\n${opts.season ? SEASON_CODE[opts.season] : ''}\n${FRAG_SHIFT}`);
   };
-  material.customProgramCacheKey = () => `gc-rolling-log-v2-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}`;
+  material.customProgramCacheKey = () => `gc-rolling-log-v3-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
   return material;
 }
 

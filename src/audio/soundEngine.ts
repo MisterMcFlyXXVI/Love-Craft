@@ -1,6 +1,8 @@
 import { NpcDef } from '../types';
 
-export class SoundEngine {
+export type SfxKind = 'pickup' | 'splash' | 'bite' | 'craft' | 'place' | 'sigil' | 'thunder' | 'net' | 'plop' | 'bigsplash' | 'scare' | 'fanfare' | 'choir';
+
+class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private droneGain: GainNode | null = null;
@@ -207,6 +209,63 @@ export class SoundEngine {
     osc.stop(t + 0.075);
   }
 
+  /** Soft water cues: a nibble plop, the bite's big splash, a fish bolting. */
+  private playWater(kind: 'plop' | 'bigsplash' | 'scare', t: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    const big = kind === 'bigsplash';
+    osc.frequency.setValueAtTime(kind === 'plop' ? 520 : big ? 360 : 700, t);
+    osc.frequency.exponentialRampToValueAtTime(kind === 'plop' ? 190 : big ? 70 : 260, t + (big ? 0.28 : 0.1));
+    g.gain.setValueAtTime(big ? 0.2 : 0.1, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (big ? 0.34 : 0.13));
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + (big ? 0.36 : 0.15));
+    if (big) {
+      // noise burst for the spray
+      const len = Math.floor(this.ctx.sampleRate * 0.22);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = this.ctx.createBufferSource();
+      const ng = this.ctx.createGain();
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = 1800;
+      src.buffer = buf;
+      ng.gain.setValueAtTime(0.16, t);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      src.connect(filt);
+      filt.connect(ng);
+      ng.connect(this.masterGain);
+      src.start(t);
+    }
+  }
+
+  /** ACNH-style catch jingle; the horror 'choir' is a held, slightly wrong chord. */
+  private playFanfare(kind: 'fanfare' | 'choir', t: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const notes = kind === 'fanfare' ? [523.25, 659.25, 783.99, 1046.5] : [220, 233.08, 311.13, 329.63];
+    notes.forEach((f, idx) => {
+      if (!this.ctx || !this.masterGain) return;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = kind === 'fanfare' ? 'triangle' : 'sine';
+      const start = t + (kind === 'fanfare' ? idx * 0.09 : idx * 0.18);
+      osc.frequency.setValueAtTime(f, start);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(kind === 'fanfare' ? 0.13 : 0.09, start + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'fanfare' ? 0.5 : 1.8));
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + (kind === 'fanfare' ? 0.55 : 1.9));
+    });
+  }
+
   public playStep(surface: 'cobble' | 'sand' | 'wood'): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
@@ -224,9 +283,18 @@ export class SoundEngine {
     osc.stop(t + 0.06);
   }
 
-  public playSfx(kind: 'pickup' | 'splash' | 'bite' | 'craft' | 'place' | 'sigil' | 'thunder' | 'net'): void {
+  public playSfx(kind: SfxKind): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
+
+    if (kind === 'plop' || kind === 'bigsplash' || kind === 'scare') {
+      this.playWater(kind, t);
+      return;
+    }
+    if (kind === 'fanfare' || kind === 'choir') {
+      this.playFanfare(kind, t);
+      return;
+    }
 
     if (kind === 'pickup' || kind === 'craft' || kind === 'sigil') {
       const notes =
