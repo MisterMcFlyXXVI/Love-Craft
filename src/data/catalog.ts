@@ -1,5 +1,6 @@
 import { ItemDef, NpcDef, RecipeDef } from '../types';
 import { BUG_ITEMS, FISH_ITEMS, ROD_ITEMS } from './fishCatalog';
+import { buildTrophies, CRAFT_ITEMS, MATERIAL_ITEMS, NEW_RECIPES } from './craftCatalog';
 
 export const ITEMS: Record<string, ItemDef> = {
   driftwood: {
@@ -242,9 +243,15 @@ export const ITEMS: Record<string, ItemDef> = {
 };
 
 // Field Guide roster, seasonal critters and rods (see data/fishCatalog.ts). Legacy entries above keep their ids.
-Object.assign(ITEMS, FISH_ITEMS, BUG_ITEMS, ROD_ITEMS);
+Object.assign(ITEMS, FISH_ITEMS, BUG_ITEMS, ROD_ITEMS, MATERIAL_ITEMS, CRAFT_ITEMS);
+// Existing placeables gain data-driven behaviour (lantern pool) and the generated trophies / specimen jars join the catalog.
+ITEMS.sunken_lantern.prop = { light: { i: 1.0, radius: 2.3, color: '#ffb25a', flicker: 0.1 } };
+ITEMS.tendril_totem.prop = { whisper: { range: 2.4, dread: 1.0, lines: ['...it grows toward the warm thing...', '...you are a very good soil...'] } };
+ITEMS.warped_armchair.prop = { seat: true };
+const TROPHIES = buildTrophies((id) => ITEMS[id]?.name ?? id, (id) => ITEMS[id]?.valueTeeth ?? 8, (id) => ITEMS[id]?.color ?? '#aaaaaa');
+Object.assign(ITEMS, TROPHIES.items);
 
-export const RECIPES: RecipeDef[] = [
+const BASE_RECIPES: RecipeDef[] = [
   {
     id: 'craft_rod_barnacle',
     resultId: 'barnacle_iron_rod',
@@ -441,4 +448,16 @@ export const NPCS: NpcDef[] = [
     rewardPearls: 2,
     rewardDevotion: 12,
   },
+];
+
+// Recipe Book: every recipe lands in one of four Workbench tabs.
+const CATEGORY_OF: Record<string, RecipeDef['category']> = {
+  craft_rod_barnacle: 'tools', craft_rod_abyssal: 'tools',
+  craft_lantern: 'outdoor', craft_fence: 'outdoor', craft_altar: 'outdoor', craft_idol: 'outdoor', craft_shrine: 'outdoor',
+  craft_obelisk: 'outdoor', craft_totem: 'outdoor', craft_chair: 'sanctum',
+};
+export const RECIPES: RecipeDef[] = [
+  ...BASE_RECIPES.map((r) => ({ ...r, category: r.category ?? CATEGORY_OF[r.id] ?? 'outdoor' })),
+  ...NEW_RECIPES,
+  ...TROPHIES.recipes,
 ];

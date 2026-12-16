@@ -19,6 +19,7 @@ const PALETTE = {
   skin: '#f3c9a1', cheek: '#f08c7c', eyeWhite: '#fffdf2', eyeDark: '#2a1f2d', hair: '#5a3a26',
   tunic: '#3f7fb5', trim: '#f2e3a4', boots: '#4a3326',
   bone: '#efe4c4', slate: '#7b8da3', rust: '#a8532f', flame: '#ffcf5a', wax: '#f5ecd2', rope: '#c8b07a',
+  iron: '#3c4347', ember: '#ff7a2e', brass: '#b8963f', glass: '#9fd6d8', moss: '#5f8a45', soil: '#5a4430',
 } as const;
 export type Tone = keyof typeof PALETTE | `#${string}`;
 
@@ -145,6 +146,70 @@ function dock(): THREE.Mesh {
   return k.cyl(0.08, 0.28, [0.52, 0.74, -1.35], 'bark', 5).cyl(0.12, 0.05, [0.52, 0.9, -1.35], 'rope', 6).build();
 }
 
-export const PROCEDURAL_MODELS = { cottage, reliquary, villager, pine_tree: pineTree, altar, dock } as const;
+// ---- Pass 2 placeables (twins of model_* in scripts/bpy/bake_eldritch_props.py; same numbers, three-space)
+const blob0 = (k: Kit, r: number, p: [number, number, number], tone: Tone, sc: [number, number, number] = [1, 1, 1]): Kit => k.blob(r, p, tone, sc, 0);
+function totem(): THREE.Mesh {
+  const k = new Kit();
+  k.box([0.8, 0.14, 0.8], [0, 0.07, 0], 'stoneDark').cyl(0.3, 0.62, [0, 0.45, 0], 'bark', 6, 0.27);
+  for (const [x, y, z] of [[0.2, 0.3, 0.2], [-0.22, 0.45, 0.14], [0.05, 0.62, 0.27], [-0.12, 0.24, 0.26], [0.26, 0.55, -0.05]] as const) blob0(k, 0.07, [x, y, z], 'bone', [1.1, 0.8, 1.1]);
+  k.cyl(0.3, 0.5, [0, 1.01, 0], 'timber', 6, 0.28);
+  for (const sx of [-1, 1]) k.box([0.15, 0.11, 0.06], [sx * 0.13, 1.08, 0.27], 'eyeWhite').box([0.07, 0.07, 0.07], [sx * 0.13, 1.08, 0.3], 'eyeDark');
+  k.box([0.26, 0.07, 0.06], [0, 0.9, 0.28], 'rust').cyl(0.27, 0.46, [0, 1.49, 0], 'timberDark', 6, 0.24);
+  blob0(k, 0.13, [0, 1.5, 0.2], 'glow', [1, 1, 0.55]); blob0(k, 0.06, [0, 1.5, 0.3], 'eyeDark', [1, 1, 0.5]);
+  for (const sx of [-1, 1]) k.cyl(0.08, 0.4, [sx * 0.2, 1.88, 0], 'bone', 5, 0, [0, 0, -sx * 0.4]);
+  return k.build();
+}
+function brazier(): THREE.Mesh {
+  const k = new Kit();
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3 + 0.4, x = 0.2 * Math.cos(a), z = 0.2 * Math.sin(a);
+    k.cyl(0.04, 0.78, [x * 1.25, 0.37, z * 1.25], 'iron', 5, 0.05, [-z * 1.6, 0, x * 1.6]);
+  }
+  k.cyl(0.2, 0.3, [0, 0.78, 0], 'iron', 7, 0.44).cyl(0.46, 0.06, [0, 0.95, 0], 'rust', 7);
+  blob0(k, 0.27, [0, 0.95, 0], 'ember', [1, 0.45, 1]); blob0(k, 0.17, [0.04, 1.14, 0], 'flame', [0.9, 1.9, 0.9]); blob0(k, 0.1, [-0.14, 1.08, 0.06], 'flame', [0.9, 1.7, 0.9]); blob0(k, 0.08, [0.1, 1.04, -0.1], 'ember', [1, 1.4, 1]);
+  return k.build();
+}
+function bench(): THREE.Mesh {
+  const k = new Kit();
+  [-0.15, 0, 0.15].forEach((z, i) => k.box([1.3, 0.07, 0.14], [0, 0.42 + (i === 1 ? 0.01 : 0), z], i % 2 === 0 ? 'plank' : 'timber', [0, 0.025 * (i - 1), 0]));
+  for (const sx of [-1, 1]) {
+    k.cyl(0.06, 0.46, [sx * 0.52, 0.2, 0], 'bone', 5, 0.05, [0, 0, sx * 0.1]);
+    blob0(k, 0.075, [sx * 0.52, 0, 0], 'bone', [1, 0.6, 1]);
+    k.cyl(0.045, 0.5, [sx * 0.5, 0.7, -0.2], 'bone', 5, 0.04, [-0.2, 0, sx * 0.05]);
+  }
+  k.box([1.25, 0.1, 0.05], [0, 0.78, -0.24], 'timberDark', [-0.2, 0, 0.04]).box([0.9, 0.06, 0.05], [0.05, 0.64, -0.22], 'plank', [-0.2, 0, -0.03]);
+  return k.build();
+}
+const rz = (p: [number, number, number], a: number): [number, number, number] => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a), p[2]];
+function gravestone(): THREE.Mesh {
+  const k = new Kit(), a = 0.11;
+  k.box([0.8, 0.12, 1.0], [0, 0.06, 0.05], 'stoneDark'); blob0(k, 0.3, [0, 0.14, 0.42], 'soil', [1, 0.4, 1.1]);
+  k.box([0.58, 0.8, 0.14], rz([0, 0.55, 0], a), 'slate', [0, 0, a]).cyl(0.29, 0.14, rz([0, 0.95, 0], a), 'slate', 6, 0.29, [Math.PI / 2, 0, a]);
+  k.box([0.14, 0.14, 0.03], rz([0, 0.78, 0.08], a), 'eyeDark', [0, 0, a + Math.PI / 4]);
+  blob0(k, 0.045, rz([0, 0.78, 0.1], a), 'rust', [1, 1, 0.5]); k.box([0.3, 0.03, 0.03], rz([0, 0.6, 0.08], a), 'eyeDark', [0, 0, a]);
+  blob0(k, 0.13, [-0.2, 0.12, 0.06], 'moss', [1.2, 0.6, 1]); blob0(k, 0.1, rz([0.17, 1.05, 0.05], a), 'moss', [1, 0.55, 0.9]);
+  return k.build();
+}
+function specimenJar(): THREE.Mesh {
+  const k = new Kit();
+  k.cyl(0.3, 0.1, [0, 0.05, 0], 'stoneDark', 8).cyl(0.26, 0.06, [0, 0.13, 0], 'brass', 8);
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI * 2 / 6; k.box([0.03, 0.78, 0.13], [0.23 * Math.cos(a), 0.55, 0.23 * Math.sin(a)], 'glass', [0, -a, 0]); }
+  k.cyl(0.27, 0.05, [0, 0.38, 0], 'brass', 8).cyl(0.27, 0.06, [0, 0.95, 0], 'brass', 8).cyl(0.16, 0.08, [0, 1.02, 0], 'brass', 6, 0.1);
+  blob0(k, 0.04, [0, 1.09, 0], 'brass');
+  return k.build();
+}
+function archway(): THREE.Mesh {
+  const k = new Kit();
+  for (const sx of [-1, 1]) {
+    k.box([0.5, 0.18, 0.55], [sx * 0.55, 0.09, 0], 'stoneDark').box([0.34, 1.4, 0.4], [sx * 0.55, 0.88, 0], 'stone').box([0.4, 0.1, 0.46], [sx * 0.55, 1.62, 0], 'stoneDark');
+    blob0(k, 0.09, [sx * 0.55, 1.78, 0], 'moss', [1.4, 0.7, 1.2]); k.box([0.12, 0.12, 0.04], [sx * 0.55, 1.1, 0.21], 'bone');
+  }
+  k.box([0.8, 0.2, 0.42], [-0.27, 1.82, 0], 'stone', [0, 0, -0.28]).box([0.8, 0.2, 0.42], [0.27, 1.82, 0], 'stone', [0, 0, 0.28]).box([0.4, 0.26, 0.44], [0, 1.98, 0], 'stoneDark');
+  blob0(k, 0.08, [0, 2.14, 0], 'glow'); k.box([0.1, 0.2, 0.05], [0, 1.98, 0.23], 'rust');
+  for (let i = 0; i < 4; i++) blob0(k, 0.045, [-0.55 + (i % 2) * 1.1 + (i > 1 ? 0.06 : -0.06), 0.3 + 0.12 * i, 0.2], 'bone', [1, 0.6, 1]);
+  return k.build();
+}
+
+export const PROCEDURAL_MODELS = { cottage, reliquary, villager, pine_tree: pineTree, altar, dock, totem, brazier, bench, gravestone, specimen_jar: specimenJar, archway } as const;
 export type ModelName = keyof typeof PROCEDURAL_MODELS;
 export const MODEL_NAMES = Object.keys(PROCEDURAL_MODELS) as ModelName[];

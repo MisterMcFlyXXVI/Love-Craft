@@ -42,6 +42,8 @@ export interface RenderContext {
   placementPreview: { itemId: string; tx: number; ty: number; valid: boolean; rotation: number } | null;
   playerFacing: number;
   playerMoving: boolean;
+  /** Sitting on a bench / chair. */
+  seated?: boolean;
   netSwingTimer: number;
   flash: number;
 }
@@ -168,8 +170,8 @@ export class World3D {
   private hemi = new THREE.HemisphereLight('#bfe0ff', '#6b5a3a', 1);
   private playerLight = new THREE.PointLight('#ffb866', 30, 10, 1.6);
   private poolLights = [new THREE.PointLight('#ffb866', 0, 7, 1.6), new THREE.PointLight('#ffb866', 0, 7, 1.6)];
-  private lightSources: Array<{ x: number; z: number; loc: Loc; i: number; seed: number }> = [];
-  private poolDecals: Array<{ mesh: THREE.Mesh; loc: Loc; seed: number }> = [];
+  private lightSources: Array<{ x: number; z: number; loc: Loc; i: number; seed: number; color?: string; flick?: number }> = [];
+  private poolDecals: Array<{ mesh: THREE.Mesh; loc: Loc; seed: number; flick?: number }> = [];
   private beam!: THREE.Mesh;
   private beacon!: THREE.PointLight;
   private barricade = new THREE.Group();
@@ -566,6 +568,7 @@ export class World3D {
     p.body.position.y = moving ? Math.abs(Math.sin(walkPhase)) * 0.07 : Math.sin(t * 2) * 0.008;
     p.body.rotation.z = moving ? Math.sin(walkPhase) * 0.05 : 0;
     p.body.scale.set(1, moving ? 1 + Math.sin(walkPhase * 2) * 0.025 : 1, 1);
+    if (rc.seated) { p.body.position.y = -0.2 + Math.sin(t * 1.6) * 0.008; p.body.scale.set(1, 0.9, 1); }
     p.shadow.position.set(state.playerX, 0.014, state.playerY);
     p.shadow.scale.setScalar(1 - (moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0));
     this.lantern.rotation.z = moving ? Math.sin(walkPhase) * 0.18 : Math.sin(t * 1.4) * 0.03;
@@ -658,12 +661,14 @@ export class World3D {
       const sh = makeBlobShadow(0.55, 0.38);
       sh.position.y = 0.014;
       g.add(sh);
-      if (pr.itemId === 'sunken_lantern') {
-        const pool = new THREE.Mesh(new THREE.CircleGeometry(2.3, 24), applyGcShader(new THREE.MeshBasicMaterial({ map: getPoolTex(), color: '#ffb25a', transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })));
+      const pb = ITEMS[pr.itemId]?.prop;
+      if (pb?.light) {
+        const L = pb.light;
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(L.radius, 24), applyGcShader(new THREE.MeshBasicMaterial({ map: getPoolTex(), color: L.color, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })));
         pool.rotation.x = -Math.PI / 2; pool.position.y = 0.04; pool.renderOrder = 2; pool.userData.placed = true;
         g.add(pool);
-        this.poolDecals.push({ mesh: pool, loc: pr.location, seed: 100 + Math.random() * 10 });
-        this.lightSources.push({ x: pr.tx + 0.5, z: pr.ty + 0.5, loc: pr.location, i: 1.0, seed: 100 + Math.random() });
+        this.poolDecals.push({ mesh: pool, loc: pr.location, seed: 100 + Math.random() * 10, flick: L.flicker });
+        this.lightSources.push({ x: pr.tx + 0.5, z: pr.ty + 0.5, loc: pr.location, i: L.i, seed: 100 + Math.random(), color: L.color, flick: L.flicker });
       }
       if (pr.itemId === 'tendril_totem' || pr.itemId === 'eldritch_obelisk') this.fx.addTendrils(g, [0, 0.05, 0], 2, 0.35, 0.8, 55);
       g.visible = pr.location === state.location;
@@ -681,8 +686,40 @@ export class World3D {
       case 'eldritch_obelisk': return P.obelisk();
       case 'warped_armchair': return P.armchair();
       case 'tendril_totem': return P.tendrilTotem();
-      default: return new Kit().box([0.5, 0.5, 0.5], [0, 0.25, 0], (ITEMS[itemId]?.color ?? '#888888') as Tone).build();
+      case 'carved_totem': return this.inst('totem');
+      case 'iron_brazier': return this.inst('brazier');
+      case 'whalebone_bench': return this.inst('bench');
+      case 'mossy_gravestone': return this.inst('gravestone');
+      case 'tide_gate': return this.inst('archway');
+      case 'apothecary_jar': {
+        const g = new THREE.Group(); g.add(this.inst('specimen_jar'));
+        const sp = new Kit().blob(0.12, [0, 0.55, 0], 'wax', [1, 1.15, 1], 0).blob(0.045, [0, 0.58, 0.1], 'eyeDark', [1, 1, 0.6], 0).cyl(0.015, 0.34, [-0.07, 0.8, 0], 'wax', 4, 0.01, [0, 0, 0.3]).build();
+        g.add(sp); return g;
+      }
+      default: {
+        const tr = ITEMS[itemId]?.trophyOf ? this.trophyProp(itemId) : null;
+        if (tr) return tr;
+        return new Kit().box([0.5, 0.5, 0.5], [0, 0.25, 0], (ITEMS[itemId]?.color ?? '#888888') as Tone).build();
+      }
     }
+  }
+
+  /** Mounted fish plaque or specimen jar for a Field Guide species. */
+  private trophyProp(itemId: string): THREE.Object3D {
+    const it = ITEMS[itemId]; const sid = it.trophyOf!; const g = new THREE.Group();
+    const isFish = ITEMS[sid]?.category === 'fish';
+    if (it.trophyKind === 'jar') {
+      g.add(this.inst('specimen_jar'));
+      if (isFish) {
+        const f = fishMesh(sid); f.scale.setScalar(Math.min(0.36, fishDisplayLength(sid, false) * 1.1)); f.position.set(0, 0.56, 0); f.rotation.z = 1.05; f.rotation.y = 0.5; f.userData.bob = 20; g.add(f);
+      } else {
+        const rig = P.bugRig(sid, (ITEMS[sid]?.color ?? '#aaaaaa') as Tone); rig.group.scale.setScalar(1.1); rig.group.position.set(0, 0.45, 0); rig.group.userData.bob = 21; g.add(rig.group);
+      }
+      return g;
+    }
+    g.add(new Kit().box([0.07, 0.92, 0.07], [-0.4, 0.46, 0], 'timberDark').box([0.07, 0.92, 0.07], [0.4, 0.46, 0], 'timberDark').box([1.0, 0.64, 0.08], [0, 0.78, 0], 'plank').box([1.06, 0.05, 0.12], [0, 1.12, 0.01], 'timberDark').box([1.06, 0.05, 0.12], [0, 0.44, 0.01], 'timberDark').box([0.3, 0.1, 0.05], [0, 0.35, 0.06], 'trim').build());
+    const f = fishMesh(sid); f.scale.setScalar(Math.min(0.9, fishDisplayLength(sid, false) * 1.7)); f.position.set(0, 0.8, 0.1); f.rotation.set(0, 0, 0.35); g.add(f);
+    return g;
   }
 
   private syncReliquary(state: SaveState): void {
@@ -759,7 +796,8 @@ export class World3D {
     for (const d of this.poolDecals) {
       d.mesh.visible = d.loc === loc;
       const m = d.mesh.material as THREE.MeshBasicMaterial;
-      m.opacity = (0.16 + night * 0.38) * (0.9 + Math.sin(t * 9 + d.seed) * 0.06 + Math.sin(t * 17 + d.seed * 2) * 0.03);
+      const fl = d.flick ?? 0.06;
+      m.opacity = (0.16 + night * 0.38) * (0.9 + Math.sin(t * 9 + d.seed) * fl + Math.sin(t * 17 + d.seed * 2) * fl * 0.5 + Math.sin(t * 29 + d.seed * 3) * fl * 0.35);
     }
     const near = this.lightSources.filter((l) => l.loc === loc)
       .map((l) => ({ l, d: Math.hypot(l.x - state.playerX, l.z - state.playerY) }))
@@ -768,7 +806,9 @@ export class World3D {
       const s = near[i];
       if (!s || s.d > 11) { pl.intensity = 0; return; }
       pl.position.set(s.l.x, 1.5, s.l.z);
-      pl.intensity = (4 + night * 14) * s.l.i * (0.9 + Math.sin(t * 10 + s.l.seed) * 0.08);
+      pl.color.set(s.l.color ?? '#ffb866');
+      const fl = s.l.flick ?? 0.08;
+      pl.intensity = (4 + night * 14) * s.l.i * (0.9 + Math.sin(t * 10 + s.l.seed) * fl + Math.sin(t * 23 + s.l.seed * 2) * fl * 0.6);
     });
   }
 
@@ -889,6 +929,11 @@ export class World3D {
     if (on && f.active && f.phase === 'result') this.player.body.position.y += Math.abs(Math.sin(t * 7)) * 0.06;
   }
 
+  private ghostArrowMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#efe4c4', transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+  private ghostArrowOutMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#2a241a', transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+  private ghostTileMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#7be07b', transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+
+  /** Placement ghost: tinted prop + tile highlight + a facing arrow on the ground in front of it (green/bone = valid, rust = blocked). */
   private updateGhost(rc: RenderContext): void {
     const pv = rc.placementPreview;
     if (!pv) { if (this.ghost) this.ghost.obj.visible = false; return; }
@@ -896,14 +941,32 @@ export class World3D {
       if (this.ghost) this.scene.remove(this.ghost.obj);
       const obj = this.propFor(pv.itemId).clone(true);
       obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = this.ghostMat; });
-      const wrap = new THREE.Group(); wrap.add(obj);
+      const wrap = new THREE.Group();
+      const body = new THREE.Group(); body.name = 'ghostBody'; body.add(obj);
+      const tile = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.96, 2, 2), this.ghostTileMat);
+      tile.rotation.x = -Math.PI / 2; tile.position.y = 0.035; tile.renderOrder = 3;
+      const sh = new THREE.Shape(); sh.moveTo(-0.16, 0); sh.lineTo(-0.16, 0.2); sh.lineTo(-0.3, 0.2); sh.lineTo(0, 0.46); sh.lineTo(0.3, 0.2); sh.lineTo(0.16, 0.2); sh.lineTo(0.16, 0); sh.closePath();
+      const arrow = new THREE.Mesh(new THREE.ShapeGeometry(sh), this.ghostArrowMat);
+      arrow.rotation.x = -Math.PI / 2; arrow.rotation.z = Math.PI; arrow.position.set(0, 0.04, 0.52); arrow.scale.setScalar(1.0); arrow.renderOrder = 4;   // points to the prop's front (+Z)
+      const outline = new THREE.Mesh(arrow.geometry, this.ghostArrowOutMat);
+      outline.rotation.copy(arrow.rotation); outline.position.set(0, 0.038, 0.46); outline.scale.setScalar(1.3); outline.renderOrder = 3;
+      wrap.add(body, tile, outline, arrow);
       this.scene.add(wrap);
       this.ghost = { id: pv.itemId, obj: wrap };
     }
-    this.ghost.obj.visible = pv.tx >= 0;
-    this.ghost.obj.position.set(pv.tx + 0.5, 0, pv.ty + 0.5);
-    this.ghost.obj.rotation.y = -pv.rotation * (Math.PI / 2);
-    this.ghostMat.color.set(pv.valid ? '#7be07b' : '#e06b5b');
+    const g = this.ghost.obj;
+    g.visible = pv.tx >= 0;
+    g.position.set(pv.tx + 0.5, 0, pv.ty + 0.5);
+    g.rotation.y = -pv.rotation * (Math.PI / 2);
+    const pulse = 0.5 + 0.5 * Math.sin(rc.timeSec * 6);
+    const ok = pv.valid;
+    this.ghostMat.color.set(ok ? '#d4f5b0' : '#d0583c');
+    this.ghostMat.opacity = 0.72 + pulse * 0.14;
+    this.ghostTileMat.color.set(ok ? '#7be07b' : '#e0503a');
+    this.ghostTileMat.opacity = 0.42 + pulse * 0.16;
+    this.ghostArrowMat.color.set(ok ? '#efe4c4' : '#f0a090');
+    const body = g.getObjectByName('ghostBody');
+    if (body) body.position.y = 0.04 + pulse * 0.03;
   }
 
   private updateLabels(rc: RenderContext, loc: Loc): void {

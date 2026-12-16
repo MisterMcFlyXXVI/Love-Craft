@@ -9,6 +9,7 @@ Builds chunky, faceted, GameCube-era low-poly props with *vertex colours only*
 each as a binary glTF into public/models/:
 
     cottage.glb  reliquary.glb  villager.glb  pine_tree.glb  altar.glb  dock.glb
+    totem.glb  brazier.glb  bench.glb  gravestone.glb  specimen_jar.glb  archway.glb   (Pass 2 placeables)
 
 Conventions (must match src/render3d/proceduralModels.ts and CLAUDE.md):
   * 1 Blender unit == 1 world tile. Origin sits at the centre of the footprint,
@@ -74,6 +75,12 @@ PALETTE = {
     "flame":       "#ffcf5a",
     "wax":         "#f5ecd2",
     "rope":        "#c8b07a",
+    "iron":        "#3c4347",
+    "ember":       "#ff7a2e",
+    "brass":       "#b8963f",
+    "glass":       "#9fd6d8",
+    "moss":        "#5f8a45",
+    "soil":        "#5a4430",
 }
 
 
@@ -114,28 +121,28 @@ class Kit:
         m = m @ Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0))
         return m
 
-    def box(self, size, loc, c, rot=(0, 0, 0)):
-        """Axis-aligned-by-default box. `size` = (x, y, z) full extents."""
-        res = bmesh.ops.create_cube(self.bm, size=1.0, matrix=self._matrix(loc, rot, size))
+    def box(self, size, loc, c, rot=(0, 0, 0), mat=None):
+        """Axis-aligned-by-default box. `size` = (x, y, z) full extents. `mat` = optional rot+loc matrix."""
+        m = self._matrix(loc, rot, size) if mat is None else mat @ Matrix.Diagonal((size[0], size[1], size[2], 1.0))
+        res = bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)
         self._paint(res["verts"], color(c))
 
-    def cyl(self, radius, height, loc, c, segs=6, rot=(0, 0, 0), top_radius=None):
+    def cyl(self, radius, height, loc, c, segs=6, rot=(0, 0, 0), top_radius=None, mat=None):
         """Faceted cylinder/cone frustum centred on `loc`. top_radius=0 -> cone."""
         top = radius if top_radius is None else top_radius
         res = bmesh.ops.create_cone(
             self.bm, cap_ends=True, cap_tris=False, segments=segs,
-            radius1=radius, radius2=top, depth=height, matrix=self._matrix(loc, rot),
+            radius1=radius, radius2=top, depth=height, matrix=self._matrix(loc, rot) if mat is None else mat,
         )
         self._paint(res["verts"], color(c))
 
-    def blob(self, radius, loc, c, scale=(1, 1, 1), subdiv=1):
-        """Chunky icosphere (subdiv=1 -> 80 tris). Used for heads, bushes, flames."""
+    def blob(self, radius, loc, c, scale=(1, 1, 1), subdiv=1, mat=None):
+        """Chunky icosphere (subdiv=1 -> 20 tris, 2 -> 80). Used for heads, bushes, flames."""
+        m = self._matrix(loc, (0, 0, 0), scale) if mat is None else mat @ Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0))
         try:
-            res = bmesh.ops.create_icosphere(
-                self.bm, subdivisions=subdiv, radius=radius, matrix=self._matrix(loc, (0, 0, 0), scale))
+            res = bmesh.ops.create_icosphere(self.bm, subdivisions=subdiv, radius=radius, matrix=m)
         except TypeError:  # Blender < 3.0 used `diameter`
-            res = bmesh.ops.create_icosphere(
-                self.bm, subdivisions=subdiv, diameter=radius, matrix=self._matrix(loc, (0, 0, 0), scale))
+            res = bmesh.ops.create_icosphere(self.bm, subdivisions=subdiv, diameter=radius, matrix=m)
         self._paint(res["verts"], color(c))
 
     def gable(self, width, depth, height, loc, c, rot=(0, 0, 0), overhang_scale=1.0):
@@ -294,6 +301,128 @@ def model_dock(k):
     k.cyl(0.12, 0.05, (0.52, 1.35, 0.9), "rope", segs=6)
 
 
+# --------------------------------------------------------------------------
+# Pass 2 placeables. Authored in *Three.js space* (Y-up, front = +Z) through the `TK` adapter so the
+# numbers match src/render3d/proceduralModels.ts line for line; the adapter converts to Blender's Z-up
+# (x, y, z)_three -> (x, -z, y)_blender and conjugates rotations, and the glTF exporter flips it back.
+# --------------------------------------------------------------------------
+_M3 = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # three -> blender
+_M3I = _M3.inverted()
+
+
+class TK:
+    def __init__(self, kit):
+        self.k = kit
+
+    @staticmethod
+    def _mat(p, r):
+        rot = Matrix.Rotation(r[0], 4, "X") @ Matrix.Rotation(r[1], 4, "Y") @ Matrix.Rotation(r[2], 4, "Z")  # three Euler XYZ
+        return _M3 @ Matrix.Translation(p) @ rot @ _M3I
+
+    def box(self, size, p, c, r=(0, 0, 0)):
+        self.k.box((size[0], size[2], size[1]), (0, 0, 0), c, mat=self._mat(p, r)); return self
+
+    def cyl(self, radius, h, p, c, segs=6, top=None, r=(0, 0, 0)):
+        self.k.cyl(radius, h, (0, 0, 0), c, segs=segs, top_radius=top, mat=self._mat(p, r)); return self
+
+    def blob(self, radius, p, c, scale=(1, 1, 1), r=(0, 0, 0)):
+        self.k.blob(radius, (0, 0, 0), c, scale=(scale[0], scale[2], scale[1]), subdiv=1, mat=self._mat(p, r)); return self
+
+
+def model_totem(k):
+    t = TK(k)
+    t.box((0.8, 0.14, 0.8), (0, 0.07, 0), "stone_dark")
+    t.cyl(0.3, 0.62, (0, 0.45, 0), "bark", 6, 0.27)                              # barnacle-crusted trunk
+    for i, (x, y, z) in enumerate(((0.2, 0.3, 0.2), (-0.22, 0.45, 0.14), (0.05, 0.62, 0.27), (-0.12, 0.24, 0.26), (0.26, 0.55, -0.05))):
+        t.blob(0.07, (x, y, z), "bone", (1.1, 0.8, 1.1))
+    t.cyl(0.3, 0.5, (0, 1.01, 0), "timber", 6, 0.28)                            # face segment
+    for sx in (-1, 1):
+        t.box((0.15, 0.11, 0.06), (sx * 0.13, 1.08, 0.27), "eye_white")
+        t.box((0.07, 0.07, 0.07), (sx * 0.13, 1.08, 0.3), "eye_dark")
+    t.box((0.26, 0.07, 0.06), (0, 0.9, 0.28), "rust")                           # grim mouth
+    t.cyl(0.27, 0.46, (0, 1.49, 0), "timber_dark", 6, 0.24)                     # crown segment
+    t.blob(0.13, (0, 1.5, 0.2), "glass_glow", (1, 1, 0.55))                       # the third eye
+    t.blob(0.06, (0, 1.5, 0.3), "eye_dark", (1, 1, 0.5))
+    for sx in (-1, 1):
+        t.cyl(0.08, 0.4, (sx * 0.2, 1.88, 0), "bone", 5, 0.0, (0, 0, -sx * 0.4))  # bone horns
+
+
+def model_brazier(k):
+    t = TK(k)
+    for i in range(3):
+        a = i * math.tau / 3 + 0.4
+        x, z = 0.2 * math.cos(a), 0.2 * math.sin(a)
+        # splayed iron legs: tilt away from the axis (rotation about Z and X in three space)
+        t.cyl(0.04, 0.78, (x * 1.25, 0.37, z * 1.25), "iron", 5, 0.05, (-z * 1.6, 0, x * 1.6))
+    t.cyl(0.2, 0.3, (0, 0.78, 0), "iron", 7, 0.44)                              # bowl
+    t.cyl(0.46, 0.06, (0, 0.95, 0), "rust", 7)                                  # rim
+    t.blob(0.27, (0, 0.95, 0), "ember", (1, 0.45, 1))                           # bed of embers
+    t.blob(0.17, (0.04, 1.14, 0), "flame", (0.9, 1.9, 0.9))
+    t.blob(0.1, (-0.14, 1.08, 0.06), "flame", (0.9, 1.7, 0.9))
+    t.blob(0.08, (0.1, 1.04, -0.1), "ember", (1, 1.4, 1))
+
+
+def model_bench(k):
+    t = TK(k)
+    for i, z in enumerate((-0.15, 0.0, 0.15)):
+        t.box((1.3, 0.07, 0.14), (0, 0.42 + (0.01 if i == 1 else 0), z), "plank" if i % 2 == 0 else "timber", (0, 0.025 * (i - 1), 0))
+    for sx in (-1, 1):
+        t.cyl(0.06, 0.46, (sx * 0.52, 0.2, 0.0), "bone", 5, 0.05, (0, 0, sx * 0.1))   # whalebone legs
+        t.blob(0.075, (sx * 0.52, 0.0, 0.0), "bone", (1, 0.6, 1))
+        t.cyl(0.045, 0.5, (sx * 0.5, 0.7, -0.2), "bone", 5, 0.04, (-0.2, 0, sx * 0.05))  # rib back-posts
+    t.box((1.25, 0.1, 0.05), (0, 0.78, -0.24), "timber_dark", (-0.2, 0, 0.04))   # crooked back plank
+    t.box((0.9, 0.06, 0.05), (0.05, 0.64, -0.22), "plank", (-0.2, 0, -0.03))
+
+
+def _rz(p, a):
+    return (p[0] * math.cos(a) - p[1] * math.sin(a), p[0] * math.sin(a) + p[1] * math.cos(a), p[2])
+
+
+def model_gravestone(k):
+    t = TK(k)
+    a = 0.11                                                                     # the tilt
+    t.box((0.8, 0.12, 1.0), (0, 0.06, 0.05), "stone_dark")                       # kerb
+    t.blob(0.3, (0, 0.14, 0.42), "soil", (1.0, 0.4, 1.1))                       # burial mound
+    t.box((0.58, 0.8, 0.14), _rz((0, 0.55, 0), a), "slate", (0, 0, a))           # slab
+    t.cyl(0.29, 0.14, _rz((0, 0.95, 0), a), "slate", 6, 0.29, (math.pi / 2, 0, a))   # rounded shoulder
+    t.box((0.14, 0.14, 0.03), _rz((0, 0.78, 0.08), a), "eye_dark", (0, 0, a + math.pi / 4))   # carved sigil: diamond...
+    t.blob(0.045, _rz((0, 0.78, 0.1), a), "rust", (1, 1, 0.5))                   # ...with a pupil
+    t.box((0.3, 0.03, 0.03), _rz((0, 0.6, 0.08), a), "eye_dark", (0, 0, a))
+    t.blob(0.13, (-0.2, 0.12, 0.06), "moss", (1.2, 0.6, 1.0))                     # moss
+    t.blob(0.1, _rz((0.17, 1.05, 0.05), a), "moss", (1.0, 0.55, 0.9))
+
+
+def model_specimen_jar(k):
+    t = TK(k)
+    t.cyl(0.3, 0.1, (0, 0.05, 0), "stone_dark", 8)
+    t.cyl(0.26, 0.06, (0, 0.13, 0), "brass", 8)                                 # brass foot
+    for i in range(6):
+        a = i * math.tau / 6
+        t.box((0.03, 0.78, 0.13), (0.23 * math.cos(a), 0.55, 0.23 * math.sin(a)), "glass", (0, -a, 0))   # glass slats
+    t.cyl(0.27, 0.05, (0, 0.38, 0), "brass", 8)                                 # brass band
+    t.cyl(0.27, 0.06, (0, 0.95, 0), "brass", 8)                                 # lid
+    t.cyl(0.16, 0.08, (0, 1.02, 0), "brass", 6, 0.1)
+    t.blob(0.04, (0, 1.09, 0), "brass")
+    # the specimen is added at runtime (species trophies / generic pale thing), so the jar bakes empty
+
+
+def model_archway(k):
+    t = TK(k)
+    for sx in (-1, 1):
+        t.box((0.5, 0.18, 0.55), (sx * 0.55, 0.09, 0), "stone_dark")            # plinths
+        t.box((0.34, 1.4, 0.4), (sx * 0.55, 0.88, 0), "stone")                  # pillars
+        t.box((0.4, 0.1, 0.46), (sx * 0.55, 1.62, 0), "stone_dark")
+        t.blob(0.09, (sx * 0.55, 1.78, 0.0), "moss", (1.4, 0.7, 1.2))
+        t.box((0.12, 0.12, 0.04), (sx * 0.55, 1.1, 0.21), "bone")                 # tide-mark plaques
+    t.box((0.8, 0.2, 0.42), (-0.27, 1.82, 0), "stone", (0, 0, -0.28))           # keystone arc: two leaning blocks + cap
+    t.box((0.8, 0.2, 0.42), (0.27, 1.82, 0), "stone", (0, 0, 0.28))
+    t.box((0.4, 0.26, 0.44), (0, 1.98, 0), "stone_dark")
+    t.blob(0.08, (0, 2.14, 0), "glass_glow")                                     # tide-lantern at the apex
+    t.box((0.1, 0.2, 0.05), (0, 1.98, 0.23), "rust")
+    for i in range(4):                                                           # barnacles low on the pillars
+        t.blob(0.045, (-0.55 + (i % 2) * 1.1 + (0.06 if i > 1 else -0.06), 0.3 + 0.12 * i, 0.2), "bone", (1, 0.6, 1))
+
+
 # name -> (builder, triangle budget)
 MODELS = {
     "cottage":   (model_cottage, 700),
@@ -302,6 +431,12 @@ MODELS = {
     "pine_tree": (model_pine_tree, 220),
     "altar":     (model_altar, 700),
     "dock":      (model_dock, 600),
+    "totem":     (model_totem, 420),
+    "brazier":   (model_brazier, 260),
+    "bench":     (model_bench, 330),
+    "gravestone": (model_gravestone, 260),
+    "specimen_jar": (model_specimen_jar, 330),
+    "archway":   (model_archway, 330),
 }
 
 
@@ -425,7 +560,7 @@ def main():
         try:
             export_glb(obj, path)
             tris, size = validate_glb(path, budget)
-            print(f"  ok  {name:10s} {tris:5d} tris (budget {budget})  {size / 1024:.1f} KiB")
+            print(f"  ok  {name:12s} {tris:5d} tris (budget {budget})  {size / 1024:.1f} KiB")
         except Exception as exc:  # keep going so one bad model reports alongside the rest
             failures.append(f"{name}: {exc}")
             print(f"  FAIL {name}: {exc}")

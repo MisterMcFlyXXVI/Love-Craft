@@ -27,14 +27,17 @@ jobs:
           sudo snap install blender --classic
           blender --version
 
-      # Builds cottage / reliquary / villager / pine_tree / altar / dock as faceted,
+      # Builds every model in MODELS (cottage / reliquary / villager / pine_tree / altar / dock / totem / brazier /
+      # bench / gravestone / specimen_jar / archway) as faceted,
       # vertex-coloured, AO-baked low-poly GLBs and validates each one (COLOR_0 present,
       # no UVs/textures, triangle budget). Any failure exits non-zero and fails the job.
       - name: Bake low-poly vertex-coloured GLBs
         run: blender -b -P scripts/bpy/bake_eldritch_props.py
 
       - name: List baked models
-        run: ls -l public/models/*.glb
+        run: |
+          ls -l public/models/*.glb
+          for m in totem brazier bench gravestone specimen_jar archway; do test -s public/models/$m.glb || { echo "missing $m.glb"; exit 1; }; done
 
       - name: Commit and push baked models
         run: |

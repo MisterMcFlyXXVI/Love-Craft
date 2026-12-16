@@ -2,7 +2,7 @@ export type TimePhase = 'dawn' | 'afternoon' | 'dusk' | 'witching';
 export type TideLevel = 'low' | 'rising' | 'high';
 export type ToolId = 'hand' | 'net' | 'rod' | 'lantern';
 export type SceneLocation = 'peninsula' | 'sanctum' | 'reliquary';
-export type ItemCategory = 'forage' | 'fish' | 'bug' | 'relic' | 'crafted' | 'tool';
+export type ItemCategory = 'forage' | 'fish' | 'bug' | 'relic' | 'crafted' | 'tool' | 'material';
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 export type ShadowSize = 'tiny' | 'small' | 'medium' | 'large' | 'huge' | 'anomaly';
 export type FishZone = 'surf' | 'dock' | 'tidepool';
@@ -16,6 +16,13 @@ export interface ItemDef {
   rarity: 'common' | 'uncommon' | 'eldritch';
   museumWing?: 'ichthyology' | 'entomology' | 'lithic';
   placeable?: boolean;
+  /** Placed-prop behaviour: warm light pool, sit/rest, Dread whispers. See data/craftCatalog.ts. */
+  prop?: PropBehavior;
+  /** Consumable effect, applied from the Bag with 'Use'. */
+  use?: { sanity?: number; dread?: number; devotion?: number };
+  /** Species this trophy / specimen jar displays (a fish or critter id). */
+  trophyOf?: string;
+  trophyKind?: 'mount' | 'jar';
   /** Fishing rod tier granted when this tool is equipped (0 driftwood, 1 barnacle-iron, 2 abyssal sinew). */
   rodTier?: 0 | 1 | 2;
   spriteKey?: string;
@@ -56,7 +63,24 @@ export interface BugDef {
   horror?: boolean;
 }
 
+export interface PropBehavior {
+  /** Warm flickering light pool. radius in tiles, i = point-light strength, flicker 0..0.3. */
+  light?: { i: number; radius: number; color: string; flicker: number };
+  /** Can be sat on (E): restores Sanity and eases Dread until you move. */
+  seat?: boolean;
+  /** Mutters while you stand within `range` tiles, nudging Dread up. */
+  whisper?: { lines: string[]; range: number; dread: number };
+  /** Uniform model scale override. */
+  scale?: number;
+}
+
+export type RecipeCategory = 'tools' | 'outdoor' | 'sanctum' | 'trophies';
+
 export interface RecipeDef {
+  category?: RecipeCategory;
+  /** Sanctum tier (bought with Teeth from Broker Malakor) needed before this recipe unlocks. */
+  manorReq?: 0 | 1 | 2;
+
   id: string;
   resultId: string;
   name: string;
@@ -189,4 +213,6 @@ export interface SaveState {
   rodTier: 0 | 1 | 2;
   /** Field Guide records: how many caught and the biggest (cm; 0 for critters). */
   records: Record<string, { count: number; best: number }>;
+  /** Recipe Book: ids of recipes the player has crafted at least once (v3). */
+  craftedRecipes: string[];
 }

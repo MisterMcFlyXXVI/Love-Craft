@@ -1,6 +1,7 @@
 import './ui/style.css';
 import { soundEngine } from './audio/soundEngine';
 import { ITEMS, NPCS, RECIPES } from './data/catalog';
+import { RECIPE_TABS, rollBugDrops, rollFishDrops } from './data/craftCatalog';
 import { DAYS_PER_SEASON, FISH_BY_ID, ROD_NAMES, SEASON_INFO, SEASON_ORDER } from './data/fishCatalog';
 import { RenderContext, World3D } from './render3d/world3d';
 import {
@@ -15,6 +16,7 @@ import {
   getTimePhase,
   INTERIOR_EXIT_POS,
   isNearWater,
+  canPlaceProp,
   isTileWalkable,
   loadState,
   PENINSULA_H,
@@ -30,8 +32,8 @@ import {
   WORKBENCH_POS,
 } from './state/gameState';
 import { FishSim, SimEnv, SimEvent } from './state/fishSim';
-import { CatchResult, ChoreType, LurkerEntity, SaveState, Season, ToolId, WorldPickup } from './types';
-import { GuideTab, guideCounts, renderFieldGuide } from './ui/fieldGuide';
+import { CatchResult, ChoreType, LurkerEntity, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, ToolId, WorldPickup } from './types';
+import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuide';
 import { PortraitOverlay } from './ui/portraitCanvas';
 
 const root = document.getElementById('app')!;
@@ -126,6 +128,7 @@ root.innerHTML = `
       <button class="tool-btn" data-tool="lantern">4 Lantern</button>
       <button class="tool-btn" id="btn-rotate-prop" style="display:none;">Rotate (R)</button>
       <button class="tool-btn" id="btn-cancel-place" style="display:none;">Cancel</button>
+      <button class="tool-btn" id="btn-stash" style="display:none;">Stash (X)</button>
     </div>
 
     <div class="touch-controls" id="touch-controls">
@@ -176,6 +179,10 @@ let playerMoving = false;
 let playerSprinting = false;
 let lastScareSfx = 0;
 let museumTab: 'donate' | GuideTab = 'donate';
+let craftTab: RecipeCategory = 'tools';
+let craftOnlyNow = false;
+let seatedOn: PlacedProp | null = null;     // the bench / chair the player is sitting on (not saved)
+let whisperTimer = 12;
 
 // Active Dialogue state
 let activeDialogueNpcId: string | null = null;
@@ -290,6 +297,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'g') { museumTab = 'fish'; openModal('museum'); }
   else if (k === 't') advanceSeason();
   else if (k === 'q') triggerElderSigil();
+  else if (k === 'x') stashProp();
   else if (k === 'r' && placementItemId) {
     placementRotation = ((placementRotation + 1) % 4) as 0 | 1 | 2 | 3;
     showToast('Rotated prop');
@@ -396,6 +404,7 @@ document.getElementById('btn-rotate-prop')!.addEventListener('click', () => {
   placementRotation = ((placementRotation + 1) % 4) as 0 | 1 | 2 | 3;
 });
 document.getElementById('btn-cancel-place')!.addEventListener('click', cancelPlacement);
+document.getElementById('btn-stash')!.addEventListener('click', () => stashProp());
 
 function selectTool(tool: ToolId): void {
   state.activeTool = tool;
@@ -429,7 +438,7 @@ function startPlacement(itemId: string): void {
   closeModal();
   document.getElementById('btn-rotate-prop')!.style.display = 'inline-block';
   document.getElementById('btn-cancel-place')!.style.display = 'inline-block';
-  showToast(`Placing ${ITEMS[itemId].name}. Click tile or press E; R to rotate.`);
+  showToast(`Placing ${ITEMS[itemId].name}: E to place, R to rotate, Esc to cancel.`);
 }
 
 function cancelPlacement(): void {
@@ -441,8 +450,8 @@ function cancelPlacement(): void {
 function placePropAt(tx: number, ty: number): void {
   if (!placementItemId) return;
   const loc = state.location === 'sanctum' ? 'sanctum' : 'peninsula';
-  if (!isTileWalkable(state, loc, tx, ty)) {
-    showToast('Cannot place here.');
+  if (!canPlaceProp(state, loc, tx, ty)) {
+    showToast(isTileWalkable(state, loc, tx, ty) ? 'Keep doorways, water and people clear.' : 'Cannot place here.');
     return;
   }
   if (!removeItem(state, placementItemId, 1)) {
@@ -467,6 +476,7 @@ function placePropAt(tx: number, ty: number): void {
 }
 
 function performContextAction(): void {
+  if (seatedOn) { standUp(); return; }
   if (placementItemId) {
     const tx = Math.floor(state.playerX + Math.cos(aimAngle) * 1.1);
     const ty = Math.floor(state.playerY + Math.sin(aimAngle) * 1.1);
@@ -545,7 +555,9 @@ function performContextAction(): void {
       const caught = pickups.splice(idx, 1)[0];
       addItem(state, caught.itemId, 1);
       soundEngine.playSfx('pickup');
-      showToast(`Netted ${ITEMS[caught.itemId].name}!`);
+      const extras = rollBugDrops(caught.itemId);
+      for (const x of extras) addItem(state, x, 1);
+      showToast(`Netted ${ITEMS[caught.itemId].name}!${extras.length ? ` (+ ${extras.map((x) => ITEMS[x].name).join(', ')})` : ''}`);
       saveState(state);
     }
     return;
@@ -579,20 +591,96 @@ function performContextAction(): void {
     return;
   }
 
-  // Pick up placed prop if adjacent with Hand tool
+  // Placed props: sit on seats, otherwise stash with the Hand tool (E again)
   if (state.activeTool === 'hand') {
-    const pIdx = state.placedProps.findIndex(
-      (p) =>
-        p.location === state.location &&
-        Math.hypot(state.playerX - (p.tx + 0.5), state.playerY - (p.ty + 0.5)) < 1.5
-    );
-    if (pIdx >= 0) {
-      const removed = state.placedProps.splice(pIdx, 1)[0];
-      addItem(state, removed.itemId, 1);
-      soundEngine.playSfx('place');
-      showToast(`Retrieved ${ITEMS[removed.itemId].name}.`);
-      saveState(state);
+    const pr = nearbyProp();
+    if (pr && ITEMS[pr.itemId]?.prop?.seat) { sitOn(pr); return; }
+    if (pr) stashProp(pr);
+  }
+}
+
+/** The placed prop the player is aiming at, else the nearest within reach. */
+function nearbyProp(): PlacedProp | null {
+  const ax = Math.floor(state.playerX + Math.cos(aimAngle) * 1.1);
+  const ay = Math.floor(state.playerY + Math.sin(aimAngle) * 1.1);
+  const here = state.placedProps.filter((p) => p.location === state.location);
+  const aimed = here.find((p) => p.tx === ax && p.ty === ay);
+  if (aimed) return aimed;
+  let best: PlacedProp | null = null, bd = 1.7;
+  for (const p of here) {
+    const d = Math.hypot(state.playerX - (p.tx + 0.5), state.playerY - (p.ty + 0.5));
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
+
+/** Pick a placed prop (default: the nearby one) back up into the satchel. */
+function stashProp(target?: PlacedProp | null): void {
+  if (placementItemId || activeModal || activeDialogueNpcId) return;
+  const pr = target ?? nearbyProp();
+  if (!pr) { showToast('Nothing within reach to stash.'); return; }
+  if (seatedOn?.uid === pr.uid) standUp();
+  const idx = state.placedProps.findIndex((p) => p.uid === pr.uid);
+  if (idx < 0) return;
+  state.placedProps.splice(idx, 1);
+  addItem(state, pr.itemId, 1);
+  soundEngine.playSfx('place');
+  showToast(`Stashed ${ITEMS[pr.itemId].name} back in your satchel.`);
+  saveState(state);
+}
+
+function sitOn(pr: PlacedProp): void {
+  if (fishing.active) return;
+  seatedOn = pr;
+  state.playerX = pr.tx + 0.5;
+  state.playerY = pr.ty + 0.5;
+  const a = -pr.rotation * (Math.PI / 2);                 // prop front (+Z in the model) in tile space is (sin a, cos a)
+  playerFacing = aimAngle = Math.atan2(Math.cos(a), Math.sin(a));
+  soundEngine.playSfx('place');
+  showToast('You sit. Sanity returns, Dread eases. Move to stand.');
+}
+
+function standUp(): void {
+  const pr = seatedOn;
+  seatedOn = null;
+  if (!pr) return;
+  const a = -pr.rotation * (Math.PI / 2);
+  const front: Array<[number, number]> = [[Math.round(Math.sin(a)), Math.round(Math.cos(a))], [0, 1], [0, -1], [1, 0], [-1, 0]];
+  for (const [dx, dy] of front) {
+    if (isTileWalkable(state, state.location, pr.tx + dx, pr.ty + dy)) {
+      state.playerX = pr.tx + dx + 0.5;
+      state.playerY = pr.ty + dy + 0.5;
+      return;
     }
+  }
+}
+
+/** Per-frame effects of nearby placed props: lantern/brazier light eases Dread, totems and graves whisper. */
+function updatePropEffects(dt: number): void {
+  if (seatedOn) {
+    state.sanity = Math.min(100, state.sanity + 1.4 * dt);
+    state.dread = Math.max(0, state.dread - 0.5 * dt);
+  }
+  let whisperer: PlacedProp | null = null;
+  for (const p of state.placedProps) {
+    if (p.location !== state.location) continue;
+    const pb = ITEMS[p.itemId]?.prop;
+    if (!pb) continue;
+    const d = Math.hypot(state.playerX - (p.tx + 0.5), state.playerY - (p.ty + 0.5));
+    if (pb.light && d < pb.light.radius * 0.9) state.dread = Math.max(0, state.dread - 0.09 * pb.light.i * dt);
+    if (pb.whisper && d < pb.whisper.range) whisperer = p;
+  }
+  if (whisperer) {
+    whisperTimer -= dt;
+    if (whisperTimer <= 0) {
+      const w = ITEMS[whisperer.itemId].prop!.whisper!;
+      whisperTimer = 14 + Math.random() * 12;
+      showToast(w.lines[Math.floor(Math.random() * w.lines.length)]);
+      state.dread = Math.min(100, state.dread + w.dread);
+      if (state.dread > 25) soundEngine.playSfx('choir');
+    }
+  } else {
+    whisperTimer = Math.max(whisperTimer, 6);
   }
 }
 
@@ -658,6 +746,9 @@ function applyCatch(result: CatchResult): void {
   rec.count += 1;
   rec.best = Math.max(rec.best, result.cm);
   addItem(state, id, 1);
+  const extras = rollFishDrops(id);
+  for (const x of extras) addItem(state, x, 1);
+  if (extras.length) result.quip += `  (+ ${extras.map((x) => ITEMS[x].name).join(', ')})`;
   if (item?.rarity === 'eldritch') {
     state.dread = Math.min(100, state.dread + 6);
     state.sanity = Math.max(0, state.sanity - 2);
@@ -876,6 +967,22 @@ function openModal(kind: 'inventory' | 'craft' | 'museum'): void {
         grid.appendChild(card);
         continue;
       }
+      if (def.use) {
+        const ub = document.createElement('button');
+        ub.className = 'eldritch-btn primary';
+        ub.textContent = 'Use';
+        ub.addEventListener('click', () => {
+          if (!removeItem(state, id, 1)) return;
+          state.sanity = Math.max(0, Math.min(100, state.sanity + (def.use!.sanity ?? 0)));
+          state.dread = Math.max(0, Math.min(100, state.dread + (def.use!.dread ?? 0)));
+          state.devotion += def.use!.devotion ?? 0;
+          soundEngine.playSfx('craft');
+          showToast(`Used ${def.name}.`);
+          saveState(state);
+          openModal('inventory');
+        });
+        row.appendChild(ub);
+      }
       const sb = document.createElement('button');
       sb.className = 'eldritch-btn';
       sb.textContent = `Tithe (+${def.valueTeeth}T)`;
@@ -897,46 +1004,119 @@ function openModal(kind: 'inventory' | 'craft' | 'museum'): void {
   }
 
   if (kind === 'craft') {
-    modalTitle.textContent = 'Workbench & Forbidden Crafts';
-    const dev = computeCompoundDevotion(state);
-    const grid = document.createElement('div');
-    grid.className = 'grid-cards';
-    for (const r of RECIPES) {
-      const canDev = dev >= r.devotionReq;
-      const hasIng = r.ingredients.every((ing) => (state.inventory[ing.itemId] ?? 0) >= ing.qty);
-      const ingText = r.ingredients.map((i) => `${ITEMS[i.itemId].name} ×${i.qty}`).join(', ');
-      const card = document.createElement('div');
-      card.className = 'card-tile';
-      card.innerHTML = `
-        <div>
-          <strong>${r.name}</strong>
-          <div style="color:#9e8647;margin:2px 0;">Req: ${ingText}${r.devotionReq > 0 ? ` · ${r.devotionReq} Dev` : ''}</div>
-          <div style="opacity:0.85;">${r.description}</div>
-        </div>
-      `;
-      const btn = document.createElement('button');
-      btn.className = 'eldritch-btn primary';
-      btn.textContent = canDev ? (hasIng ? 'Craft' : 'Missing Parts') : `Needs ${r.devotionReq} Devotion`;
-      btn.disabled = !canDev || !hasIng;
-      btn.addEventListener('click', () => {
-        if (!canDev || !hasIng) return;
-        for (const ing of r.ingredients) removeItem(state, ing.itemId, ing.qty);
-        addItem(state, r.resultId, 1);
-        soundEngine.playSfx('craft');
-        showToast(`Crafted ${r.name}!`);
-        const crafted = ITEMS[r.resultId];
-        if (crafted?.rodTier !== undefined && crafted.rodTier > state.rodTier) equipRod(crafted.rodTier);
-        saveState(state);
-        openModal('craft');
-      });
-      card.appendChild(btn);
-      grid.appendChild(card);
-    }
-    modalContent.appendChild(grid);
+    renderCraft();
     return;
   }
 
   renderMuseum();
+}
+
+
+const MANOR_NAMES = ['Hollow Shack', 'Salt-Timber Cottage', 'Gothic Manor'];
+
+/** Is this recipe on the Workbench for this player? Trophy recipes only appear for species already in the Field Guide. */
+function recipeVisible(r: RecipeDef): boolean {
+  if (r.category !== 'trophies') return true;
+  const sid = ITEMS[r.resultId]?.trophyOf;
+  return !!sid && (isKnown(state, sid) || state.craftedRecipes.includes(r.id));
+}
+function recipeStatus(r: RecipeDef): { ok: boolean; lock: string; have: Array<{ name: string; have: number; qty: number }> } {
+  const dev = computeCompoundDevotion(state);
+  const have = r.ingredients.map((i) => ({ name: ITEMS[i.itemId].name, have: state.inventory[i.itemId] ?? 0, qty: i.qty }));
+  let lock = '';
+  if ((r.manorReq ?? 0) > state.manorTier) lock = `Needs the ${MANOR_NAMES[r.manorReq!]} (Tithe Broker Malakor)`;
+  else if (dev < r.devotionReq) lock = `Needs ${r.devotionReq} Devotion`;
+  return { ok: !lock && have.every((h) => h.have >= h.qty), lock, have };
+}
+
+/** Workbench & Recipe Book: four tabs, ingredient counts, "Craftable Now" filter. */
+function renderCraft(): void {
+  const keepScroll = modalContent.scrollTop;
+  modalContent.innerHTML = '';
+  const visible = RECIPES.filter(recipeVisible);
+  modalTitle.textContent = `Workbench · Recipe Book ${visible.filter((r) => state.craftedRecipes.includes(r.id)).length}/${visible.length}`;
+
+  const tabs = document.createElement('div');
+  tabs.className = 'btn-row guide-tabs craft-tabs';
+  for (const t of RECIPE_TABS) {
+    const list = visible.filter((r) => r.category === t.id);
+    const nowN = list.filter((r) => recipeStatus(r).ok).length;
+    const b = document.createElement('button');
+    b.className = `eldritch-btn${craftTab === t.id ? ' primary' : ''}`;
+    b.dataset.tab = t.id;
+    b.textContent = `${t.label}${nowN ? ` · ${nowN}` : ''}`;
+    b.addEventListener('click', () => { craftTab = t.id; renderCraft(); modalContent.scrollTop = 0; });
+    tabs.appendChild(b);
+  }
+  modalContent.appendChild(tabs);
+
+  const tab = RECIPE_TABS.find((t) => t.id === craftTab)!;
+  const bar = document.createElement('div');
+  bar.className = 'craft-bar';
+  const blurb = document.createElement('p');
+  blurb.className = 'guide-head';
+  blurb.textContent = tab.blurb;
+  const filter = document.createElement('button');
+  filter.className = `eldritch-btn${craftOnlyNow ? ' primary' : ''}`;
+  filter.id = 'craft-filter';
+  filter.textContent = craftOnlyNow ? 'Craftable Now: ON' : 'Craftable Now: off';
+  filter.addEventListener('click', () => { craftOnlyNow = !craftOnlyNow; renderCraft(); });
+  bar.append(blurb, filter);
+  modalContent.appendChild(bar);
+
+  let list = visible.filter((r) => r.category === craftTab);
+  if (craftOnlyNow) list = list.filter((r) => recipeStatus(r).ok);
+  // craftable first, then unlocked-but-missing, then locked
+  const rank = (r: RecipeDef): number => { const st = recipeStatus(r); return st.ok ? 0 : st.lock ? 2 : 1; };
+  list = [...list].sort((a, b) => rank(a) - rank(b));
+
+  const grid = document.createElement('div');
+  grid.className = 'grid-cards craft-grid';
+  if (!list.length) {
+    const none = document.createElement('p');
+    none.className = 'guide-head';
+    none.textContent = craftOnlyNow
+      ? 'Nothing here is craftable with what you carry. Comb the beach, cast a line, sweep a net.'
+      : craftTab === 'trophies' ? 'Catch something first: every species in your Field Guide unlocks a Mounted Trophy and a Specimen Jar.' : 'No recipes.';
+    modalContent.appendChild(none);
+  }
+  for (const r of list) {
+    const st = recipeStatus(r);
+    const result = ITEMS[r.resultId];
+    const card = document.createElement('div');
+    card.className = `card-tile craft-card${st.ok ? ' ready' : ''}${st.lock ? ' locked' : ''}${result.rarity === 'eldritch' ? ' horror' : ''}`;
+    const ing = st.have.map((h) => `<span class="ing${h.have >= h.qty ? ' ok' : ' short'}">${h.name} ${Math.min(h.have, 99)}/${h.qty}</span>`).join('');
+    const bonus = result.devotionBonus ? ` · +${result.devotionBonus} Devotion` : '';
+    const kind = result.prop?.seat ? ' · seat' : result.prop?.light ? ' · light' : result.prop?.whisper ? ' · whispers' : result.use ? ' · consumable' : '';
+    card.innerHTML = `
+      <div>
+        <strong>${r.name}</strong>${state.craftedRecipes.includes(r.id) ? ' <span class="g-status caught">crafted ✓</span>' : ''}
+        <div class="craft-ings">${ing}</div>
+        <div style="opacity:0.85;">${r.description}</div>
+        <div class="g-place">${result.placeable ? 'Placeable' : result.category}${bonus}${kind}${r.devotionReq > 0 && !st.lock ? ` · ${r.devotionReq} Dev` : ''}</div>
+        ${st.lock ? `<div class="craft-lock">${st.lock}</div>` : ''}
+      </div>`;
+    const btn = document.createElement('button');
+    btn.className = 'eldritch-btn primary';
+    btn.textContent = st.ok ? 'Craft' : st.lock ? 'Locked' : 'Missing Parts';
+    btn.disabled = !st.ok;
+    btn.addEventListener('click', () => {
+      if (!recipeStatus(r).ok) return;
+      for (const i of r.ingredients) removeItem(state, i.itemId, i.qty);
+      addItem(state, r.resultId, 1);
+      if (!state.craftedRecipes.includes(r.id)) state.craftedRecipes.push(r.id);
+      soundEngine.playSfx('craft');
+      showToast(`Crafted ${r.name}!`);
+      const crafted = ITEMS[r.resultId];
+      if (crafted?.rodTier !== undefined && crafted.rodTier > state.rodTier) equipRod(crafted.rodTier);
+      saveState(state);
+      renderCraft();
+    });
+    card.appendChild(btn);
+    grid.appendChild(card);
+  }
+  modalContent.appendChild(grid);
+  modalContent.scrollTop = keepScroll;
 }
 
 /** The Reliquary: donate specimens (one by one or all new), and read the Field Guide tabs. */
@@ -1097,6 +1277,13 @@ function updateHud(): void {
   ) {
     prompt = 'Press E / Click to Rest until Dawn (+Sanity)';
   }
+  const stashBtn = document.getElementById('btn-stash') as HTMLElement;
+  const near = !placementItemId && !fishing.active && !activeModal ? nearbyProp() : null;
+  if (seatedOn) prompt = 'Sitting: Sanity returns, Dread eases. E / move to stand';
+  else if (!prompt && near && state.activeTool === 'hand') {
+    prompt = ITEMS[near.itemId]?.prop?.seat ? `E: Sit on ${ITEMS[near.itemId].name} (X: Stash)` : `E: Stash ${ITEMS[near.itemId]?.name ?? 'prop'} (X)`;
+  }
+  stashBtn.style.display = near && !seatedOn ? 'inline-block' : 'none';
   contextPromptEl.style.display = prompt ? 'block' : 'none';
   contextPromptEl.textContent = prompt;
 
@@ -1188,7 +1375,10 @@ function tick(now: number): void {
     if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
     if (keys.has('d') || keys.has('arrowright')) mx += 1;
 
-    const moving = !activeModal && !activeDialogueNpcId && !fishing.active && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+    const wantsMove = !activeModal && !activeDialogueNpcId && !fishing.active && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+    if (seatedOn && wantsMove) standUp();
+    const moving = wantsMove && !seatedOn;
+    if (!activeModal && !activeDialogueNpcId) updatePropEffects(dt);
     playerMoving = moving;
     playerSprinting = moving && (keys.has('shift') || Math.hypot(joyX, joyY) > 0.94);
     if (moving) {
@@ -1282,7 +1472,7 @@ function tick(now: number): void {
         itemId: placementItemId,
         tx: ptx,
         ty: pty,
-        valid: isTileWalkable(state, state.location === 'sanctum' ? 'sanctum' : 'peninsula', ptx, pty),
+        valid: canPlaceProp(state, state.location === 'sanctum' ? 'sanctum' : 'peninsula', ptx, pty),
         rotation: placementRotation,
       }
     : null;
@@ -1296,6 +1486,7 @@ function tick(now: number): void {
       fishSim: sim,
       fishEvents,
       aimAngle,
+      seated: !!seatedOn,
       timeSec,
       history,
       placementPreview,
@@ -1346,9 +1537,24 @@ requestAnimationFrame(tick);
     if (q.has('caught')) {
       String(q.get('caught')).split(',').filter((id) => ITEMS[id]).forEach((id, i) => { state.records[id] = { count: 1 + (i % 3), best: ITEMS[id].category === 'fish' ? (FISH_BY_ID[id]?.cm[0] ?? 20) * 1.2 : 0 }; });
     }
+    if (q.has('give')) for (const part of String(q.get('give')).split(',')) { const [id, n] = part.split(':'); if (ITEMS[id]) addItem(state, id, Number(n) || 1); }
+    if (q.has('props')) {
+      // props=carved_totem@14.17.0;iron_brazier@16.17.1   (id@tx.ty.rot, placed in the current location)
+      for (const part of String(q.get('props')).split(';')) {
+        const [id, pos] = part.split('@'); const [tx, ty, rot] = (pos ?? '').split('.').map(Number);
+        if (ITEMS[id] && Number.isFinite(tx) && Number.isFinite(ty)) {
+          state.placedProps.push({ uid: `dbg_${state.placedProps.length}`, itemId: id, location: state.location === 'sanctum' ? 'sanctum' : 'peninsula', tx, ty, rotation: ((rot || 0) % 4) as 0 | 1 | 2 | 3 });
+        }
+      }
+    }
     lastSeason = getSeason(state);
     pickups = spawnPickups(state);
     refreshRodButton();
+    const place = q.get('place');
+    if (place && ITEMS[place]) { addItem(state, place, 1); startPlacement(place); if (q.has('rot')) placementRotation = (Number(q.get('rot')) % 4) as 0 | 1 | 2 | 3; }
+    const craftQ = q.get('craft');
+    if (craftQ && RECIPE_TABS.some((t) => t.id === craftQ)) { craftTab = craftQ as RecipeCategory; craftOnlyNow = q.has('craftnow'); openModal('craft'); }
+    if (q.has('sit')) { const pr = state.placedProps.find((p) => ITEMS[p.itemId]?.prop?.seat); if (pr) sitOn(pr); }
     const demo = q.get('fishdemo');
     if (demo) runFishDemo(demo, q.get('fish'));
     const guide = q.get('guide');

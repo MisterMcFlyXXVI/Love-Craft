@@ -13,8 +13,8 @@ import {
 } from '../types';
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
-/** v2 adds seasons, rod tiers and Field Guide records. v1 saves load fine: every new field has a default. */
-export const SAVE_VERSION = 2;
+/** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book. Older saves load fine: every new field has a default. */
+export const SAVE_VERSION = 3;
 
 export type TileKind =
   | 'grass'
@@ -234,6 +234,30 @@ export function isTileWalkable(
   return !blockedByProp;
 }
 
+/**
+ * Can a placeable prop go on this tile? Stricter than walkable: never on water or a pier, never on the
+ * door / exit / workbench approach (it would trap the player), and never on top of an NPC, pickup or the player.
+ */
+export function canPlaceProp(state: SaveState, loc: SceneLocation, tx: number, ty: number): boolean {
+  if (loc === 'reliquary') return false;
+  if (!isTileWalkable(state, loc, tx, ty)) return false;
+  if (Math.floor(state.playerX) === tx && Math.floor(state.playerY) === ty) return false;
+  for (const id of Object.keys(state.npcs)) {
+    const n = state.npcs[id];
+    if (NPCS.find((d) => d.id === id)?.homeLocation === loc && n.tx === tx && n.ty === ty) return false;
+  }
+  if (loc === 'sanctum') {
+    // keep the doorway and the tile in front of it clear
+    return !(Math.abs(tx - INTERIOR_EXIT_POS.tx) <= 0 && ty >= INTERIOR_EXIT_POS.ty - 1);
+  }
+  const tile = PENINSULA_GRID[ty][tx];
+  if (tile === 'shallow_water' || tile === 'plank' || tile === 'bridge_gap' || tile === 'incline_gap') return false;
+  const nearDoor = (d: { tx: number; ty: number }): boolean => Math.abs(tx - d.tx) <= 1 && ty >= d.ty && ty <= d.ty + 1;
+  if (nearDoor(SANCTUM_DOOR) || nearDoor(RELIQUARY_DOOR)) return false;
+  if (Math.abs(tx - WORKBENCH_POS.tx) <= 1 && Math.abs(ty - WORKBENCH_POS.ty) <= 1) return false;
+  return true;
+}
+
 export function isNearWater(tx: number, ty: number): boolean {
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
@@ -299,6 +323,7 @@ export function createInitialState(): SaveState {
     seasonShift: 0,
     rodTier: 0,
     records: {},
+    craftedRecipes: [],
   };
 }
 
@@ -320,6 +345,7 @@ export function loadState(): SaveState {
       seasonShift: Number.isFinite(parsed.seasonShift) ? (parsed.seasonShift as number) : 0,
       rodTier: parsed.rodTier === 1 || parsed.rodTier === 2 ? parsed.rodTier : 0,
       records: parsed.records && typeof parsed.records === 'object' ? { ...parsed.records } : {},
+      craftedRecipes: Array.isArray(parsed.craftedRecipes) ? parsed.craftedRecipes.filter((x): x is string => typeof x === 'string') : [],
     };
   } catch {
     return createInitialState();

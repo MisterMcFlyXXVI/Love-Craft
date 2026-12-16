@@ -60,7 +60,8 @@ camera, high-poly), this file wins.**
 
 ## Asset pipeline
 Source of truth is code: `scripts/bpy/bake_eldritch_props.py` builds `cottage`, `reliquary`, `villager`, `pine_tree`,
-`altar`, `dock` -> `public/models/*.glb`. `.github/workflows/bake-models.yml` bakes on push to `scripts/bpy/**`, validates
+`altar`, `dock` plus the Pass-2 placeables `totem`, `brazier`, `bench`, `gravestone`, `specimen_jar`, `archway` -> `public/models/*.glb`.
+New props are authored in Three space via the `TK` adapter in the baker (numbers match `proceduralModels.ts` line for line). `pip install bpy` runs the baker locally: `python scripts/bpy/bake_eldritch_props.py [-- name]`. `.github/workflows/bake-models.yml` bakes on push to `scripts/bpy/**`, validates
 (COLOR_0 present, no UVs/textures, tri budget), commits the GLBs, then runs a headless render job.
 `src/render3d/models.ts` `loadModel()` loads the GLB and **falls back to the procedural mesh in
 `src/render3d/proceduralModels.ts`** if it is missing or broken. Keep each Blender model and its procedural twin in sync
@@ -85,3 +86,10 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   Bump the `gc-rolling-log-vN` cache key when changing shader snippets.
 - Fishing is a renderer-agnostic sim (`src/state/fishSim.ts`: shadows, cast, nibble, bite, scare); visuals in `fishFx.ts`/`fishModels.ts`;
   roster + Field Guide data in `fishCatalog.ts`, UI in `src/ui/fieldGuide.ts`. Saves are v2 (v1 migrates).
+
+## Crafting, props and decoration (Pass 2)
+- Recipe Book: `src/data/craftCatalog.ts` (materials, props + `PropBehavior`, consumables, generated Mounted Trophy / Specimen Jar recipes per Field Guide species);
+  `RecipeDef.category` picks one of four Workbench tabs, `manorReq` gates on the Sanctum tier. Save v3 adds `craftedRecipes` (older saves migrate).
+- Placement: `canPlaceProp()` (never on water/piers/doors/NPCs/player), ghost with facing arrow in `world3d.updateGhost`, `R` rotates, `X` or `E` (Hand tool) stashes,
+  `E` on a `prop.seat` sits. `prop.light` adds a flickering pool + point light, `prop.whisper` nudges Dread.
+- Hooks: `&give=id:n,...` `&props=id@tx.ty.rot;...` `&place=id&rot=n` `&craft=tools|outdoor|sanctum|trophies[&craftnow=1]` `&sit=1`.

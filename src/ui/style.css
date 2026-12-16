@@ -560,3 +560,21 @@ button.eldritch-btn.primary {
   .catch-name { font-size: 0.74rem; margin: 0; } .catch-size { font-size: 0.58rem; } .catch-quip { font-size: 0.54rem; margin: 1px 0; } .catch-hint { display: none; }
   .catch-top { min-height: 0; } .catch-new, .catch-record { font-size: 0.5rem; padding: 0 3px; }
 }
+
+/* Pass 2: Workbench / Recipe Book */
+.craft-tabs { flex-wrap: wrap; }
+.craft-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 6px; flex-wrap: wrap; }
+.craft-bar .guide-head { margin: 0; flex: 1 1 160px; font-size: 0.72rem; opacity: 0.85; }
+.craft-ings { display: flex; flex-wrap: wrap; gap: 3px; margin: 3px 0; }
+.ing { font-size: 0.64rem; padding: 0 5px; border: 1px solid #555; background: #0d0f11; white-space: nowrap; }
+.ing.ok { color: #9ccf7a; border-color: #4b6b3a; }
+.ing.short { color: #e0907a; border-color: #7a3b2a; }
+.craft-card.ready { border-color: #9ccf7a; }
+.craft-card.locked { opacity: 0.62; }
+.craft-card.horror strong { color: #9be0c0; }
+.craft-lock { font-size: 0.64rem; color: #e0907a; margin-top: 2px; }
+#btn-stash { border-color: #9e8647; }
+@media (max-height: 400px) and (orientation: landscape) {
+  .ing { font-size: 0.5rem; padding: 0 3px; }
+  .craft-bar .guide-head { font-size: 0.56rem; }
+}
