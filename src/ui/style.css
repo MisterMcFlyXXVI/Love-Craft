@@ -492,14 +492,14 @@ button.eldritch-btn.primary {
   .hud-pill { padding: 2px 6px; font-size: 0.58rem; line-height: 1.2; }
   .stat-meters { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 1px; }
   .meter-bar { width: 34px; height: 3px; }
-  .hud-actions { gap: 3px; max-width: 54%; }
-  button.eldritch-btn { padding: 2px 6px; font-size: 0.58rem; }
-  .toast-banner { top: auto; bottom: 40px; left: 50%; padding: 2px 8px; font-size: 0.6rem; max-width: 56vw; }
-  .context-prompt { bottom: 38px; padding: 2px 8px; font-size: 0.58rem; }
+  .hud-actions { gap: 2px; flex-direction: column; flex-wrap: nowrap; align-items: flex-end; max-width: none; }
+  button.eldritch-btn { padding: 1px 6px; font-size: 0.54rem; }
+  .toast-banner { top: 3px; bottom: auto; left: auto; right: 64px; transform: none; padding: 2px 6px; font-size: 0.56rem; max-width: 34vw; white-space: normal; line-height: 1.15; }
+  .context-prompt { bottom: 30px; padding: 1px 6px; font-size: 0.54rem; max-width: 46vw; }
   .hud-bottom { bottom: 3px; padding: 2px 5px; gap: 3px; }
-  .tool-btn { padding: 2px 7px; font-size: 0.58rem; }
-  .joystick-base { width: 62px; height: 62px; left: 8px; bottom: 8px; }
+  .tool-btn { padding: 1px 6px; font-size: 0.54rem; }
+  .joystick-base { width: 54px; height: 54px; left: 8px; bottom: 8px; }
   .joystick-knob { width: 26px; height: 26px; margin-left: -13px; margin-top: -13px; }
-  .touch-action-btn { width: 48px; height: 48px; right: 10px; bottom: 8px; font-size: 0.62rem; }
+  .touch-action-btn { width: 44px; height: 44px; right: 8px; bottom: 6px; font-size: 0.58rem; }
   .gc-label { font-size: 0.56rem; padding: 1px 5px 2px; }
 }

@@ -708,16 +708,16 @@ export class World3D {
     for (let i = rc.history.length - 1; i >= 0; i--) if (rc.history[i].t <= rc.timeSec - delay) { lag = rc.history[i]; break; }
     if (!lag) { this.reflection.visible = false; return; }
     const wob = d01 > 0.4 ? Math.sin(rc.timeSec * 2.3 + bi) * 0.25 * d01 : 0;
-    const rx = THREE.MathUtils.clamp((lag.x - pd.x) * 0.5 + wob, -pd.r * 0.6, pd.r * 0.6);
+    const rx = THREE.MathUtils.clamp((lag.x - pd.x) * 0.3 + wob, -pd.r * 0.6, pd.r * 0.6);
     const rz = THREE.MathUtils.clamp((lag.y - pd.z) * 0.15, -0.15, 0.15);
     const stretch = 1 + d01 * 1.3;
     this.reflection.visible = true;
-    this.reflection.position.set(pd.x + rx, 0.0, pd.z - pd.r * 0.7 + rz);
-    this.reflection.scale.set(1 - d01 * 0.2, -stretch, 1);              // upside-down mirror image, stretched by Dread
+    this.reflection.position.set(pd.x + rx, 0.0, pd.z - pd.r * 0.95 + rz);
+    this.reflection.scale.set(1.75 - d01 * 0.3, -1.15 * stretch, 1.75);              // upside-down mirror image, stretched by Dread
     this.reflection.rotation.y = faceY(lag.facing) + Math.PI;
     this.reflMat.stencilRef = bi + 1;
-    this.reflMat.color.set('#9db8cc').lerp(new THREE.Color('#e8c870'), d01);
-    this.reflMat.opacity = 0.55 + d01 * 0.25;
+    this.reflMat.color.set('#b9d4e6').lerp(new THREE.Color('#f6e2a0'), d01);
+    this.reflMat.opacity = 0.85 + d01 * 0.12;
   }
 
   private updateMirror(rc: RenderContext, d01: number): void {
