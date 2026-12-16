@@ -18,11 +18,11 @@ const PALETTE = {
   leafDark: '#2f7a45', leafMid: '#3f9a53', leafHi: '#63b865', bark: '#6e4a2f',
   skin: '#f3c9a1', cheek: '#f08c7c', eyeWhite: '#fffdf2', eyeDark: '#2a1f2d', hair: '#5a3a26',
   tunic: '#3f7fb5', trim: '#f2e3a4', boots: '#4a3326',
-  bone: '#efe4c4', slate: '#5d6a78', rust: '#a8532f', flame: '#ffcf5a', wax: '#f5ecd2', rope: '#c8b07a',
+  bone: '#efe4c4', slate: '#7b8da3', rust: '#a8532f', flame: '#ffcf5a', wax: '#f5ecd2', rope: '#c8b07a',
 } as const;
-type Tone = keyof typeof PALETTE;
+export type Tone = keyof typeof PALETTE | `#${string}`;
 
-class Kit {
+export class Kit {
   private parts: THREE.BufferGeometry[] = [];
   private tmp = new THREE.Color();
 
@@ -31,7 +31,7 @@ class Kit {
     g.applyMatrix4(m);
     g.deleteAttribute('uv');
     g.computeVertexNormals();
-    this.tmp.set(PALETTE[tone]); // sRGB hex -> linear working space
+    this.tmp.set(tone in PALETTE ? PALETTE[tone as keyof typeof PALETTE] : tone); // sRGB hex -> linear working space
     const n = g.attributes.position.count;
     const col = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) col.set([this.tmp.r, this.tmp.g, this.tmp.b], i * 3);

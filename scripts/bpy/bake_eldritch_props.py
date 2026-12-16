@@ -38,7 +38,7 @@ OUT_DIR = os.path.join(REPO_ROOT, "public", "models")
 
 AO_RAYS = 32          # hemisphere samples per face corner
 AO_DISTANCE = 0.85    # world units a ray may travel before it is "open sky"
-AO_STRENGTH = 0.62    # 0 = no AO, 1 = fully black in a sealed crevice
+AO_STRENGTH = 0.5     # 0 = no AO, 1 = fully black in a sealed crevice
 
 # --------------------------------------------------------------------------
 # Palette (sRGB hex, converted to linear for glTF). Warm cozy values; the
@@ -69,7 +69,7 @@ PALETTE = {
     "tunic_trim":  "#f2e3a4",
     "boots":       "#4a3326",
     "bone":        "#efe4c4",
-    "slate":       "#5d6a78",
+    "slate":       "#7b8da3",
     "rust":        "#a8532f",
     "flame":       "#ffcf5a",
     "wax":         "#f5ecd2",

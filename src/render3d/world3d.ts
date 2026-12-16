@@ -1,0 +1,896 @@
+import * as THREE from 'three';
+import { ITEMS, NPCS } from '../data/catalog';
+import {
+  getTideLevel,
+  INTERIOR_EXIT_POS,
+  INTERIOR_H,
+  INTERIOR_W,
+  LIGHTHOUSE_POS,
+  PENINSULA_H,
+  PENINSULA_W,
+  RELIQUARY_DOOR,
+  SANCTUM_DOOR,
+  SANCTUM_MIRROR_POS,
+  SANCTUM_REST_POS,
+  SUNKEN_BOAT_POS,
+  WORKBENCH_POS,
+} from '../state/gameState';
+import { FishingState, LurkerEntity, NpcDef, SaveState, WorldPickup } from '../types';
+import { DreadFx, veinStrand } from './dreadFx';
+import { gcTexture, makeBlobShadow } from './gcMaterial';
+import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
+import { loadModel, MODEL_NAMES, ModelName } from './models';
+import * as P from './propModels';
+import { Kit, Tone } from './proceduralModels';
+import { buildInterior, buildPeninsulaTerrain, CLIFF_HEIGHT, PeninsulaTerrain } from './terrain';
+
+export interface RenderContext {
+  state: SaveState;
+  pickups: WorldPickup[];
+  lurkers: LurkerEntity[];
+  fishing: FishingState;
+  aimAngle: number;
+  timeSec: number;
+  history: Array<{ x: number; y: number; t: number; facing: number }>;
+  placementPreview: { itemId: string; tx: number; ty: number; valid: boolean; rotation: number } | null;
+  playerFacing: number;
+  playerMoving: boolean;
+  netSwingTimer: number;
+  flash: number;
+}
+
+type Loc = 'peninsula' | 'sanctum' | 'reliquary';
+const PITCH = THREE.MathUtils.degToRad(50);
+const lerpAngle = (a: number, b: number, t: number): number => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
+const faceY = (angleTile: number): number => Math.PI / 2 - angleTile; // tile-space heading -> three.js rotation.y for a +Z-front model
+
+// ---- Sky / light keyframes (centre-of-phase minutes: dawn 450, afternoon 810, dusk 1140, witching 1500 == 60) ----
+interface Sky { fog: string; sun: string; sunI: number; hemiSky: string; hemiGround: string; hemiI: number; lantern: number }
+const SKY: Array<[number, Sky]> = [
+  [450, { fog: '#e9c9a4', sun: '#ffd9a0', sunI: 2.1, hemiSky: '#ffe6c8', hemiGround: '#7a6a45', hemiI: 1.15, lantern: 0.35 }],
+  [810, { fog: '#b9c8cc', sun: '#fff1d0', sunI: 2.3, hemiSky: '#d9e6ea', hemiGround: '#728058', hemiI: 1.25, lantern: 0.15 }],
+  [1140, { fog: '#cc8a62', sun: '#ffb07a', sunI: 1.5, hemiSky: '#e6b095', hemiGround: '#52424a', hemiI: 0.9, lantern: 0.7 }],
+  [1500, { fog: '#1f2a3d', sun: '#7088c4', sunI: 0.45, hemiSky: '#3a4a78', hemiGround: '#1b212e', hemiI: 0.55, lantern: 1.0 }],
+];
+function sampleSky(minute: number): Sky {
+  const m = ((minute % 1440) + 1440) % 1440;
+  const keys = SKY.map(([t, s]) => [t, s] as const);
+  let a = keys[keys.length - 1], b = keys[0];
+  for (let i = 0; i < keys.length; i++) {
+    const cur = keys[i], nxt = keys[(i + 1) % keys.length];
+    const t0 = cur[0], t1 = nxt[0] <= t0 ? nxt[0] + 1440 : nxt[0];
+    const mm = m < t0 ? m + 1440 : m;
+    if (mm >= t0 && mm < t1) { a = cur; b = nxt; const f = (mm - t0) / (t1 - t0); return mixSky(a[1], b[1], f); }
+  }
+  return mixSky(a[1], b[1], 0);
+}
+const mixCol = (a: string, b: string, f: number): string => '#' + new THREE.Color(a).lerp(new THREE.Color(b), f).getHexString();
+function mixSky(a: Sky, b: Sky, f: number): Sky {
+  return {
+    fog: mixCol(a.fog, b.fog, f), sun: mixCol(a.sun, b.sun, f), sunI: a.sunI + (b.sunI - a.sunI) * f,
+    hemiSky: mixCol(a.hemiSky, b.hemiSky, f), hemiGround: mixCol(a.hemiGround, b.hemiGround, f), hemiI: a.hemiI + (b.hemiI - a.hemiI) * f,
+    lantern: a.lantern + (b.lantern - a.lantern) * f,
+  };
+}
+
+// ---- NPC dressing (overlays on the shared villager body) ----
+interface Dress { coat: string; hat?: 'beanie' | 'pointed' | 'cap' | 'scholar' | 'top'; hatColor?: string; extra?: 'beard' | 'glasses' | 'trim' }
+const DRESS: Record<string, Dress> = {
+  barnaby: { coat: '#6b7a4a', hat: 'beanie', hatColor: '#a8532f', extra: 'beard' },
+  vespera: { coat: '#5a3d6e', hat: 'pointed', hatColor: '#3b2a4c' },
+  gideon: { coat: '#8a6a3a', hat: 'cap', hatColor: '#3f4f6a' },
+  mordecai: { coat: '#4a3a2c', hat: 'scholar', hatColor: '#2d3134', extra: 'glasses' },
+  malakor: { coat: '#232a30', hat: 'top', hatColor: '#111417', extra: 'trim' },
+};
+
+function dressUp(def: NpcDef): THREE.Object3D {
+  const d = DRESS[def.id] ?? { coat: '#555566' };
+  const k = new Kit();
+  k.cyl(0.285, 0.4, [0, 0.45, 0], d.coat as Tone, 6, 0.225);
+  if (def.id === 'vespera' || def.id === 'mordecai' || def.id === 'malakor') k.cyl(0.33, 0.34, [0, 0.3, -0.02], d.coat as Tone, 6, 0.3); // long robe/coat skirt
+  if (d.extra === 'trim') k.box([0.1, 0.4, 0.04], [0, 0.45, 0.27], '#d9a43d');
+  switch (d.hat) {
+    case 'beanie': k.cyl(0.4, 0.22, [0, 1.3, -0.02], d.hatColor as Tone, 7, 0.3).blob(0.07, [0, 1.46, 0], '#efe4c4', [1, 1, 1], 0); break;
+    case 'pointed': k.cyl(0.55, 0.07, [0, 1.2, 0], d.hatColor as Tone, 8).cyl(0.34, 0.7, [0, 1.58, 0], d.hatColor as Tone, 7, 0.02); break;
+    case 'cap': k.cyl(0.41, 0.18, [0, 1.27, -0.02], d.hatColor as Tone, 7, 0.34).box([0.34, 0.04, 0.22], [0, 1.2, 0.34], d.hatColor as Tone); break;
+    case 'scholar': k.cyl(0.44, 0.07, [0, 1.25, 0], d.hatColor as Tone, 4, 0.44, [0, Math.PI / 4, 0]).cyl(0.3, 0.14, [0, 1.17, 0], d.hatColor as Tone, 7); break;
+    case 'top': k.cyl(0.5, 0.05, [0, 1.23, 0], d.hatColor as Tone, 8).cyl(0.3, 0.55, [0, 1.5, 0], d.hatColor as Tone, 8, 0.27).box([0.62, 0.08, 0.3], [0, 1.31, 0.01], '#d9a43d').cyl(0.31, 0.06, [0, 1.38, 0], '#d9a43d', 8); break;
+    default: break;
+  }
+  if (d.extra === 'beard') k.blob(0.2, [0, 0.82, 0.22], '#efe4c4', [1, 1.1, 0.7], 1);
+  if (d.extra === 'glasses') { k.cyl(0.085, 0.03, [-0.16, 1.0, 0.43], '#d9a43d', 8, 0.085, [Math.PI / 2, 0, 0]); k.cyl(0.085, 0.03, [0.16, 1.0, 0.43], '#d9a43d', 8, 0.085, [Math.PI / 2, 0, 0]); }
+  return k.build();
+}
+
+class LabelLayer {
+  private els = new Map<string, HTMLDivElement>();
+  private used = new Set<string>();
+  constructor(private root: HTMLElement) {}
+  begin(): void { this.used.clear(); }
+  show(key: string, html: string, cls: string, x: number, y: number): void {
+    let el = this.els.get(key);
+    if (!el) { el = document.createElement('div'); this.root.appendChild(el); this.els.set(key, el); }
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+    el.className = `gc-label ${cls}`;
+    el.style.transform = `translate(-50%, -100%) translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    el.style.display = 'block';
+    this.used.add(key);
+  }
+  end(): void { for (const [k, el] of this.els) if (!this.used.has(k)) el.style.display = 'none'; }
+}
+
+interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number }
+interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh }
+
+export class World3D {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(40, 1, 0.5, 220);
+  private labels: LabelLayer;
+  private fx = new DreadFx();
+  private models = {} as Record<ModelName, THREE.Object3D>;
+  private modelSources = {} as Record<ModelName, string>;
+  private terrain: PeninsulaTerrain;
+  private roots: Record<Loc, THREE.Group> = { peninsula: new THREE.Group(), sanctum: new THREE.Group(), reliquary: new THREE.Group() };
+  private placedGroup = new THREE.Group();
+  private placedSig = '';
+  private pickupGroup = new THREE.Group();
+  private pickups = new Map<string, PickupVis>();
+  private lurkerGroup = new THREE.Group();
+  private lurkers = new Map<string, THREE.Group>();
+  private npcActors = new Map<string, Actor>();
+  private player!: Actor;
+  private playerVisual!: THREE.Group;
+  private lantern!: THREE.Group;
+  private toolRod = new THREE.Group();
+  private toolNet = new THREE.Group();
+  private bobber = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 0), applyGcShader(new THREE.MeshBasicMaterial({ color: '#c0392b' })));
+  private fishLine!: THREE.Line;
+  private ghost: { id: string; obj: THREE.Object3D } | null = null;
+  private ghostMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#7be07b', transparent: true, opacity: 0.55, depthWrite: false }));
+  // lights
+  private sun = new THREE.DirectionalLight('#fff1c9', 2);
+  private hemi = new THREE.HemisphereLight('#bfe0ff', '#6b5a3a', 1);
+  private playerLight = new THREE.PointLight('#ffb866', 30, 10, 1.6);
+  private poolLights = [new THREE.PointLight('#ffb866', 0, 7, 1.6), new THREE.PointLight('#ffb866', 0, 7, 1.6)];
+  private lightSources: Array<{ x: number; z: number; loc: Loc; i: number; seed: number }> = [];
+  private poolDecals: Array<{ mesh: THREE.Mesh; loc: Loc; seed: number }> = [];
+  private beam!: THREE.Mesh;
+  private beacon!: THREE.PointLight;
+  private barricade = new THREE.Group();
+  private reliquaryContent = new THREE.Group();
+  private reliquarySig = '';
+  private veins: THREE.Group[] = [];
+  private manorExtras = new THREE.Group();
+  private manorTier = -1;
+  private mirrorEyes: THREE.Mesh[] = [];
+  private reflection!: THREE.Group;
+  private reflMat = applyGcShader(new THREE.MeshBasicMaterial({
+    color: '#9db8cc', vertexColors: true, transparent: true, opacity: 0.6, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+    stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp,
+  }));
+  private camTarget = new THREE.Vector3();
+  private camInit = false;
+  private lastT = 0;
+  private vw = 0;
+  private vh = 0;
+  private camDist = 20;
+  private tmpV = new THREE.Vector3();
+  private lastLoc: Loc = 'peninsula';
+
+  static async create(canvas: HTMLCanvasElement, labelRoot: HTMLElement): Promise<World3D> {
+    const w = new World3D(canvas, labelRoot);
+    await w.loadModels();
+    w.buildWorld();
+    return w;
+  }
+
+  private constructor(readonly canvas: HTMLCanvasElement, labelRoot: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.labels = new LabelLayer(labelRoot);
+    this.terrain = buildPeninsulaTerrain();
+    this.scene.fog = new THREE.Fog('#b9c8cc', 20, 60);
+    this.scene.background = new THREE.Color('#b9c8cc');
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.playerLight, ...this.poolLights);
+  }
+
+  /** Per-model load: baked .glb when CI has produced it, procedural fallback otherwise. */
+  private async loadModels(): Promise<void> {
+    await Promise.all(MODEL_NAMES.map(async (n) => {
+      const m = await loadModel(n);
+      this.models[n] = m.object;
+      this.modelSources[n] = m.source;
+    }));
+  }
+  get modelReport(): Record<string, string> { return { ...this.modelSources }; }
+  private inst(n: ModelName): THREE.Object3D { return this.models[n].clone(true); }
+
+  // ---------------------------------------------------------------- world construction
+  private place<T extends THREE.Object3D>(o: T, x: number, z: number, y = 0, rotY = 0, scale = 1): T {
+    o.position.set(x, y, z);
+    o.rotation.y = rotY;
+    o.scale.multiplyScalar(scale);
+    return o;
+  }
+  private blob(parent: THREE.Object3D, x: number, z: number, r: number, y = 0, op = 0.42): THREE.Mesh {
+    const s = makeBlobShadow(r, op);
+    s.position.set(x, y + 0.014, z);
+    parent.add(s);
+    return s;
+  }
+  private poolDecal(parent: THREE.Object3D, loc: Loc, x: number, z: number, r: number, color = '#ffb25a'): void {
+    const mat = applyGcShader(new THREE.MeshBasicMaterial({ map: getPoolTex(), color, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    const m = new THREE.Mesh(new THREE.CircleGeometry(r, 24), mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.04, z);
+    m.renderOrder = 2;
+    parent.add(m);
+    this.poolDecals.push({ mesh: m, loc, seed: Math.random() * 10 });
+  }
+
+  private buildWorld(): void {
+    const pen = this.roots.peninsula;
+    pen.add(this.terrain.group);
+
+    // Buildings: Sanctum (Player Shack / Manor) and The Reliquary
+    const sanctum = this.inst('cottage');
+    this.place(sanctum, 13.5, 11.0, 0, 0, 1.4);
+    sanctum.name = 'sanctum-exterior';
+    pen.add(sanctum, this.manorExtras);
+    this.blob(pen, 13.5, 11.1, 1.9, 0, 0.35);
+    const reli = this.inst('reliquary');
+    this.place(reli, 20.5, 11.0, 0, 0, 1.95);
+    reli.name = 'reliquary-exterior';
+    pen.add(reli);
+    this.blob(pen, 20.5, 11.1, 1.8, 0, 0.35);
+    // Dread growth on the buildings: eyes on the roofs, tendrils at the walls
+    this.fx.addEye(sanctum, [0, 1.58, 0.88], 0.17, 48);
+    this.fx.addEye(sanctum, [-0.55, 1.2, 0.86], 0.09, 66, 0.3);
+    this.fx.addEye(reli, [0, 1.62, 0.42], 0.13, 58);
+    this.fx.addTendrils(sanctum, [0, 0.1, 0], 6, 1.0, 1.0, 45);
+    this.fx.addTendrils(reli, [0, 0.1, 0], 5, 0.8, 1.2, 55);
+    // doors glow warmly
+    this.poolDecal(pen, 'peninsula', SANCTUM_DOOR.tx + 0.5, SANCTUM_DOOR.ty + 0.7, 1.7);
+    this.poolDecal(pen, 'peninsula', RELIQUARY_DOOR.tx + 0.5, RELIQUARY_DOOR.ty + 0.7, 1.7);
+
+    // Lighthouse, workbench, sunken boat
+    const lh = P.lighthouse();
+    this.place(lh, LIGHTHOUSE_POS.tx + 0.5, LIGHTHOUSE_POS.ty + 0.5, 0, 0, 1.15);
+    pen.add(lh);
+    this.blob(pen, LIGHTHOUSE_POS.tx + 0.5, LIGHTHOUSE_POS.ty + 0.6, 1.1, 0, 0.35);
+    const beamMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const beamGeo = new THREE.ConeGeometry(2.2, 9, 14, 1, true);
+    beamGeo.translate(0, -4.5, 0);
+    beamGeo.rotateX(Math.PI / 2);
+    this.beam = new THREE.Mesh(beamGeo, beamMat);
+    this.beam.position.set(LIGHTHOUSE_POS.tx + 0.5, 4.4, LIGHTHOUSE_POS.ty + 0.5);
+    pen.add(this.beam);
+    this.beacon = new THREE.PointLight('#ffd877', 0, 10, 1.4);
+    this.beacon.position.copy(this.beam.position);
+    pen.add(this.beacon);
+    const wb = P.workbench();
+    this.place(wb, WORKBENCH_POS.tx + 0.5, WORKBENCH_POS.ty + 0.5);
+    pen.add(wb);
+    this.blob(pen, WORKBENCH_POS.tx + 0.5, WORKBENCH_POS.ty + 0.5, 0.6, 0, 0.3);
+    const boat = P.sunkenBoat();
+    this.place(boat, SUNKEN_BOAT_POS.tx + 0.5, SUNKEN_BOAT_POS.ty + 0.5, 0, 0.5, 1.1);
+    pen.add(boat);
+
+    // Docks (baked dock.glb over the plank tiles' far ends)
+    const dockH = this.inst('dock');
+    this.place(dockH, 28.5, 11.5, -0.35, Math.PI / 2, 1.0);
+    const dockV = this.inst('dock');
+    this.place(dockV, 24.5, 24.0, -0.35, 0, 1.0);
+    pen.add(dockH, dockV);
+
+    // Pines: gameplay positions + scenery on the cliff plateaus
+    const treeSpots: Array<[number, number, number]> = [
+      [10, 10, 0], [11, 17, 0], [15, 19, 0], [23, 10, 0], [25, 16, 0], [14, 3, 0], [22, 4, 0], [8, 16, 0],
+      [3, 2, CLIFF_HEIGHT], [4.5, 4, CLIFF_HEIGHT], [2.8, 5, CLIFF_HEIGHT], [31, 2, CLIFF_HEIGHT], [32.2, 4.2, CLIFF_HEIGHT], [30.5, 5.1, CLIFF_HEIGHT],
+      [8, 2, 0], [27, 2, 0], [6.5, 4.5, 0], [29, 4.5, 0], [9.2, 5, 0], [26, 5, 0],
+    ];
+    treeSpots.forEach(([tx, ty, y], i) => {
+      const t = this.inst('pine_tree');
+      const sc = 0.95 + ((i * 37) % 10) / 40;
+      this.place(t, tx + 0.5, ty + 0.5, y, (i * 1.7) % 6.28, sc);
+      t.rotation.z = (((i * 13) % 7) - 3) * 0.018;
+      pen.add(t);
+      this.blob(pen, tx + 0.5, ty + 0.5, 0.95 * sc, y, 0.4);
+      if (i < 8) {
+        this.fx.addEye(t, [0, 0.42, 0.2], 0.1, 38 + (i % 4) * 9);
+        this.fx.addTendrils(t, [0, 0.05, 0], 3, 0.26, 0.9, 42 + i * 3);
+      } else if (i % 3 === 0) this.fx.addEye(t, [0, 0.4, 0.2], 0.1, 60 + (i % 5) * 7);
+    });
+
+    // Rubble barricade over the unrepaired Tidepool Incline
+    const rk = new Kit();
+    rk.box([0.9, 0.12, 0.14], [0, 0.45, 0], 'timberDark', [0, 0.2, 0.5]).box([0.9, 0.12, 0.14], [0, 0.45, 0], 'timber', [0, -0.2, -0.5]);
+    rk.blob(0.28, [-0.25, 0.2, 0.1], 'stoneDark', [1.1, 0.8, 1], 0).blob(0.24, [0.25, 0.15, -0.1], 'stone', [1, 0.8, 1], 0);
+    const bar = rk.build();
+    this.barricade.add(bar);
+    this.place(this.barricade, 27.5, 16.5);
+    pen.add(this.barricade);
+
+    // Placed props / pickups / lurkers / reflection
+    pen.add(this.pickupGroup, this.lurkerGroup);
+    this.scene.add(this.placedGroup);
+
+    this.buildSanctum();
+    this.buildReliquary();
+    this.scene.add(this.roots.peninsula, this.roots.sanctum, this.roots.reliquary);
+
+    // NPCs
+    for (const def of NPCS) this.npcActors.set(def.id, this.makeNpc(def));
+
+    this.buildPlayer();
+
+    // Puddle false-reflection silhouette (a clone of the player, stencil-clipped to the nearest puddle)
+    this.reflection = this.playerVisual.clone(true);
+    this.reflection.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = this.reflMat; m.renderOrder = 10; } });
+    this.reflection.visible = false;
+    this.scene.add(this.reflection);
+
+    // Fishing line & tools
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]);
+    this.fishLine = new THREE.Line(lineGeo, applyGcShader(new THREE.LineBasicMaterial({ color: '#efe4c4' })));
+    this.fishLine.frustumCulled = false;
+    this.fishLine.visible = false;
+    this.bobber.visible = false;
+    this.scene.add(this.fishLine, this.bobber);
+
+    // starter light sources are registered as placed props change; fixed ones here
+    this.lightSources.push({ x: SANCTUM_DOOR.tx + 0.5, z: SANCTUM_DOOR.ty + 0.8, loc: 'peninsula', i: 0.9, seed: 1 });
+    this.lightSources.push({ x: RELIQUARY_DOOR.tx + 0.5, z: RELIQUARY_DOOR.ty + 0.8, loc: 'peninsula', i: 0.9, seed: 2 });
+  }
+
+  private buildSanctum(): void {
+    const r = this.roots.sanctum;
+    r.add(buildInterior('sanctum'));
+    const cot = P.cot();
+    this.place(cot, SANCTUM_REST_POS.tx + 0.5, SANCTUM_REST_POS.ty + 0.4);
+    const mirror = P.mirrorFrame();
+    this.place(mirror, SANCTUM_MIRROR_POS.tx + 0.5, 2.1);
+    const mat = P.exitMat();
+    this.place(mat, INTERIOR_EXIT_POS.tx + 0.5, INTERIOR_EXIT_POS.ty + 0.5);
+    r.add(cot, mirror, mat);
+    // hearth
+    const hk = new Kit();
+    hk.box([1.4, 1.1, 0.5], [0, 0.55, 0], 'stoneDark').box([0.9, 0.55, 0.3], [0, 0.4, 0.14], '#1c1a1a').blob(0.16, [0, 0.45, 0.16], 'flame', [1, 1.4, 1], 1).blob(0.1, [0.15, 0.4, 0.2], '#ff9a3d', [1, 1.3, 1], 0);
+    const hearth = hk.build();
+    this.place(hearth, 10.5, 2.3);
+    r.add(hearth);
+    this.lightSources.push({ x: 10.5, z: 3.0, loc: 'sanctum', i: 1.3, seed: 3 });
+    this.poolDecal(r, 'sanctum', 10.5, 3.4, 2.2);
+    // mirror's false reflection: two ochre eyes that lag the player
+    for (const s of [-1, 1]) {
+      const e = new THREE.Mesh(new THREE.IcosahedronGeometry(0.045, 0), applyGcShader(new THREE.MeshBasicMaterial({ color: '#ffd877' })));
+      e.position.set(SANCTUM_MIRROR_POS.tx + 0.5 + s * 0.1, 1.15, 2.2);
+      r.add(e);
+      this.mirrorEyes.push(e);
+    }
+    this.fx.addEye(mirror, [0, 1.6, 0.1], 0.12, 62);
+  }
+
+  private buildReliquary(): void {
+    const r = this.roots.reliquary;
+    r.add(buildInterior('reliquary'));
+    const mat = P.exitMat();
+    this.place(mat, INTERIOR_EXIT_POS.tx + 0.5, INTERIOR_EXIT_POS.ty + 0.5);
+    r.add(mat);
+    for (let i = 0; i < 4; i++) {
+      const tank = P.displayTank(); this.place(tank, 3.0, 3.5 + i * 1.2); r.add(tank);
+      const glass = P.glassCase('#9fd6d8', [0.58, 0.72, 0.58]); glass.position.set(3.0, 0.62, 3.5 + i * 1.2); r.add(glass);
+      const jar = P.jarStand(); this.place(jar, 11.0, 3.5 + i * 1.2); r.add(jar);
+      const jarGlass = P.glassCase('#e8e0c8', [0.34, 0.34, 0.34]); jarGlass.position.set(11.0, 0.82, 3.5 + i * 1.2); r.add(jarGlass);
+    }
+    for (let i = 0; i < 3; i++) { const ped = P.pedestal(); this.place(ped, 5.9 + i * 1.4, 3.5); r.add(ped); }
+    r.add(this.reliquaryContent);
+    for (let i = 0; i < 8; i++) {
+      const v = veinStrand();
+      const a = (i / 8) * Math.PI;
+      this.place(v, 2.5 + Math.cos(a) * 4.6 + 2, 2.1, 0, 0, 1);
+      v.position.x = 2 + i * 1.3;
+      v.visible = false;
+      r.add(v);
+      this.veins.push(v);
+    }
+    this.lightSources.push({ x: 7, z: 5, loc: 'reliquary', i: 0.9, seed: 4 });
+    this.lightSources.push({ x: 7, z: 8.5, loc: 'reliquary', i: 0.6, seed: 5 });
+    this.poolDecal(r, 'reliquary', 7, 5, 3.2, '#d9c58a');
+  }
+
+  private makeNpc(def: NpcDef): Actor {
+    const group = new THREE.Group();
+    const body = new THREE.Group();
+    body.add(this.inst('villager'), dressUp(def));
+    body.scale.setScalar(1.1);
+    group.add(body);
+    this.roots[def.homeLocation].add(group);
+    const shadow = this.blob(this.roots[def.homeLocation], def.tx + 0.5, def.ty + 0.5, 0.45);
+    group.position.set(def.tx + 0.5, 0, def.ty + 0.5);
+    return { group, body, shadow, x: def.tx + 0.5, z: def.ty + 0.5, heading: Math.PI / 2, seed: Math.random() * 10 };
+  }
+
+  private buildPlayer(): void {
+    const group = new THREE.Group();
+    const visual = new THREE.Group();
+    const body = new THREE.Group();
+    body.add(this.inst('villager'));
+    // Groundskeeper's weathered teal cloak + hood
+    const ck = new Kit();
+    ck.cyl(0.3, 0.46, [0, 0.46, -0.01], '#3b6b66', 6, 0.22).cyl(0.34, 0.2, [0, 0.2, -0.03], '#2f5652', 6, 0.3).box([0.52, 0.5, 0.06], [0, 0.5, -0.27], '#2f5652', [0.18, 0, 0]);
+    ck.cyl(0.43, 0.15, [0, 1.26, -0.04], '#3b6b66', 7, 0.3).box([0.34, 0.06, 0.12], [0, 1.2, 0.33], '#3b6b66');
+    body.add(ck.build());
+    body.scale.setScalar(1.1);
+    visual.add(body);
+    // Brass lantern in the right hand (+X side when facing +Z is -X; keep it on the camera-visible side)
+    this.lantern = new THREE.Group();
+    const lk = new Kit();
+    lk.box([0.2, 0.05, 0.2], [0, 0.0, 0], '#9e8647').box([0.14, 0.2, 0.14], [0, 0.12, 0], '#ffd877').box([0.2, 0.05, 0.2], [0, 0.25, 0], '#9e8647').box([0.03, 0.2, 0.03], [0, 0.36, 0], '#6b4528').box([0.02, 0.3, 0.02], [0, 0.1, -0.2], '#6b4528', [0.6, 0, 0]);
+    this.lantern.add(lk.build());
+    this.lantern.position.set(-0.42, 0.42, 0.18);
+    visual.add(this.lantern);
+    // Tool props
+    const rod = new Kit().cyl(0.025, 1.3, [0, 0, 0], '#6b4528', 4, 0.015).build();
+    rod.rotation.x = Math.PI / 2 - 0.6;
+    this.toolRod.add(rod);
+    this.toolRod.position.set(0.38, 0.55, 0.3);
+    this.toolNet.add(new Kit().cyl(0.025, 1.1, [0, 0.55, 0], '#8c6a3d', 4, 0.025).build());
+    const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.025, 4, 10), applyGcShader(new THREE.MeshBasicMaterial({ color: '#efe4c4' })));
+    hoop.position.y = 1.15; hoop.rotation.x = Math.PI / 2;
+    this.toolNet.add(hoop);
+    this.toolNet.position.set(0.4, 0.3, 0.3);
+    visual.add(this.toolRod, this.toolNet);
+    group.add(visual);
+    this.playerVisual = visual;
+    this.scene.add(group);
+    const shadow = makeBlobShadow(0.48, 0.5);
+    shadow.position.y = 0.014;
+    this.scene.add(shadow);
+    this.player = { group, body: visual, shadow, x: 0, z: 0, heading: Math.PI / 2, seed: 0 };
+  }
+
+  // ---------------------------------------------------------------- per-frame
+  resize(vw: number, vh: number): void {
+    if (vw === this.vw && vh === this.vh) return;
+    this.vw = vw; this.vh = vh;
+    this.renderer.setSize(vw, vh, false);
+    const aspect = vw / vh;
+    const W = aspect < 1 ? 11.5 : 14.5;                              // world tiles across the screen at the player's depth
+    const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(W / (2 * 20 * aspect))), 34, 52);
+    this.camera.fov = fov;
+    this.camera.aspect = aspect;
+    this.camDist = W / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2) * aspect);
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Screen -> tile coordinates under the rolling-log bend (nearest tile centre in bent-projected space). */
+  pickTile(cx: number, cy: number, loc: Loc): { wx: number; wy: number } {
+    const nx = (cx / (this.vw || 1)) * 2 - 1, ny = -(cy / (this.vh || 1)) * 2 + 1;
+    const [W, H] = loc === 'peninsula' ? [PENINSULA_W, PENINSULA_H] : [INTERIOR_W, INTERIOR_H];
+    let best = Infinity, bx = 0, by = 0;
+    const v = new THREE.Vector3();
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      projectBent(v.set(x + 0.5, 0, y + 0.5), this.camera, v);
+      const d = (v.x - nx) * (v.x - nx) * (this.vw / this.vh) + (v.y - ny) * (v.y - ny);
+      if (d < best) { best = d; bx = x + 0.5; by = y + 0.5; }
+    }
+    return { wx: bx, wy: by };
+  }
+
+  private screenOf(p: THREE.Vector3): { x: number; y: number; ok: boolean } {
+    const v = projectBent(p, this.camera, this.tmpV.clone());
+    return { x: (v.x * 0.5 + 0.5) * this.vw, y: (-v.y * 0.5 + 0.5) * this.vh, ok: v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
+  }
+
+  render(rc: RenderContext, vw: number, vh: number): void {
+    const { state } = rc;
+    const loc = state.location as Loc;
+    const dt = this.lastT ? Math.min(0.1, Math.max(0, rc.timeSec - this.lastT)) : 0.016;
+    this.lastT = rc.timeSec;
+    const t = rc.timeSec;
+    this.resize(vw, vh);
+    const dread = state.dread;
+    const d01 = dread / 100;
+
+    for (const k of Object.keys(this.roots) as Loc[]) this.roots[k].visible = k === loc;
+    this.placedGroup.visible = true;
+    this.pickupGroup.visible = loc === 'peninsula';
+    this.lurkerGroup.visible = loc === 'peninsula';
+    if (loc !== this.lastLoc) { this.camInit = false; this.lastLoc = loc; }
+
+    // --- sky & lights
+    const sky = loc === 'peninsula'
+      ? sampleSky(state.minuteOfDay)
+      : { fog: '#1a1512', sun: '#ffd9a0', sunI: 0.5, hemiSky: '#d8b88a', hemiGround: '#3a2a20', hemiI: 0.95, lantern: 1 } as Sky;
+    const sallow = new THREE.Color(sky.fog).lerp(new THREE.Color('#8a8460'), Math.min(0.55, d01 * 0.6));
+    if (rc.flash > 0) sallow.lerp(new THREE.Color('#ffffff'), Math.min(0.8, rc.flash));
+    (this.scene.background as THREE.Color).copy(sallow);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(sallow);
+    fog.near = this.camDist * (loc === 'peninsula' ? 1.1 - d01 * 0.25 : 1.6);
+    fog.far = this.camDist * (loc === 'peninsula' ? 2.5 - d01 * 0.8 : 3.4);
+    this.sun.color.set(sky.sun);
+    this.sun.intensity = sky.sunI * (1 + rc.flash);
+    this.hemi.color.set(sky.hemiSky);
+    this.hemi.groundColor.set(sky.hemiGround);
+    this.hemi.intensity = sky.hemiI * (1 + rc.flash * 0.8);
+    const night = sky.lantern;
+
+    // --- player actor
+    const p = this.player;
+    p.group.position.set(state.playerX, 0, state.playerY);
+    const targetHeading = rc.playerFacing;
+    p.heading = lerpAngle(p.heading, targetHeading, 1 - Math.exp(-dt * 14));
+    p.body.rotation.y = faceY(p.heading);
+    const walkPhase = t * 11;
+    const moving = rc.playerMoving;
+    p.body.position.y = moving ? Math.abs(Math.sin(walkPhase)) * 0.07 : Math.sin(t * 2) * 0.008;
+    p.body.rotation.z = moving ? Math.sin(walkPhase) * 0.05 : 0;
+    p.body.scale.set(1, moving ? 1 + Math.sin(walkPhase * 2) * 0.025 : 1, 1);
+    p.shadow.position.set(state.playerX, 0.014, state.playerY);
+    p.shadow.scale.setScalar(1 - (moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0));
+    this.lantern.rotation.z = moving ? Math.sin(walkPhase) * 0.18 : Math.sin(t * 1.4) * 0.03;
+    const flick = 0.88 + Math.sin(t * 13.1) * 0.05 + Math.sin(t * 7.3 + 1.3) * 0.05 + Math.sin(t * 31) * 0.02;
+    this.lantern.getWorldPosition(this.tmpV);
+    this.playerLight.position.set(this.tmpV.x, this.tmpV.y + 0.35, this.tmpV.z);
+    const lanternTool = state.activeTool === 'lantern';
+    this.playerLight.intensity = (22 + night * 26) * flick * (lanternTool ? 1.45 : 1);
+    this.playerLight.distance = lanternTool ? 12 : 9;
+    this.toolRod.visible = state.activeTool === 'rod';
+    this.toolNet.visible = state.activeTool === 'net';
+    if (this.toolNet.visible) {
+      const swing = rc.netSwingTimer > 0 ? (0.25 - rc.netSwingTimer) * 5 : 0;
+      this.toolNet.rotation.x = -0.35 + Math.sin(swing * 3.2) * 1.1;
+    }
+
+    // --- camera rig: fixed yaw, ~50deg pitch, crest of the rolling log at the player
+    const want = this.tmpV.set(state.playerX, 0.35, state.playerY);
+    if (!this.camInit) { this.camTarget.copy(want); this.camInit = true; } else this.camTarget.lerp(want, 1 - Math.exp(-dt * 7));
+    this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * this.camDist, this.camTarget.z + Math.cos(PITCH) * this.camDist);
+    this.camera.lookAt(this.camTarget);
+    this.camera.updateMatrixWorld();
+    this.sun.position.set(this.camTarget.x - 6, 10, this.camTarget.z + 7);
+    this.sun.target.position.copy(this.camTarget);
+    setGcLook(d01, t, this.camDist);
+    gcUniforms.uOil.value = 0.03 + d01 * 0.6;
+
+    // --- terrain & static animation
+    this.terrain.update(t, getTideLevel(state.day, state.minuteOfDay), d01);
+    this.terrain.setUnlocks(state.bridgeUnlocked, state.inclineUnlocked);
+    this.barricade.visible = !state.inclineUnlocked;
+    this.beam.rotation.y = t * 0.6;
+    (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.05 + night * 0.17;
+    this.beacon.intensity = night * 14;
+    this.updateManor(state.manorTier);
+    this.syncPlaced(rc);
+    this.syncReliquary(state);
+    this.updatePoolLights(loc, t, night, state);
+    this.updatePuddleReflection(rc, d01);
+    this.updateMirror(rc, d01);
+    this.updatePickups(rc, loc, t);
+    this.updateNpcs(rc, loc, dt, t);
+    this.updateLurkers(rc, dt, t);
+    this.updateFishing(rc, t);
+    this.updateGhost(rc);
+
+    // --- dread growth
+    const pw = this.tmpV.set(state.playerX, 0, state.playerY);
+    this.fx.update(t, dread, pw);
+    this.updateVeins(state.donations.length, t);
+    this.updateLabels(rc, loc);
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private updateManor(tier: number): void {
+    if (tier === this.manorTier) return;
+    this.manorTier = tier;
+    const s = this.scene.getObjectByName('sanctum-exterior');
+    if (s) s.scale.setScalar(tier === 0 ? 1.3 : 1.5);
+    this.manorExtras.clear();
+    if (tier >= 2) {
+      const tower = this.inst('reliquary');
+      this.place(tower, 11.1, 10.5, 0, 0, 1.2);
+      const tower2 = this.inst('reliquary');
+      this.place(tower2, 15.9, 10.5, 0, 0, 1.2);
+      this.manorExtras.add(tower, tower2);
+    }
+  }
+
+  private syncPlaced(rc: RenderContext): void {
+    const { state } = rc;
+    const sig = state.placedProps.map((p) => `${p.uid}:${p.tx},${p.ty},${p.rotation},${p.location}`).join('|');
+    if (sig === this.placedSig) { this.placedGroup.children.forEach((c) => { c.visible = (c.userData.loc as string) === state.location; }); return; }
+    this.placedSig = sig;
+    this.placedGroup.clear();
+    this.lightSources = this.lightSources.filter((l) => l.seed < 100);
+    this.poolDecals = this.poolDecals.filter((d) => d.seed < 100);
+    this.fx.detach(this.placedGroup);
+    for (const pr of state.placedProps) {
+      const obj = this.propFor(pr.itemId);
+      const g = new THREE.Group();
+      g.add(obj);
+      g.position.set(pr.tx + 0.5, 0, pr.ty + 0.5);
+      g.rotation.y = -pr.rotation * (Math.PI / 2);
+      g.userData.loc = pr.location;
+      const sh = makeBlobShadow(0.55, 0.38);
+      sh.position.y = 0.014;
+      g.add(sh);
+      if (pr.itemId === 'sunken_lantern') {
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(2.3, 24), applyGcShader(new THREE.MeshBasicMaterial({ map: getPoolTex(), color: '#ffb25a', transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })));
+        pool.rotation.x = -Math.PI / 2; pool.position.y = 0.04; pool.renderOrder = 2; pool.userData.placed = true;
+        g.add(pool);
+        this.poolDecals.push({ mesh: pool, loc: pr.location, seed: 100 + Math.random() * 10 });
+        this.lightSources.push({ x: pr.tx + 0.5, z: pr.ty + 0.5, loc: pr.location, i: 1.0, seed: 100 + Math.random() });
+      }
+      if (pr.itemId === 'tendril_totem' || pr.itemId === 'eldritch_obelisk') this.fx.addTendrils(g, [0, 0.05, 0], 2, 0.35, 0.8, 55);
+      g.visible = pr.location === state.location;
+      this.placedGroup.add(g);
+    }
+  }
+
+  private propFor(itemId: string): THREE.Object3D {
+    switch (itemId) {
+      case 'ritual_altar': return this.place(this.inst('altar'), 0, 0, 0, 0, 0.5);
+      case 'stained_shrine': return this.place(this.inst('reliquary'), 0, 0, 0, 0, 0.48);
+      case 'sunken_idol': return P.idol();
+      case 'bone_fence': return P.boneFence();
+      case 'sunken_lantern': return P.lanternPost();
+      case 'eldritch_obelisk': return P.obelisk();
+      case 'warped_armchair': return P.armchair();
+      case 'tendril_totem': return P.tendrilTotem();
+      default: return new Kit().box([0.5, 0.5, 0.5], [0, 0.25, 0], (ITEMS[itemId]?.color ?? '#888888') as Tone).build();
+    }
+  }
+
+  private syncReliquary(state: SaveState): void {
+    const sig = state.donations.join(',');
+    if (sig === this.reliquarySig) return;
+    this.reliquarySig = sig;
+    this.reliquaryContent.clear();
+    const wing = (w: string) => state.donations.filter((id) => ITEMS[id]?.museumWing === w);
+    wing('ichthyology').slice(0, 4).forEach((id, i) => {
+      const fish = new Kit().blob(0.2, [0, 0, 0], ITEMS[id].color as Tone, [1.5, 0.7, 0.7], 1).box([0.14, 0.2, 0.04], [-0.3, 0, 0], ITEMS[id].color as Tone, [0, 0, 0.5]).blob(0.04, [0.22, 0.04, 0.12], 'eyeDark', [1, 1, 1], 0).build();
+      fish.position.set(3.0, 0.6, 3.5 + i * 1.2); fish.userData.bob = i; this.reliquaryContent.add(fish);
+    });
+    wing('entomology').slice(0, 4).forEach((id, i) => {
+      const b = new Kit().blob(0.1, [0, 0, 0], ITEMS[id].color as Tone, [1, 0.9, 1.4], 0).box([0.2, 0.02, 0.12], [0, 0.05, 0], '#d8cfb8').build();
+      b.position.set(11.0, 0.65 + 0.14, 3.5 + i * 1.2); b.userData.bob = i + 4; this.reliquaryContent.add(b);
+    });
+    wing('lithic').slice(0, 3).forEach((id, i) => {
+      const r = new Kit().blob(0.17, [0, 0, 0], ITEMS[id].color as Tone, [1, 1, 1], 1).build();
+      r.position.set(5.9 + i * 1.4, 1.0, 3.5); r.userData.bob = i + 8; this.reliquaryContent.add(r);
+    });
+  }
+  private updateVeins(donations: number, t: number): void {
+    const n = donations >= 2 ? Math.min(8, donations) : 0;
+    this.veins.forEach((v, i) => {
+      v.visible = i < n;
+      if (!v.visible) return;
+      const grow = 0.55 + Math.min(1, donations / 8) * 0.8;
+      v.scale.set(1, grow, 1);
+      v.traverse((o) => { if ((o as THREE.Mesh).isMesh) ((o as THREE.Mesh).material as THREE.MeshLambertMaterial).color.set(donations >= 5 ? '#a8532f' : '#cdbf9c'); });
+      let k = 0;
+      v.traverse((o) => { if (o.type === 'Group' && o !== v) o.rotation.z = Math.sin(t * 0.9 + i + k++ * 0.7) * 0.25; });
+    });
+    this.reliquaryContent.children.forEach((c) => { c.position.y += Math.sin(t * 2 + (c.userData.bob as number)) * 0.0015; });
+  }
+
+  private updatePoolLights(loc: Loc, t: number, night: number, state: SaveState): void {
+    // flicker the decals; hand the two nearest lantern/hearth sources to the pooled point lights
+    for (const d of this.poolDecals) {
+      d.mesh.visible = d.loc === loc;
+      const m = d.mesh.material as THREE.MeshBasicMaterial;
+      m.opacity = (0.16 + night * 0.38) * (0.9 + Math.sin(t * 9 + d.seed) * 0.06 + Math.sin(t * 17 + d.seed * 2) * 0.03);
+    }
+    const near = this.lightSources.filter((l) => l.loc === loc)
+      .map((l) => ({ l, d: Math.hypot(l.x - state.playerX, l.z - state.playerY) }))
+      .sort((a, b) => a.d - b.d).slice(0, 2);
+    this.poolLights.forEach((pl, i) => {
+      const s = near[i];
+      if (!s || s.d > 11) { pl.intensity = 0; return; }
+      pl.position.set(s.l.x, 1.5, s.l.z);
+      pl.intensity = (4 + night * 14) * s.l.i * (0.9 + Math.sin(t * 10 + s.l.seed) * 0.08);
+    });
+  }
+
+  private updatePuddleReflection(rc: RenderContext, d01: number): void {
+    const { state } = rc;
+    if (state.location !== 'peninsula') { this.reflection.visible = false; return; }
+    let bi = -1, bd = 3.6;
+    this.terrain.puddles.forEach((p, i) => { const d = Math.hypot(p.x - state.playerX, p.z - state.playerY); if (d < bd) { bd = d; bi = i; } });
+    if (bi < 0) { this.reflection.visible = false; return; }
+    const pd = this.terrain.puddles[bi];
+    const delay = 0.5 + d01 * 1.1;                                      // the reflection lags 0.5s, and worse as Dread rises
+    let lag = rc.history[0];
+    for (let i = rc.history.length - 1; i >= 0; i--) if (rc.history[i].t <= rc.timeSec - delay) { lag = rc.history[i]; break; }
+    if (!lag) { this.reflection.visible = false; return; }
+    const wob = d01 > 0.4 ? Math.sin(rc.timeSec * 2.3 + bi) * 0.25 * d01 : 0;
+    const rx = THREE.MathUtils.clamp((lag.x - pd.x) * 0.5 + wob, -pd.r * 0.6, pd.r * 0.6);
+    const rz = THREE.MathUtils.clamp((lag.y - pd.z) * 0.15, -0.15, 0.15);
+    const stretch = 1 + d01 * 1.3;
+    this.reflection.visible = true;
+    this.reflection.position.set(pd.x + rx, 0.0, pd.z - pd.r * 0.7 + rz);
+    this.reflection.scale.set(1 - d01 * 0.2, -stretch, 1);              // upside-down mirror image, stretched by Dread
+    this.reflection.rotation.y = faceY(lag.facing) + Math.PI;
+    this.reflMat.stencilRef = bi + 1;
+    this.reflMat.color.set('#9db8cc').lerp(new THREE.Color('#e8c870'), d01);
+    this.reflMat.opacity = 0.55 + d01 * 0.25;
+  }
+
+  private updateMirror(rc: RenderContext, d01: number): void {
+    const lag = rc.history[Math.max(0, rc.history.length - 28)];
+    const off = lag ? THREE.MathUtils.clamp((lag.x - SANCTUM_MIRROR_POS.tx - 0.5) * 0.12, -0.25, 0.25) : 0;
+    this.mirrorEyes.forEach((e, i) => {
+      e.position.x = SANCTUM_MIRROR_POS.tx + 0.5 + (i ? 1 : -1) * 0.1 + off;
+      e.scale.setScalar(0.5 + d01 * 1.2);
+    });
+  }
+
+  private updatePickups(rc: RenderContext, loc: Loc, t: number): void {
+    if (loc !== 'peninsula') return;
+    const seen = new Set<string>();
+    for (const pk of rc.pickups) {
+      seen.add(pk.uid);
+      let v = this.pickups.get(pk.uid);
+      if (!v) {
+        const item = ITEMS[pk.itemId];
+        let obj: THREE.Object3D, wings: THREE.Mesh[] = [];
+        if (pk.kind === 'bug') { const rig = P.bugRig(pk.itemId, (item?.color ?? '#aaaaaa') as Tone); obj = rig.group; wings = rig.wings; }
+        else obj = P.pickupMesh(pk.itemId, (item?.color ?? '#aaaaaa') as Tone);
+        obj.scale.setScalar(pk.kind === 'bug' ? 1.8 : 1.6);
+        const shadow = makeBlobShadow(0.25, 0.3);
+        this.pickupGroup.add(obj, shadow);
+        v = { obj, wings, seed: pk.bobSeed, baseY: pk.kind === 'bug' ? 0.5 : 0.05, kind: pk.kind, shadow };
+        this.pickups.set(pk.uid, v);
+      }
+      const bob = Math.sin(t * 2 + v.seed);
+      if (v.kind === 'bug') {
+        v.obj.position.set(pk.tx + 0.5 + Math.cos(t * 0.8 + v.seed) * 0.35, v.baseY + bob * 0.12, pk.ty + 0.5 + Math.sin(t * 1.1 + v.seed) * 0.35);
+        v.obj.rotation.y = t * 0.8 + v.seed;
+        v.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * 28 + v.seed) * 0.8; });
+        v.shadow.position.set(v.obj.position.x, 0.014, v.obj.position.z);
+      } else {
+        v.obj.position.set(pk.tx + 0.5, v.baseY + (pk.itemId === 'void_egg' ? 0.08 + bob * 0.04 : 0), pk.ty + 0.5);
+        v.obj.rotation.y = t * 0.4 + v.seed;
+        v.shadow.position.set(pk.tx + 0.5, 0.014, pk.ty + 0.5);
+      }
+    }
+    for (const [uid, v] of this.pickups) if (!seen.has(uid)) { this.pickupGroup.remove(v.obj, v.shadow); this.pickups.delete(uid); }
+  }
+
+  private updateNpcs(rc: RenderContext, loc: Loc, dt: number, t: number): void {
+    const { state } = rc;
+    for (const def of NPCS) {
+      const a = this.npcActors.get(def.id)!;
+      const rt = state.npcs[def.id];
+      const tx = (rt ? rt.tx : def.tx) + 0.5, tz = (rt ? rt.ty : def.ty) + 0.5;
+      const dx = tx - a.x, dz = tz - a.z;
+      const moving = Math.hypot(dx, dz) > 0.02;
+      a.x += dx * (1 - Math.exp(-dt * 4)); a.z += dz * (1 - Math.exp(-dt * 4));
+      a.group.position.set(a.x, 0, a.z);
+      a.shadow.position.set(a.x, 0.014, a.z);
+      const pdx = state.playerX - a.x, pdz = state.playerY - a.z;
+      const near = Math.hypot(pdx, pdz);
+      if (def.homeLocation === loc) {
+        const want = near < 4.5 ? Math.atan2(pdz, pdx) : moving ? Math.atan2(dz, dx) : a.heading;
+        a.heading = lerpAngle(a.heading, want, 1 - Math.exp(-dt * 5));
+        a.body.rotation.y = faceY(a.heading);
+        a.body.position.y = moving ? Math.abs(Math.sin(t * 9 + a.seed)) * 0.06 : Math.sin(t * 1.6 + a.seed) * 0.01;
+        a.body.rotation.z = Math.sin(t * 0.9 + a.seed) * 0.02;
+      }
+    }
+  }
+
+  private updateLurkers(rc: RenderContext, dt: number, t: number): void {
+    const seen = new Set<string>();
+    for (const lk of rc.lurkers) {
+      seen.add(lk.id);
+      let g = this.lurkers.get(lk.id);
+      if (!g) { g = P.lurker(lk.eyeCount); this.lurkerGroup.add(g); this.lurkers.set(lk.id, g); }
+      g.position.set(lk.x, 0, lk.y);
+      g.scale.setScalar(lk.scale);
+      g.rotation.y = faceY(Math.atan2(rc.state.playerY - lk.y, rc.state.playerX - lk.x));
+      g.rotation.z = Math.sin(t * 0.8 + lk.scale * 5) * 0.03;
+      (g.userData.bodyMat as THREE.MeshBasicMaterial).opacity = lk.alpha;
+      (g.userData.eyeMat as THREE.MeshBasicMaterial).opacity = Math.min(1, lk.alpha * 1.4);
+    }
+    for (const [id, g] of this.lurkers) if (!seen.has(id)) { this.lurkerGroup.remove(g); (g.userData.bodyMat as THREE.Material).dispose(); (g.userData.eyeMat as THREE.Material).dispose(); this.lurkers.delete(id); }
+    void dt;
+  }
+
+  private updateFishing(rc: RenderContext, t: number): void {
+    const f = rc.fishing;
+    const on = f.active && rc.state.location === 'peninsula';
+    this.fishLine.visible = on;
+    this.bobber.visible = on;
+    if (!on) return;
+    const dip = f.phase === 'biting' ? Math.sin(t * 28) * 0.07 : Math.sin(t * 3) * 0.02;
+    this.bobber.position.set(f.bobX, 0.02 + dip, f.bobY);
+    const tip = this.tmpV.set(0, 0, 0);
+    this.toolRod.updateWorldMatrix(true, false);
+    tip.set(0, 0.65, 0).applyMatrix4(this.toolRod.matrixWorld);
+    const mid = new THREE.Vector3((tip.x + f.bobX) / 2, Math.max(tip.y, 0.3) + 0.35, (tip.z + f.bobY) / 2);
+    const pos = this.fishLine.geometry.attributes.position as THREE.BufferAttribute;
+    pos.setXYZ(0, tip.x, tip.y, tip.z); pos.setXYZ(1, mid.x, mid.y, mid.z); pos.setXYZ(2, f.bobX, 0.06 + dip, f.bobY);
+    pos.needsUpdate = true;
+  }
+
+  private updateGhost(rc: RenderContext): void {
+    const pv = rc.placementPreview;
+    if (!pv) { if (this.ghost) this.ghost.obj.visible = false; return; }
+    if (!this.ghost || this.ghost.id !== pv.itemId) {
+      if (this.ghost) this.scene.remove(this.ghost.obj);
+      const obj = this.propFor(pv.itemId).clone(true);
+      obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = this.ghostMat; });
+      const wrap = new THREE.Group(); wrap.add(obj);
+      this.scene.add(wrap);
+      this.ghost = { id: pv.itemId, obj: wrap };
+    }
+    this.ghost.obj.visible = pv.tx >= 0;
+    this.ghost.obj.position.set(pv.tx + 0.5, 0, pv.ty + 0.5);
+    this.ghost.obj.rotation.y = -pv.rotation * (Math.PI / 2);
+    this.ghostMat.color.set(pv.valid ? '#7be07b' : '#e06b5b');
+  }
+
+  private updateLabels(rc: RenderContext, loc: Loc): void {
+    const { state } = rc;
+    this.labels.begin();
+    const pv = new THREE.Vector3();
+    for (const def of NPCS) {
+      if (def.homeLocation !== loc) continue;
+      const a = this.npcActors.get(def.id)!;
+      const d = Math.hypot(state.playerX - a.x, state.playerY - a.z);
+      if (d > 6.5) continue;
+      const s = this.screenOf(pv.set(a.x, 1.95, a.z));
+      if (!s.ok) continue;
+      this.labels.show(`npc-${def.id}`, `<b>${def.name}</b>${d < 2.0 ? '<i>E · Talk</i>' : ''}`, d < 2.0 ? 'near' : '', s.x, s.y);
+    }
+    const spots: Array<{ key: string; text: string; x: number; z: number; r: number; y: number; show: boolean }> = [
+      { key: 'door-sanctum', text: 'Sanctum', x: SANCTUM_DOOR.tx + 0.5, z: SANCTUM_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
+      { key: 'door-reliquary', text: 'The Reliquary', x: RELIQUARY_DOOR.tx + 0.5, z: RELIQUARY_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
+      { key: 'workbench', text: 'Workbench', x: WORKBENCH_POS.tx + 0.5, z: WORKBENCH_POS.ty + 0.5, r: 2.2, y: 1.3, show: loc === 'peninsula' },
+      { key: 'exit', text: 'Exit', x: INTERIOR_EXIT_POS.tx + 0.5, z: INTERIOR_EXIT_POS.ty + 0.5, r: 2.2, y: 0.9, show: loc !== 'peninsula' },
+      { key: 'cot', text: 'Rest', x: SANCTUM_REST_POS.tx + 0.5, z: SANCTUM_REST_POS.ty + 0.5, r: 2.4, y: 1.1, show: loc === 'sanctum' },
+    ];
+    for (const sp of spots) {
+      if (!sp.show) continue;
+      const d = Math.hypot(state.playerX - sp.x, state.playerY - sp.z);
+      if (d > sp.r) continue;
+      const s = this.screenOf(pv.set(sp.x, sp.y, sp.z));
+      if (s.ok) this.labels.show(sp.key, `<b>${sp.text}</b><i>E</i>`, 'prompt near', s.x, s.y);
+    }
+    // forage / bug prompts when within reach
+    if (loc === 'peninsula') {
+      for (const pk of rc.pickups) {
+        const d = Math.hypot(state.playerX - (pk.tx + 0.5), state.playerY - (pk.ty + 0.5));
+        if (d > 2.1) continue;
+        const s = this.screenOf(pv.set(pk.tx + 0.5, 0.9, pk.ty + 0.5));
+        if (s.ok) this.labels.show(`pk-${pk.uid}`, `<b>${ITEMS[pk.itemId]?.name ?? pk.itemId}</b><i>${pk.kind === 'bug' ? 'Net · E' : 'E · Gather'}</i>`, 'prompt', s.x, s.y);
+      }
+    }
+    this.labels.end();
+  }
+}
+
+let poolTex: THREE.CanvasTexture | null = null;
+/** Posterised radial light-pool texture (5 hard rings, Nearest-filtered: GC-style glow). */
+function getPoolTex(): THREE.CanvasTexture {
+  if (poolTex) return poolTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(64, 64);
+  for (let py = 0; py < 64; py++) for (let px = 0; px < 64; px++) {
+    const d = Math.hypot(px - 31.5, py - 31.5) / 32;
+    const a = d > 1 ? 0 : Math.ceil((1 - d) * 4) / 4;
+    const i = (py * 64 + px) * 4;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+    img.data[i + 3] = Math.round(255 * a * a);
+  }
+  g.putImageData(img, 0, 0);
+  poolTex = gcTexture(c);
+  return poolTex;
+}

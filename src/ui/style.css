@@ -453,3 +453,53 @@ button.eldritch-btn.primary {
     font-size: 0.68rem;
   }
 }
+
+/* 3D world: DOM nameplates / prompts projected over the WebGL canvas */
+.label-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.gc-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  padding: 2px 7px 3px;
+  border-radius: 9px;
+  background: rgba(24, 20, 16, 0.78);
+  border: 1px solid rgba(217, 164, 61, 0.75);
+  color: #f2e8c9;
+  font-size: 0.66rem;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7);
+  will-change: transform;
+}
+
+.gc-label b { display: block; font-weight: 700; letter-spacing: 0.02em; }
+.gc-label i { display: block; font-style: normal; font-size: 0.58rem; color: #ffd877; }
+.gc-label.near { border-color: #ffd877; background: rgba(40, 30, 18, 0.9); }
+.gc-label.prompt { border-radius: 4px; }
+
+/* Short landscape (e.g. 480x320): shrink the HUD so the 3D diorama stays visible */
+@media (max-height: 400px) and (orientation: landscape) {
+  .hud-top { top: 3px; left: 3px; right: 3px; gap: 4px; }
+  .hud-pill { padding: 2px 6px; font-size: 0.58rem; line-height: 1.2; }
+  .stat-meters { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 1px; }
+  .meter-bar { width: 34px; height: 3px; }
+  .hud-actions { gap: 3px; max-width: 54%; }
+  button.eldritch-btn { padding: 2px 6px; font-size: 0.58rem; }
+  .toast-banner { top: auto; bottom: 40px; left: 50%; padding: 2px 8px; font-size: 0.6rem; max-width: 56vw; }
+  .context-prompt { bottom: 38px; padding: 2px 8px; font-size: 0.58rem; }
+  .hud-bottom { bottom: 3px; padding: 2px 5px; gap: 3px; }
+  .tool-btn { padding: 2px 7px; font-size: 0.58rem; }
+  .joystick-base { width: 62px; height: 62px; left: 8px; bottom: 8px; }
+  .joystick-knob { width: 26px; height: 26px; margin-left: -13px; margin-top: -13px; }
+  .touch-action-btn { width: 48px; height: 48px; right: 10px; bottom: 8px; font-size: 0.62rem; }
+  .gc-label { font-size: 0.56rem; padding: 1px 5px 2px; }
+}

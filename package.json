@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "verify:3d": "node scripts/verify_3d.mjs",
+    "verify:3d": "node scripts/verify_3d.mjs --page \"/?autostart=1\"",
     "verify:models": "node scripts/verify_3d.mjs --page models.html",
     "bake:models": "blender -b -P scripts/bpy/bake_eldritch_props.py"
   },

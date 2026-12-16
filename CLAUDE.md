@@ -2,13 +2,16 @@
 
 A cozy coastal life-sim with creeping Lovecraftian dread. **The visual direction is a pivot from flat 2D to authentic
 Nintendo GameCube-era 3D** (think the original 2001/2002 Animal Crossing) fused with cosmic horror. The legacy 2D canvas
-renderer (`src/render/*`) is being replaced; do not extend it with new visuals.
+renderer has been **removed**: `/` is now the Three.js GameCube diorama (`src/render3d/`). Gameplay (`gameState.ts`, inventory,
+crafting, fishing, Reliquary, tithes, Web Audio, touch controls) is renderer-agnostic and lives in `src/main.ts` + `src/state/`.
 
 ## Stack and commands
 - TypeScript + Vite + **Three.js r186** (`three`, `@types/three`). Game state/types live in `src/state`, `src/types.ts`.
 - `npm run dev` · `npm run typecheck` · `npm run build` (typecheck + vite build).
 - `npm run bake:models`: headless Blender -> `public/models/*.glb` (CI does this automatically on push).
-- `npm run verify:models` / `npm run verify:3d`: headless WebGL screenshots into `verify_shots/` (git-ignored).
+- `npm run verify:3d -- --dread 0,50,100`: headless WebGL screenshots of the real game (autostarted) into `verify_shots/` (git-ignored).
+  `npm run verify:models`: same for the dev model gallery.
+- Game debug URL hooks: `/?autostart=1&dread=50&minute=1140&x=16.5&y=14.5&loc=sanctum|reliquary&donate=codling,...&tier=2`.
 - `models.html` is the **dev-only** GC model gallery (served by `vite dev`, not part of the production build).
 
 ## Agent skills (`.claude/skills/`)
@@ -23,10 +26,11 @@ camera, high-poly), this file wins.**
 - **Fixed high-angle tilted perspective camera, ~48-52 degrees pitch** (default 50), fixed yaw, fov ~40. It follows the
   player; it never orbits, zooms freely, or goes orthographic/top-down.
 - A **custom GLSL vertex shader curves the world along a subtle cylindrical "rolling log" horizon** as the player moves:
-  bend in *view space* (`mvPosition.y -= uCurve * depth^2`, default `uCurve ~ 0.0016`), so the curve is always relative to
-  the camera. Implemented in `src/render3d/gcShader.ts` (`applyGcShader`).
-- **Every material in the world uses it**, including ground, water, blob shadows and decals. Ground/water must be
-  tessellated (~1 vertex per tile) or they will not bend.
+  bend in *view space* (`mvPosition.y -= uCurve * (depth - uCenter)^2`, default `uCurve ~ 0.004`, `uCenter` = camera
+  distance to the player), so the crest of the log is always under the player and the world falls away around them.
+  Implemented in `src/render3d/gcShader.ts` (`applyGcShader`); `projectBent()` is its CPU twin (nameplates, tile picking).
+- **Every material in the world uses it**, including ground, water, blob shadows, decals and the stencil puddles.
+  Ground/water must be tessellated (~1 vertex per tile) or they will not bend. DOM labels use `projectBent`.
 
 ### 2. Textures & Filtering
 - Painted pixel-art textures at exactly **64x64 or 128x128**: clover grass, hexagonal cobblestone plazas, weathered timber
@@ -65,7 +69,8 @@ Typecheck is not enough. Before pushing any renderer/shader/model/lighting chang
 1. `npm run typecheck`
 2. `node scripts/verify_3d.mjs --page models.html --dread 0,50,100` (or `--page` the real scene)
 3. **Open the PNGs in `verify_shots/` and look at them** (checklist in `webgl-visual-gate`), at both 390x844 and 480x320.
-The scene should set `window.__GC_READY__` after its first frame and honour `?dread=N`.
+The game sets `window.__GC_READY__` after its first in-game 3D frame and honours `?autostart=1&dread=N` (see Stack).
+Also check short landscape (480x320): the HUD has a compact media query so the 3D world stays visible.
 
 ## Conventions
 - No new dependencies without a reason; the production bundle should stay small (three is tree-shaken per import).

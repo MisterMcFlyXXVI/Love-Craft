@@ -36,7 +36,7 @@ ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
 const dread01 = Number(params.get('dread') ?? 0) / 100;
-setGcLook(dread01, 0);
+setGcLook(dread01, 0, 12);
 scene.background = new THREE.Color('#9cc6e0').lerp(new THREE.Color('#b8a972'), Math.min(1, dread01 * 1.1));
 
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);

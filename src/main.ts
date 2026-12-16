@@ -1,8 +1,7 @@
 import './ui/style.css';
 import { soundEngine } from './audio/soundEngine';
 import { ITEMS, NPCS, RECIPES } from './data/catalog';
-import { WebGLPostProcessor } from './render/webglPost';
-import { screenToWorld, WorldRenderer } from './render/worldRenderer';
+import { RenderContext, World3D } from './render3d/world3d';
 import {
   addItem,
   assignChoreEffect,
@@ -33,8 +32,8 @@ const root = document.getElementById('app')!;
 
 root.innerHTML = `
   <div class="game-shell" id="game-shell">
-    <canvas class="viewport-canvas" id="scene-2d"></canvas>
-    <canvas class="viewport-canvas" id="scene-gl"></canvas>
+    <canvas class="viewport-canvas" id="scene-3d"></canvas>
+    <div class="label-layer" id="label-layer"></div>
 
     <div class="title-screen" id="title-screen">
       <div class="title-card">
@@ -121,15 +120,19 @@ root.innerHTML = `
   </div>
 `;
 
-const scene2d = document.getElementById('scene-2d') as HTMLCanvasElement;
-const sceneGl = document.getElementById('scene-gl') as HTMLCanvasElement;
-const ctx2d = scene2d.getContext('2d')!;
-const glPost = new WebGLPostProcessor(sceneGl);
-if (!glPost.active) {
-  sceneGl.style.display = 'none';
-}
-
-const renderer = new WorldRenderer();
+const scene3d = document.getElementById('scene-3d') as HTMLCanvasElement;
+const labelLayer = document.getElementById('label-layer')!;
+// Three.js GameCube diorama. Loads the baked GLBs (or procedural fallbacks) asynchronously; the title screen shows meanwhile.
+let world: World3D | null = null;
+World3D.create(scene3d, labelLayer).then(
+  (w) => {
+    world = w;
+  },
+  (err) => {
+    console.error('3D world failed to start', err);
+    showToast('WebGL is unavailable in this browser.');
+  }
+);
 const portraitOverlay = new PortraitOverlay();
 
 let state: SaveState = loadState();
@@ -279,17 +282,15 @@ function updateAimFromClient(cx: number, cy: number): void {
 
 window.addEventListener('mousemove', (e) => updateAimFromClient(e.clientX, e.clientY));
 
-sceneGl.addEventListener('click', (e) => handleCanvasClick(e.clientX, e.clientY));
-scene2d.addEventListener('click', (e) => handleCanvasClick(e.clientX, e.clientY));
+scene3d.addEventListener('click', (e) => handleCanvasClick(e.clientX, e.clientY));
 
 function handleCanvasClick(cx: number, cy: number): void {
   if (!started || activeModal || activeDialogueNpcId) return;
   soundEngine.unlock();
   updateAimFromClient(cx, cy);
   if (placementItemId) {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const { wx, wy } = screenToWorld(cx, cy, state.playerX, state.playerY, w, h);
+    if (!world) return;
+    const { wx, wy } = world.pickTile(cx, cy, state.location === 'sanctum' ? 'sanctum' : 'peninsula');
     placePropAt(Math.floor(wx), Math.floor(wy));
     return;
   }
@@ -920,8 +921,8 @@ function updateLurkers(dt: number): void {
     const angToLk = Math.atan2(lk.y - state.playerY, lk.x - state.playerX);
     let diff = Math.abs(angToLk - aimAngle);
     if (diff > Math.PI) diff = Math.PI * 2 - diff;
-    if (diff < 0.62) {
-      lk.fadeOut = true;
+    if (diff < 0.62 || Math.hypot(lk.x - state.playerX, lk.y - state.playerY) < 3.0) {
+      lk.fadeOut = true; // seen head-on, or approached: it simply isn't there
     }
     if (lk.fadeOut) {
       lk.alpha -= dt * 3.5;
@@ -986,6 +987,7 @@ function updateHud(): void {
   }
 }
 
+let readyPublished = false;
 let lastFrame = performance.now();
 let autoSaveTimer = 0;
 
@@ -1039,6 +1041,11 @@ function tick(now: number): void {
       const nx = mx / mag;
       const ny = my / mag;
       const speed = 4.4;
+      if (joyPointerId === null) {
+        // keyboard: the avatar, lantern and interaction cone lead the way
+        aimAngle = Math.atan2(ny, nx);
+        playerFacing = aimAngle;
+      }
       const candX = state.playerX + nx * speed * dt;
       const candY = state.playerY + ny * speed * dt;
 
@@ -1128,13 +1135,9 @@ function tick(now: number): void {
     }
   }
 
-  // Resize & Render
+  // Render
   const vw = Math.max(320, window.innerWidth);
   const vh = Math.max(240, window.innerHeight);
-  if (scene2d.width !== vw || scene2d.height !== vh) {
-    scene2d.width = vw;
-    scene2d.height = vh;
-  }
 
   const ptx = Math.floor(state.playerX + Math.cos(aimAngle) * 1.1);
   const pty = Math.floor(state.playerY + Math.sin(aimAngle) * 1.1);
@@ -1148,27 +1151,53 @@ function tick(now: number): void {
       }
     : null;
 
-  renderer.render(ctx2d, vw, vh, {
-    state,
-    pickups,
-    lurkers,
-    fishing,
-    aimAngle,
-    timeSec,
-    history,
-    placementPreview,
-    playerFacing,
-    playerMoving: keys.size > 0 || Math.abs(joyX) > 0.05 || Math.abs(joyY) > 0.05,
-    netSwingTimer,
-  });
-
-  if (glPost.active) {
-    const phase = getTimePhase(state.minuteOfDay);
-    const phaseIdx = phase === 'dawn' ? 0 : phase === 'afternoon' ? 1 : phase === 'dusk' ? 2 : 3;
-    glPost.render(scene2d, vw, vh, timeSec, state.dread / 100, flashIntensity, phaseIdx);
+  if (world) {
+    const rc: RenderContext = {
+      state,
+      pickups,
+      lurkers,
+      fishing,
+      aimAngle,
+      timeSec,
+      history,
+      placementPreview,
+      playerFacing,
+      playerMoving: !activeModal && !activeDialogueNpcId && !fishing.active && (keys.size > 0 || Math.abs(joyX) > 0.05 || Math.abs(joyY) > 0.05),
+      netSwingTimer,
+      flash: flashIntensity,
+    };
+    world.render(rc, vw, vh);
+    if (started && !readyPublished) {
+      readyPublished = true;
+      // Contract with scripts/verify_3d.mjs: set once the first real 3D frame of the game has been drawn.
+      (window as unknown as Record<string, unknown>).__GC_READY__ = { scene: 'game', dread: Math.round(state.dread), models: world.modelReport };
+    }
   }
 
   requestAnimationFrame(tick);
 }
 
 requestAnimationFrame(tick);
+
+// Dev / visual-gate hooks: /?autostart=1&dread=50&minute=1140&loc=sanctum&x=16.5&y=14.5
+{
+  const q = new URLSearchParams(location.search);
+  if (q.has('autostart')) {
+    beginGame(true);
+    const num = (k: string): number | null => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null);
+    const dread = num('dread'), minute = num('minute'), px = num('x'), py = num('y');
+    if (dread !== null) state.dread = Math.max(0, Math.min(100, dread));
+    if (minute !== null) state.minuteOfDay = minute;
+    if (px !== null) state.playerX = px;
+    if (py !== null) state.playerY = py;
+    const loc = q.get('loc');
+    if (loc === 'sanctum' || loc === 'reliquary') {
+      state.location = loc;
+      state.playerX = px ?? INTERIOR_EXIT_POS.tx + 0.5;
+      state.playerY = py ?? INTERIOR_EXIT_POS.ty - 1.5;
+    }
+    if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
+    if (q.has('tier')) state.manorTier = Math.max(0, Math.min(2, Number(q.get('tier')))) as 0 | 1 | 2;
+    pickups = spawnPickups(state);
+  }
+}

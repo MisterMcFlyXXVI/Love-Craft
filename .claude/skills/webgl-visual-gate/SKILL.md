@@ -9,15 +9,18 @@ Typecheck passing says nothing about whether the scene looks right. This gate ma
 
 ## Run
 ```bash
+npm run verify:3d -- --dread 0,50,100              # the real game (autostarted), one shot set per Dread level
 npm run verify:models                              # GC model gallery (models.html), GLB-or-fallback, both viewports
-node scripts/verify_3d.mjs                         # the game at /
-node scripts/verify_3d.mjs --dread 0,50,100        # one shot set per Dread level (adds ?dread=N)
+node scripts/verify_3d.mjs --page "/?autostart=1&loc=reliquary&donate=codling,grave_moth"   # interiors / states via URL hooks
 node scripts/verify_3d.mjs --page "models.html?source=procedural" --out verify_shots/proc
 node scripts/verify_3d.mjs --url http://localhost:5173 --page "/?debug=1"   # reuse a running dev server
 ```
 Output: `verify_shots/<page>-<portrait|landscape>-<WxH>[-dreadNNN].png` plus `report.json`. The folder is git-ignored. It starts its own Vite server (port 5199) unless `--url` is given, and always stops it.
 
 The script exits **1** on: no `<canvas>`, WebGL unavailable, any `pageerror` or `console.error`, a near-blank frame (< 8 distinct colours), or a > 97 % near-black frame. A green run only proves the frame is not broken. **Judging quality is your job.**
+
+## Game URL hooks (src/main.ts)
+`/?autostart=1` skips the title screen. Optional: `dread=0..100`, `minute=0..1439` (420 dawn, 810 afternoon, 1140 dusk, 1500 witching), `x`,`y` player tile coords, `loc=sanctum|reliquary`, `donate=itemId,...`, `tier=0..2`.
 
 ## Contract with the app
 Set `window.__GC_READY__ = { ... }` (any truthy object) once the first 3D frame has been drawn; the script waits for it, prints it, and falls back to `--wait-ms` if it never appears. Honour `?dread=N` (0-100) so the gate can sweep Dread. Make the scene deterministic for screenshots (fixed time, no random motion at load) so diffs are meaningful.

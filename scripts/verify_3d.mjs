@@ -112,7 +112,7 @@ const report = [];
 
 try {
   const dreads = args.dread.length ? args.dread : [null];
-  const pageName = args.page.replace(/^\//, '').replace(/\.html.*$/, '').replace(/[^\w-]+/g, '_') || 'game';
+  const pageName = new URL(args.page, 'http://x').pathname.replace(/^\//, '').replace(/\.html$/, '').replace(/[^\w-]+/g, '_') || 'game';
   for (const dread of dreads) {
     for (const vp of VIEWPORTS) {
       const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: vp.label === 'portrait' });

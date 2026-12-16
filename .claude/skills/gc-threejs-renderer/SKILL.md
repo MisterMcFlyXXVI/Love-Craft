@@ -10,7 +10,11 @@ The look is **Animal Crossing (2001/2002) diorama + creeping cosmic horror**. Th
 ## Files you own
 | File | Job |
 |---|---|
-| `src/render3d/gcShader.ts` | `gcUniforms` (`uCurve`, `uDread`, `uTime`), `applyGcShader(material)`, `setGcLook(dread01, t)` |
+| `src/render3d/gcShader.ts` | `gcUniforms` (`uCurve`, `uCenter`, `uDread`, `uTime`, `uOil`), `applyGcShader(material, {wave, oil})`, `setGcLook(dread01, t, centerDepth)`, `projectBent()` |
+| `src/render3d/world3d.ts` | `World3D.create(canvas, labelRoot)`, `.render(rc, vw, vh)`, `.pickTile(x, y, loc)`: camera rig, actors, sky/lights, labels, puddle reflections |
+| `src/render3d/terrain.ts` | Peninsula tile meshes (per-surface merged, world-aligned UVs), cliffs, tide water, foam, puddles; `buildInterior()` |
+| `src/render3d/pixelTextures.ts` | 64x64 per-pixel painters: grass, hex cobble, sand, planks, flagstone, cliff, water, foam |
+| `src/render3d/propModels.ts` | Procedural landmarks/furniture/pickups/lurkers (`Kit`-based); `dreadFx.ts` eyes + tendrils |
 | `src/render3d/gcMaterial.ts` | `gcVertexMaterial()` (shared Lambert + vertex colours), `gcTexture(canvas)` (64/128 + Nearest), `makeBlobShadow(r)` |
 | `src/render3d/models.ts` | `loadModel(name)` -> baked `public/models/<name>.glb`, else procedural fallback |
 | `src/render3d/proceduralModels.ts` | Three.js twins of the Blender props (keep in sync with `scripts/bpy/bake_eldritch_props.py`) |
@@ -25,11 +29,13 @@ camera.lookAt(p.x, p.y + 0.5, p.z + 0.4);
 ```
 
 ## Recipe: rolling-log shader
-Every world material goes through `applyGcShader(mat)`. It replaces `#include <project_vertex>` and bends **view space**: `mvPosition.y -= uCurve * depth*depth` where `depth = -mvPosition.z`. Because it is camera-relative, the ground appears to roll over a cylinder as the camera follows the player. Rules:
+Every world material goes through `applyGcShader(mat)`. It replaces `#include <project_vertex>` and bends **view space**: `mvPosition.y -= uCurve * (depth - uCenter)^2` where `depth = -mvPosition.z` and `uCenter` is the camera-to-player distance (set every frame by the rig), so the crest of the log stays under the player. The Dread colour shift runs in the **fragment** shader after map x vertex colour, so textured terrain shifts too. Opt-in flags: `{wave:true}` vertical swell, `{oil:true}` oil-slick iridescence. Rules:
 - The bend is per-vertex. **Ground/water/plazas must be tessellated** (>= ~1 vertex per tile). A 4-vertex plane will not curve.
 - **Anything that sits on the world uses the shader too** (blob shadows, decals, water). Otherwise it slides off its prop.
 - One shared `gcUniforms` object. Per frame call `setGcLook(state.dread / 100, timeSec)`. Never recompile materials to change Dread.
-- `customProgramCacheKey` is fixed (`gc-rolling-log-v1`); bump it if you edit the GLSL.
+- `customProgramCacheKey` is `gc-rolling-log-v2-<flags>`; bump it if you edit the GLSL.
+- Keep **light count constant** (player light + 2 pooled lights): changing the number of lights recompiles every Lambert material.
+- Stencil reflections need `new WebGLRenderer({ stencil: true })` (off by default in modern three).
 
 ## Recipe: textures (painted pixel-art, not PBR)
 Draw 64x64 or 128x128 canvases (or PNGs) and wrap with `gcTexture()`: `NearestFilter` mag + min, no mipmaps, `SRGBColorSpace`, `RepeatWrapping`. Subjects: clover-speckled grass, hexagonal cobblestone plazas, weathered timber planks, corrugated tin roofs, wide-eyed chibi faces (big white eyes, dark pupils, blush dots). Props mostly need **no texture at all**: they use vertex colours. Never use `LinearFilter`, mipmaps, normal maps, roughness/metalness maps, or textures larger than 128.
