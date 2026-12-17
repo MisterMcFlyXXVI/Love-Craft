@@ -201,7 +201,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const foamMesh = foamGeo ? new THREE.Mesh(foamGeo, foamMat) : null;
   if (foamMesh) { foamMesh.renderOrder = 2; foamMesh.name = 'foam'; group.add(foamMesh); }
 
-  // Puddles (wet plaza) + tidepools on the west cove sand. Each gets its own stencil ref for false reflections.
+  // Puddles (wet plaza) + tidepools on the west cove sand. Plain wet decals (no reflections).
   const puddles: PuddleDef[] = [
     ...PUDDLES.map((p) => ({ x: p.tx + 0.5, z: p.ty + 0.5, r: 0.68, oil: false })),
     ...TIDEPOOLS.map((p) => ({ ...p, oil: true })),
@@ -209,7 +209,6 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const puddleMeshes = puddles.map((p, i) => {
     const mat = applyGcShader(new THREE.MeshBasicMaterial({
       map: shTex, color: p.oil ? '#8fb0b8' : '#7d97a2', transparent: true, opacity: 0.9, depthWrite: false,
-      stencilWrite: true, stencilRef: i + 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
     }), { oil: p.oil });
     const m = new THREE.Mesh(new THREE.CircleGeometry(p.r, 20), mat);
     m.rotation.x = -Math.PI / 2;

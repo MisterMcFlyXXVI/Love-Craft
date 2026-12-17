@@ -18,6 +18,9 @@ import {
   WORKBENCH_POS,
 } from '../state/gameState';
 import { NODES } from '../data/worldMap';
+import { HOBBY_LABEL, spotOf } from '../data/villagers';
+import { VISITORS, VISITOR_BY_ID, visitorsPresent } from '../data/visitors';
+import { CAUSEWAY_LAMP_TILES, OBELISK_TILE, projectDone } from '../data/projects';
 import { FishSim, SimEvent } from '../state/fishSim';
 import { FishingState, LurkerEntity, NpcDef, SaveState, WorldPickup } from '../types';
 import { DreadFx, veinStrand } from './dreadFx';
@@ -103,6 +106,8 @@ const DRESS: Record<string, Dress> = {
   malakor: { coat: '#232a30', hat: 'top', hatColor: '#111417', extra: 'trim' },
 };
 
+for (const v of VISITORS) DRESS[v.id] = v.look as Dress;
+
 function dressUp(def: NpcDef): THREE.Object3D {
   const d = DRESS[def.id] ?? { coat: '#555566' };
   const k = new Kit();
@@ -160,7 +165,6 @@ export class World3D {
   private lurkers = new Map<string, THREE.Group>();
   private npcActors = new Map<string, Actor>();
   private player!: Actor;
-  private playerVisual!: THREE.Group;
   private lantern!: THREE.Group;
   private toolRod = new THREE.Group();
   private toolNet = new THREE.Group();
@@ -199,11 +203,6 @@ export class World3D {
   private manorExtras = new THREE.Group();
   private manorTier = -1;
   private mirrorEyes: THREE.Mesh[] = [];
-  private reflection!: THREE.Group;
-  private reflMat = applyGcShader(new THREE.MeshBasicMaterial({
-    color: '#9db8cc', vertexColors: true, transparent: true, opacity: 0.6, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
-    stencilWrite: true, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp,
-  }));
   private camTarget = new THREE.Vector3();
   private camInit = false;
   private lastT = 0;
@@ -372,15 +371,9 @@ export class World3D {
     this.scene.add(this.roots.peninsula, this.roots.sanctum, this.roots.reliquary);
 
     // NPCs
-    for (const def of NPCS) this.npcActors.set(def.id, this.makeNpc(def));
+    for (const def of [...NPCS, ...VISITORS]) this.npcActors.set(def.id, this.makeNpc(def));
 
     this.buildPlayer();
-
-    // Puddle false-reflection silhouette (a clone of the player, stencil-clipped to the nearest puddle)
-    this.reflection = this.playerVisual.clone(true);
-    this.reflection.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = this.reflMat; m.renderOrder = 10; } });
-    this.reflection.visible = false;
-    this.scene.add(this.reflection);
 
     // Fish shadows, cast arc, bobber, line, ripples, spray and the held catch
     this.scene.add(this.fishFx.group);
@@ -465,6 +458,7 @@ export class World3D {
     this.roots[def.homeLocation].add(group);
     const shadow = this.blob(this.roots[def.homeLocation], def.tx + 0.5, def.ty + 0.5, 0.45);
     group.position.set(def.tx + 0.5, 0, def.ty + 0.5);
+    body.rotation.order = 'YXZ';
     return { group, body, shadow, x: def.tx + 0.5, z: def.ty + 0.5, heading: Math.PI / 2, seed: Math.random() * 10 };
   }
 
@@ -501,7 +495,6 @@ export class World3D {
     this.toolAxe.position.set(0.4, 0.25, 0.3);
     visual.add(this.toolRod, this.toolNet, this.toolShovel, this.toolAxe, this.travFx.pole);
     group.add(visual);
-    this.playerVisual = visual;
     this.scene.add(group);
     const shadow = makeBlobShadow(0.48, 0.5);
     shadow.position.y = 0.014;
@@ -645,7 +638,7 @@ export class World3D {
     this.sun.position.set(this.camTarget.x - 6, 10, this.camTarget.z + 7);
     this.sun.target.position.copy(this.camTarget);
     setGcLook(d01, t, this.camDist);
-    gcUniforms.uOil.value = 0.03 + d01 * 0.6;
+    gcUniforms.uOil.value = 0.03 + d01 * 0.26;
 
     // --- terrain & static animation
     this.seasonFx.update(t, dt, state.playerX, state.playerY, night, peninsulaOn);
@@ -657,9 +650,9 @@ export class World3D {
     this.beacon.intensity = night * 14;
     this.updateManor(state.manorTier);
     this.syncPlaced(rc);
+    this.syncProjects(state);
     this.syncReliquary(state);
     this.updatePoolLights(loc, t, night, state);
-    this.updatePuddleReflection(rc, d01);
     this.updateMirror(rc, d01);
     this.updatePickups(rc, loc, t);
     this.updateNpcs(rc, loc, dt, t);
@@ -876,30 +869,6 @@ export class World3D {
     });
   }
 
-  private updatePuddleReflection(rc: RenderContext, d01: number): void {
-    const { state } = rc;
-    if (state.location !== 'peninsula') { this.reflection.visible = false; return; }
-    let bi = -1, bd = 3.6;
-    this.terrain.puddles.forEach((p, i) => { const d = Math.hypot(p.x - state.playerX, p.z - state.playerY); if (d < bd) { bd = d; bi = i; } });
-    if (bi < 0) { this.reflection.visible = false; return; }
-    const pd = this.terrain.puddles[bi];
-    const delay = 0.5 + d01 * 1.1;                                      // the reflection lags 0.5s, and worse as Dread rises
-    let lag = rc.history[0];
-    for (let i = rc.history.length - 1; i >= 0; i--) if (rc.history[i].t <= rc.timeSec - delay) { lag = rc.history[i]; break; }
-    if (!lag) { this.reflection.visible = false; return; }
-    const wob = d01 > 0.4 ? Math.sin(rc.timeSec * 2.3 + bi) * 0.25 * d01 : 0;
-    const rx = THREE.MathUtils.clamp((lag.x - pd.x) * 0.3 + wob, -pd.r * 0.6, pd.r * 0.6);
-    const rz = THREE.MathUtils.clamp((lag.y - pd.z) * 0.15, -0.15, 0.15);
-    const stretch = 1 + d01 * 1.3;
-    this.reflection.visible = true;
-    this.reflection.position.set(pd.x + rx, 0.0, pd.z - pd.r * 0.95 + rz);
-    this.reflection.scale.set(1.75 - d01 * 0.3, -1.15 * stretch, 1.75);              // upside-down mirror image, stretched by Dread
-    this.reflection.rotation.y = faceY(lag.facing) + Math.PI;
-    this.reflMat.stencilRef = bi + 1;
-    this.reflMat.color.set('#b9d4e6').lerp(new THREE.Color('#f6e2a0'), d01);
-    this.reflMat.opacity = 0.85 + d01 * 0.12;
-  }
-
   private updateMirror(rc: RenderContext, d01: number): void {
     const lag = rc.history[Math.max(0, rc.history.length - 28)];
     const off = lag ? THREE.MathUtils.clamp((lag.x - SANCTUM_MIRROR_POS.tx - 0.5) * 0.12, -0.25, 0.25) : 0;
@@ -943,27 +912,72 @@ export class World3D {
     for (const [uid, v] of this.pickups) if (!seen.has(uid)) { this.pickupGroup.remove(v.obj, v.shadow); this.pickups.delete(uid); }
   }
 
+  private noteT = new Map<string, number>();
   private updateNpcs(rc: RenderContext, loc: Loc, dt: number, t: number): void {
     const { state } = rc;
-    for (const def of NPCS) {
+    const here = new Set(visitorsPresent(state, state.minuteOfDay).map((v) => v.id));
+    for (const def of [...NPCS, ...VISITORS]) {
       const a = this.npcActors.get(def.id)!;
+      const vis = VISITOR_BY_ID[def.id];
+      const show = (!vis || here.has(def.id)) && def.homeLocation === loc;
+      a.group.visible = show; a.shadow.visible = show;
+      if (!show) continue;
       const rt = state.npcs[def.id];
-      const tx = (rt ? rt.tx : def.tx) + 0.5, tz = (rt ? rt.ty : def.ty) + 0.5;
-      const dx = tx - a.x, dz = tz - a.z;
+      const sp = vis ? { x: vis.spot.x, z: vis.spot.z, kind: 'idle' as const, face: 1.57 } : spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay);
+      if (vis && !a.group.userData.placed) { a.x = sp.x; a.z = sp.z; a.group.userData.placed = true; }
+      const dx = sp.x - a.x, dz = sp.z - a.z;
       const moving = Math.hypot(dx, dz) > 0.02;
       a.x += dx * (1 - Math.exp(-dt * 4)); a.z += dz * (1 - Math.exp(-dt * 4));
       a.group.position.set(a.x, 0, a.z);
       a.shadow.position.set(a.x, 0.014, a.z);
       const pdx = state.playerX - a.x, pdz = state.playerY - a.z;
       const near = Math.hypot(pdx, pdz);
-      if (def.homeLocation === loc) {
-        const want = near < 4.5 ? Math.atan2(pdz, pdx) : moving ? Math.atan2(dz, dx) : a.heading;
-        a.heading = lerpAngle(a.heading, want, 1 - Math.exp(-dt * 5));
-        a.body.rotation.y = faceY(a.heading);
-        a.body.position.y = moving ? Math.abs(Math.sin(t * 9 + a.seed)) * 0.06 : Math.sin(t * 1.6 + a.seed) * 0.01;
-        a.body.rotation.z = Math.sin(t * 0.9 + a.seed) * 0.02;
+      const want = near < 4.5 ? Math.atan2(pdz, pdx) : moving ? Math.atan2(dz, dx) : sp.face;
+      a.heading = lerpAngle(a.heading, want, 1 - Math.exp(-dt * 5));
+      a.body.rotation.y = faceY(a.heading);
+      // idle hobbies: each reads from silhouette alone (sit, bow, sway, lean, pace)
+      let y = moving ? Math.abs(Math.sin(t * 9 + a.seed)) * 0.06 : Math.sin(t * 1.6 + a.seed) * 0.01;
+      let rx = 0, rz = Math.sin(t * 0.9 + a.seed) * 0.02, sy = 1;
+      if (!moving) switch (sp.kind) {
+        case 'rest': y = -0.17 + Math.sin(t * 1.2 + a.seed) * 0.008; sy = 0.92; rx = 0.08; break;
+        case 'tend': rx = 0.42 + Math.sin(t * 1.5 + a.seed) * 0.07; break;
+        case 'hum': rz = Math.sin(t * 2.4 + a.seed) * 0.13; y += Math.abs(Math.sin(t * 2.4 + a.seed)) * 0.015; break;
+        case 'gaze': rx = -0.05; rz = Math.sin(t * 0.6 + a.seed) * 0.04; break;
+        case 'study': rx = 0.2 + Math.sin(t * 0.8 + a.seed) * 0.03; break;
+        default: break;
+      }
+      a.body.position.y = y; a.body.rotation.x = rx; a.body.rotation.z = rz; a.body.scale.set(1.1, 1.1 * sy, 1.1);
+      if (sp.kind === 'hum' && !moving && near < 9) {
+        const nt = (this.noteT.get(def.id) ?? 0) - dt;
+        if (nt <= 0) { this.travFx.burst('spark', a.x, 1.85, a.z, 1, 0.22); this.noteT.set(def.id, 1.0 + (a.seed % 1)); } else this.noteT.set(def.id, nt);
       }
     }
+  }
+
+  private projBuilt = new Set<string>();
+  /** Permanent structures funded at the Village Ledger. */
+  private syncProjects(state: SaveState): void {
+    const pen = this.roots.peninsula;
+    if (projectDone(state, 'causeway_lamps') && !this.projBuilt.has('lamps')) {
+      this.projBuilt.add('lamps');
+      for (const [tx, ty] of CAUSEWAY_LAMP_TILES) {
+        const post = P.lanternPost();
+        this.place(post, tx + 0.5, ty + 0.5, tileHeight(tx, ty), (tx * 5) % 6, 1.15);
+        pen.add(post);
+        this.blob(pen, tx + 0.5, ty + 0.5, 0.4, tileHeight(tx, ty), 0.35);
+        this.poolDecal(pen, 'peninsula', tx + 0.5, ty + 0.5, 1.9, '#ffb25a');
+      }
+    }
+    if (projectDone(state, 'tidewatch_obelisk') && !this.projBuilt.has('obelisk')) {
+      this.projBuilt.add('obelisk');
+      const ob = P.obelisk();
+      this.place(ob, OBELISK_TILE[0] + 0.5, OBELISK_TILE[1] + 0.5, 0, 0, 1.25);
+      pen.add(ob);
+      this.blob(pen, OBELISK_TILE[0] + 0.5, OBELISK_TILE[1] + 0.5, 0.7, 0, 0.4);
+      this.fx.addTendrils(ob, [0, 0.05, 0], 3, 0.4, 0.9, 52);
+      this.fx.addEye(ob, [0, 1.0, 0.18], 0.12, 44);
+    }
+    this.decor.setGrottoOpen(projectDone(state, 'abyssal_seal'));
   }
 
   private updateLurkers(rc: RenderContext, dt: number, t: number): void {
@@ -1038,14 +1052,20 @@ export class World3D {
     const { state } = rc;
     this.labels.begin();
     const pv = new THREE.Vector3();
-    for (const def of NPCS) {
+    const hereNow = new Set(visitorsPresent(state, state.minuteOfDay).map((v) => v.id));
+    for (const def of [...NPCS, ...VISITORS]) {
       if (def.homeLocation !== loc) continue;
+      const vis = VISITOR_BY_ID[def.id];
+      if (vis && !hereNow.has(def.id)) continue;
       const a = this.npcActors.get(def.id)!;
       const d = Math.hypot(state.playerX - a.x, state.playerY - a.z);
       if (d > 6.5) continue;
       const s = this.screenOf(pv.set(a.x, 1.95, a.z));
       if (!s.ok) continue;
-      this.labels.show(`npc-${def.id}`, `<b>${def.name}</b>${d < 2.0 ? '<i>E · Talk</i>' : ''}`, d < 2.0 ? 'near' : '', s.x, s.y);
+      const rt = state.npcs[def.id];
+      const kind = vis ? 'visitor' : spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay).kind;
+      const sub = d < 2.0 ? '<i>E · Talk</i>' : vis ? `<em>${vis.role}</em>` : kind !== 'idle' && kind !== 'visitor' ? `<em>${HOBBY_LABEL[kind]}</em>` : '';
+      this.labels.show(`npc-${def.id}`, `<b>${def.name}</b>${sub}`, d < 2.0 ? 'near' : '', s.x, s.y);
     }
     const spots: Array<{ key: string; text: string; x: number; z: number; r: number; y: number; show: boolean }> = [
       { key: 'door-sanctum', text: 'Sanctum', x: SANCTUM_DOOR.tx + 0.5, z: SANCTUM_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },

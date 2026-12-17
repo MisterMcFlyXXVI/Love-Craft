@@ -102,7 +102,7 @@ const OIL = /* glsl */ `
             + sin((vGcWorld.x + vGcWorld.y) * 1.1 + uTime * 0.21);
   vec3 gcIrid = 0.5 + 0.5 * cos(6.2831853 * (gcN * 0.16 + vec3(0.0, 0.33, 0.67)));
   float gcBand = smoothstep(0.25, 0.9, 0.5 + 0.5 * sin(gcN * 2.3 + uTime * 0.3));
-  vec3 gcSlick = diffuseColor.rgb * 0.8 + (gcIrid * vec3(0.55, 0.8, 0.75) + vec3(0.0, 0.04, 0.06)) * 0.28;
+  vec3 gcSlick = diffuseColor.rgb * 0.8 + (gcIrid * vec3(0.5, 0.75, 0.7) + vec3(0.0, 0.04, 0.06)) * 0.2;
   diffuseColor.rgb = mix(diffuseColor.rgb, gcSlick, uOil * gcBand);
 }
 `;
@@ -155,7 +155,7 @@ export function applyGcShader<T extends THREE.Material>(material: T, opts: GcSha
       .replace('#include <common>', `#include <common>\n${HEADER}\n${SPECKLE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${opts.oil ? OIL : ''}\n${opts.season ? SEASON_CODE[opts.season] : ''}\n${FRAG_SHIFT}`);
   };
-  material.customProgramCacheKey = () => `gc-rolling-log-v3-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
+  material.customProgramCacheKey = () => `gc-rolling-log-v4-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
   return material;
 }
 

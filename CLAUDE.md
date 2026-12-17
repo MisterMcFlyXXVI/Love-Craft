@@ -109,3 +109,16 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - Saves are **v4** (v1-v3 migrate; new fields `nodeDay`, `blueprints`, `discovered`).
 - Hooks: `&tools=vault,ladder,net1,net2,shovel0..2,axe0..2` `&bp=1` (all blueprints) `&tool=net|shovel|axe` `&day=N` `&trav=vault|ladder[&travp=0..1]` (stages/freeze a traversal pose).
 - Sea-stacks keep a stone pedestal tile; wrecks/cairn/grotto are solid but sit on normal ground (see `FLAT_SOLID` in `terrain.ts`).
+
+## Villagers, visitors and community projects (Pass 4)
+- **No puddle reflections.** The old stencil "false reflection" (delayed player silhouette) was removed; puddles/tidepools are plain wet decals. The Sanctum mirror eyes still use `history`.
+  Dread oil iridescence was toned down (`uOil = 0.03 + dread01 * 0.26`, softer shader mix; cache key `gc-rolling-log-v4`).
+- Villagers (`src/data/villagers.ts`): archetype `PROFILES` (laid-back, refined, theatrical, earnest, gruff), per-day `moodOf`, Dread-banded greetings, gift loves/likes/dislikes (`giftLevel`),
+  daily `errandFor` requests, friendship `MILESTONES` (items, then blueprints), and scheduled idle hobbies (`hobbyAt`/`spotOf`: rest, tend, hum, gaze, study, patrol) that the renderer animates
+  (`world3d.updateNpcs`) and talk-range uses (`main.npcSpot`). Everything is a pure function of the save/day/minute.
+- Rotating visitors (`src/data/visitors.ts`, `isVisitorHere`): **Quillon Vane** (curio trader, day%4==1, 08:00-18:00), **Marrow** (castaway, 3-step lost-relic quest, day%6==3),
+  **The Lamplighter** (night/tide ward, day%3==2, 18:00-05:00). Dialogue builders live in `main.visitorChoices`; portraits fall back to the dark frame (no PNGs for visitors).
+- Village Ledger (`L`, button, or Malakor): today's requests, visitor schedule, and multi-step **community projects** (`src/data/projects.ts`): Causeway Lamps, Tidewatcher's Obelisk,
+  Unseal the Abyssal Grotto (needs both plus tier-III Net/Shovel/Axe; opens the grotto mouth, the Abyssal Grotto itself is still future work). Built structures are drawn in `world3d.syncProjects`.
+- Saves are **v5** (`giftDay`, `errandDone`, `milestones`, `visitors`, `projects`; v1-v4 migrate).
+- Hooks: `&talk=npcId` `&ledger=1` `&affinity=N` `&proj=causeway_lamps,tidewatch_obelisk,abyssal_seal` `&day=N&minute=M` (Quillon: day 1,5,9..; Marrow: day 3,9..; Lamplighter: day 2,5,8.. at night).

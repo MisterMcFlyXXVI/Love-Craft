@@ -107,6 +107,9 @@ export class WorldDecor {
   private trees = new Map<string, THREE.Object3D>();
   private ladders: THREE.Object3D[] = [];
   private sig = '';
+  private grottoGlow: THREE.Mesh | null = null;
+  private grottoEyes: THREE.Mesh[] = [];
+  private grottoOpen = false;
 
   constructor() {
     this.group.name = 'world-decor';
@@ -146,7 +149,12 @@ export class WorldDecor {
         for (const sx of [-1, 1]) {
           const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), applyGcShader(new THREE.MeshBasicMaterial({ color: '#7fe6d6' })));
           eye.position.set(l.tx + 0.5 + sx * 0.2, tileHeight(l.tx, l.ty) + 1.0, l.ty + 0.5 + 0.55); eye.scale.set(1, 1.4, 0.4);
-          this.group.add(eye); this.pulses.push({ m: eye, seed: 3 + sx });
+          this.group.add(eye); this.pulses.push({ m: eye, seed: 3 + sx }); this.grottoEyes.push(eye);
+        }
+        {
+          const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), applyGcShader(new THREE.MeshBasicMaterial({ color: '#7fe6d6', transparent: true, opacity: 0.85, depthWrite: false })));
+          glow.position.set(l.tx + 0.5, tileHeight(l.tx, l.ty) + 0.66, l.ty + 0.5 + 0.55); glow.visible = false; glow.renderOrder = 3;
+          this.group.add(glow); this.grottoGlow = glow;
         }
         break;
       }
@@ -189,6 +197,14 @@ export class WorldDecor {
   /** World3d registers the standing pine of a tree node so it can be swapped for a stump. */
   registerTree(id: string, o: THREE.Object3D): void { this.trees.set(id, o); }
 
+  /** Pass 4: funding "Unseal the Abyssal Grotto" opens the mouth: glowing doorway, larger eyes. */
+  setGrottoOpen(open: boolean): void {
+    if (open === this.grottoOpen) return;
+    this.grottoOpen = open;
+    if (this.grottoGlow) this.grottoGlow.visible = open;
+    this.grottoEyes.forEach((e) => e.scale.set(open ? 1.6 : 1, open ? 2.2 : 1.4, 0.5));
+  }
+
   /** Show the Ladder on its terrace faces once the player owns one. */
   setLadderOwned(owned: boolean): void { for (const l of this.ladders) l.visible = owned; }
 
@@ -206,6 +222,7 @@ export class WorldDecor {
   update(t: number, d01: number): void {
     for (const p of this.pulses) {
       const k = 0.55 + 0.45 * Math.sin(t * 1.7 + p.seed);
+      if (this.grottoOpen && this.grottoEyes.includes(p.m)) { (p.m.material as THREE.MeshBasicMaterial).color.set('#baf6ea'); continue; }
       p.m.scale.y = 0.35 + k * 0.7; (p.m.material as THREE.MeshBasicMaterial).color.setScalar(0.5 + k * 0.5).lerp(new THREE.Color('#f4efc6'), 0.5 + d01 * 0.3);
     }
   }
