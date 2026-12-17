@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ATELIER_POS, atelierBuilt, npcHome, npcUnlocked, reliquaryStage, TENT_SPOT } from '../data/unlocks';
+import { FrontierLayer } from './frontier';
+import { ATELIER_POS, atelierBuilt, homeTile, npcHome, npcUnlocked, reliquaryStage, TENT_SPOT } from '../data/unlocks';
 import { buildLids } from './npcDress';
 import { buildAtelier, buildFieldPost } from './campModels';
 import { ITEMS, NPCS } from '../data/catalog';
@@ -180,6 +181,7 @@ export class World3D {
   private toolAxe = new THREE.Group();
   private toolTierSig = '';
   readonly decor = new WorldDecor();
+  private frontier!: FrontierLayer;
   readonly travFx = new TraverseFx();
   /** Chunky particle burst (splash/dust/dirt/chip) for traversal and gathering feedback. */
   burst(kind: BurstKind, x: number, y: number, z: number, n = 10, power = 1): void { this.travFx.burst(kind, x, y, z, n, power); }
@@ -369,7 +371,8 @@ export class World3D {
     pen.add(this.ambientFx.group);
 
     // Pass 3: sea-stacks, ruins, wrecks, ladder hooks, dig spots, brush, stumps
-    pen.add(this.decor.group, this.travFx.group);
+    this.frontier = new FrontierLayer();
+    pen.add(this.decor.group, this.travFx.group, this.frontier.group);
     this.decor.eyeTargets.forEach((o, i) => this.fx.addEye(o, [0, 0.9 + (i % 3) * 0.3, 0.25], 0.12, 48 + (i % 5) * 8));
 
     // Rubble barricade over the unrepaired Tidepool Incline
@@ -555,7 +558,8 @@ export class World3D {
     this.vw = vw; this.vh = vh;
     this.renderer.setSize(vw, vh, false);
     const aspect = vw / vh;
-    const W = aspect < 1 ? 12.6 : 15.6;                              // world tiles across the screen at the player's depth
+    const ov = (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW;
+    const W = ov ? ov : aspect < 1 ? 12.6 : 15.6;                              // world tiles across the screen at the player's depth
     const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(W / (2 * 20 * aspect))), 34, 52);
     this.camera.fov = fov;
     this.camera.aspect = aspect;
@@ -695,6 +699,8 @@ export class World3D {
     if (tv && tv.kind === 'ladder') p.body.position.y += Math.abs(Math.sin(tv.p * 14)) * 0.05;
     this.decor.setLadderOwned(!!rc.ownsLadder);
     this.decor.sync(state);
+    this.frontier.sync(state);
+    this.frontier.update(t);
     this.decor.update(t, d01);
     this.travFx.update(dt);
     if (this.toolNet.visible) {
@@ -710,6 +716,8 @@ export class World3D {
       want.x = cx + THREE.MathUtils.clamp((state.playerX - cx) * 0.45, -2.2, 2.2);
       want.z = cz + THREE.MathUtils.clamp((state.playerY - cz) * 0.45, -2.0, 2.0);
     }
+    const ovw = (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW;
+    if (ovw && loc === 'peninsula') { want.set(PENINSULA_W / 2, 0, PENINSULA_H / 2 + 1); this.camInit = false; gcUniforms.uCurve.value = 0; if (this.scene.fog) { (this.scene.fog as THREE.Fog).near = 900; (this.scene.fog as THREE.Fog).far = 2000; } this.camera.far = 3000; { const asp = this.vw / this.vh; const fv = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(ovw / (2 * 20 * asp))), 34, 52); this.camera.fov = fv; this.camDist = ovw / (2 * Math.tan(THREE.MathUtils.degToRad(fv) / 2) * asp); } this.camera.updateProjectionMatrix(); }
     if (!this.camInit) { this.camTarget.copy(want); this.camInit = true; } else this.camTarget.lerp(want, 1 - Math.exp(-dt * 7));
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * this.camDist, this.camTarget.z + Math.cos(PITCH) * this.camDist);
     const shake = this.fishFx.shake;
@@ -1061,9 +1069,10 @@ export class World3D {
       if (!show) continue;
       if ((a.root ?? this.npcHomeOf(def.id)) !== home) { this.roots[home].add(a.group); this.roots[home].add(a.shadow); a.root = home; }
       const rt = state.npcs[def.id];
+      const ht = vis ? null : homeTile(state, def.id);
       const base = vis ? { x: visitorSpotFor(vis, state).x, z: visitorSpotFor(vis, state).z, kind: 'idle' as const, face: 1.57 }
         : def.id === 'mordecai' && home === 'peninsula' ? { x: TENT_SPOT.x, z: TENT_SPOT.z, kind: 'idle' as const, face: -1.57 }
-        : spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay);
+        : spotOf(def.id, ht ? ht.tx : rt ? rt.tx : def.tx, ht ? ht.ty : rt ? rt.ty : def.ty, state.minuteOfDay);
       if (vis && !a.group.userData.placed) { a.x = base.x; a.z = base.z; a.group.userData.placed = true; }
       // gentle roaming: idle villagers amble between nearby walkable waypoints and pause
       const sp = this.roamTarget(a, def.id, base, vis, rc, dt, t);

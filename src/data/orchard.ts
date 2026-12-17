@@ -61,7 +61,8 @@ export function treeYield(p: PlacedProp, day: number): number {
   for (const ch of `${p.uid}:${day}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return 1 + (h % 3);
 }
-export const treeCount = (st: SaveState): number => st.placedProps.filter(isTreeProp).length;
+/** Planted trees count toward the cap; the wild ones (starters and groves) do not. */
+export const treeCount = (st: SaveState): number => st.placedProps.filter((p) => isTreeProp(p) && p.plantedDay !== WILD_AGE).length;
 
 /** Wild native trees every island gets (and old saves are given once, if their tiles are free). */
 export const STARTER_TREES: Array<{ uid: string; sp: string; tx: number; ty: number }> = [

@@ -5,9 +5,9 @@ import { soundEngine } from './audio/soundEngine';
 import { ITEMS, RECIPES } from './data/catalog';
 import { RECIPE_TABS, rollBugDrops, rollFishDrops } from './data/craftCatalog';
 import { ownsTool, AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
-import { LANDMARKS, NODES, sectorAt, WorldNode } from './data/worldMap';
+import { CLUTTER_KINDS, LANDMARKS, NODES, PLOT_SITES, PlotSite, sectorAt, WorldNode } from './data/worldMap';
 import { ARCHETYPE_LABEL, errandFor, giftLevel, GIFT_AFFINITY, greetingFor, MILESTONES, moodOf, MOOD_LABEL, PROFILES, spotOf } from './data/villagers';
-import { GATE_HINT, TENT_SPOT, newMilestones, npcHome, reliquaryStage, villagersActive, visitorUnlocked } from './data/unlocks';
+import { GATE_HINT, TENT_SPOT, clearedCount, homeTile, newMilestones, npcHome, plotBuilt, reliquaryStage, villagersActive, visitorUnlocked } from './data/unlocks';
 import { CURIO_BUYS, curioStock, daysUntil, isVisitorHere, LAMPLIGHTER_WARD, MARROW_STEPS, progressOf, VISITORS, VISITOR_BY_ID, visitorsPresent, visitorSpotFor } from './data/visitors';
 import { PROJECTS, PROJECT_BY_ID, projectDone } from './data/projects';
 import { ALTAR_READ_R, GROTTO_ALTAR, isGrottoWater, GROTTO_EXIT, GROTTO_NODES, GROTTO_SPAWN, GROTTO_SURFACE, GROTTO_WHISPERS, GrottoNode, NODE_LABEL, nodeUpG, PRESSURE } from './data/grotto';
@@ -29,6 +29,7 @@ import {
   isNearWater,
   canPlaceProp,
   canStep,
+  clearNearest,
   isTileWalkable,
   nodeUp,
   tileElev,
@@ -787,6 +788,8 @@ function performContextAction(): void {
     }
     const node = pickNode();
     if (node && nodeToolOk(node)) { useNode(node); return; }
+    const ruin = nearRuin();
+    if (ruin) { showToast(ruinLine(ruin)); return; }
     if (nearGrotto()) { examineGrotto(); return; }
   }
 
@@ -911,6 +914,16 @@ function updateTraverse(dt: number): void {
   }
 }
 
+/** Pass 14: a ruined plot within reach (its E line says what restores it). */
+function nearRuin(): PlotSite | null {
+  if (state.location !== 'peninsula') return null;
+  for (const p of PLOT_SITES) {
+    if (plotBuilt(state, p.id) || tileElev(state.playerX, state.playerY) !== p.elev) continue;
+    if (Math.hypot(state.playerX - (p.tx + p.w / 2), state.playerY - (p.ty + p.h / 2)) < Math.max(p.w, p.h) / 2 + 1.7) return p;
+  }
+  return null;
+}
+const ruinLine = (p: PlotSite): string => `${p.name}: overgrown ruin. ${p.need} (${clearedCount(state)} cleared so far).`;
 function pickNode(): WorldNode | null {
   const elev = tileElev(state.playerX, state.playerY);
   let best: WorldNode | null = null, bd = 1.55;
@@ -923,10 +936,13 @@ function pickNode(): WorldNode | null {
 }
 /** Auto-use only with the Hand or the matching tool equipped, so the net and rod still work near mounds and trees. */
 function nodeToolOk(n: WorldNode): boolean {
+  if (CLUTTER_KINDS.has(n.kind)) return state.activeTool === 'hand';
   const own = n.kind === 'dig' ? 'shovel' : 'axe';
   return state.activeTool === 'hand' || state.activeTool === own;
 }
+const CLUTTER_VERB: Record<string, string> = { weed: 'Pull blight-weed', branch: 'Clear branch pile', boulder: 'Heave aside the boulder' };
 function nodePrompt(n: WorldNode): string {
+  if (CLUTTER_KINDS.has(n.kind)) return `E: ${CLUTTER_VERB[n.kind]}`;
   if (n.kind === 'dig') {
     const t = toolTier(state, 'shovel');
     if (t < 0) return 'A dig spot (X). Craft a Driftwood Spade at the Workbench.';
@@ -938,7 +954,32 @@ function nodePrompt(n: WorldNode): string {
   if (n.kind === 'brush' && t < 1) return `Blighted brush: needs the ${AXE_NAMES[1]} or better.`;
   return `E: ${n.kind === 'tree' ? 'Chop pine' : 'Clear blighted brush'} (${AXE_NAMES[t]})`;
 }
+function useClutter(n: WorldNode): void {
+  const cx = n.tx + 0.5, cz = n.ty + 0.5, gy = tileHeight(n.tx, n.ty);
+  aimAngle = playerFacing = Math.atan2(cz - state.playerY, cx - state.playerX);
+  netSwingTimer = 0.25;
+  const need = n.kind === 'boulder' ? 3 : 1;
+  const hits = (nodeHits.get(n.id) ?? 0) + 1;
+  nodeHits.set(n.id, hits);
+  soundEngine.playSfx(n.kind === 'boulder' ? 'thud' : 'chop');
+  world?.burst(n.kind === 'boulder' ? 'dust' : 'leaf', cx, gy + 0.3, cz, n.kind === 'boulder' ? 8 : 10, 0.9);
+  if (hits < need) { showToast(`Heave... (${hits}/${need})`); return; }
+  nodeHits.delete(n.id);
+  const before = clearedCount(state);
+  state.nodeDay[n.id] = state.day;
+  const r = h2n(n.tx, n.ty);
+  const got: Array<[string, number]> = n.kind === 'weed' ? [['blight_sap', 1]] : n.kind === 'branch' ? [['driftwood', r < 0.5 ? 1 : 2]] : [['brass_scrap', 1], ...(r < 0.4 ? [['driftwood', 1] as [string, number]] : [])];
+  got.forEach(([id, q]) => ITEMS[id] && addItem(state, id, q));
+  soundEngine.playSfx('pickup');
+  world?.burst('leaf', cx, gy + 0.4, cz, 16, 1.3);
+  const total = before + 1;
+  showToast(`Cleared! ${got.filter(([id]) => ITEMS[id]).map(([id, q]) => `${q > 1 ? `${q}x ` : ''}${ITEMS[id].name}`).join(', ')}. (${total} patches cleared)`);
+  for (const line of newMilestones(state)) showToast(line);
+  saveState(state);
+}
+const h2n = (x: number, y: number): number => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
 function useNode(n: WorldNode): void {
+  if (CLUTTER_KINDS.has(n.kind)) { useClutter(n); return; }
   const cx = n.tx + 0.5, cz = n.ty + 0.5, gy = tileHeight(n.tx, n.ty);
   const family = n.kind === 'dig' ? 'shovel' : 'axe';
   const tier = toolTier(state, family);
@@ -1076,6 +1117,8 @@ function gatherPrompt(): string {
   if (plan) return plan.missing ?? plan.label;
   const node = pickNode();
   if (node && nodeToolOk(node)) return nodePrompt(node);
+  const ruin = nearRuin();
+  if (ruin) return `E: Inspect the ruin (${ruin.name})`;
   if (nearGrotto()) return projectDone(state, 'abyssal_seal') ? 'E: Descend into the Abyssal Grotto' : 'E: Examine the sealed grotto';
   return '';
 }
@@ -1384,7 +1427,8 @@ function npcSpot(def: NpcDef): { x: number; z: number } {
   if (v) return visitorSpotFor(v, state);
   if (def.id === 'mordecai' && reliquaryStage(state) < 2) return TENT_SPOT;
   const rt = state.npcs[def.id];
-  const sp = spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay);
+  const ht = homeTile(state, def.id);
+  const sp = spotOf(def.id, ht ? ht.tx : rt ? rt.tx : def.tx, ht ? ht.ty : rt ? rt.ty : def.ty, state.minuteOfDay);
   return { x: sp.x, z: sp.z };
 }
 /** Villagers plus whichever visitors are in town right now. */
@@ -2608,6 +2652,7 @@ requestAnimationFrame(tick);
       state.playerY = py ?? INTERIOR_EXIT_POS.ty - 1.5;
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
+    if (q.has('overview')) { (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW = Number(q.get('overview')) || 70; document.body.classList.add('no-hud'); }
     if (q.has('bag')) window.setTimeout(() => openModal('inventory'), 400);
     if (q.has('wheel')) window.setTimeout(() => toolWheel?.toggle(), 400);
     if (q.has('unlock')) {
@@ -2618,6 +2663,7 @@ requestAnimationFrame(tick);
       if (u === 'pip') state.unlocks.sold = 2500;
       if (u === 'atelier') { state.unlocks.clothesBought = 5; state.manorTier = Math.max(1, state.manorTier) as 0 | 1 | 2; }
     }
+    if (q.has('clear')) clearNearest(state, Number(q.get('clear')) || 0); // debug: clear the N overgrowth patches nearest the Town Hall
     if (q.has('tier')) state.manorTier = Math.max(0, Math.min(2, Number(q.get('tier')))) as 0 | 1 | 2;
     if (q.has('room')) {
       const rid = String(q.get('room')) as RoomId;

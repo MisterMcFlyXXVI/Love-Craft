@@ -1,10 +1,10 @@
 import { ITEMS, NPCS } from '../data/catalog';
-import { carveSectors, NODES, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
+import { carveSectors, CLUTTER_KINDS, GROVES, GROVE_OFFS, NODES, plotAtTile, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
 import { isGrottoWalkable } from '../data/grotto';
 import { defaultRoster, normalizeRoster } from '../data/roster';
 import { START_TEETH, TEETH_MIGRATION_X } from '../data/economy';
-import { isTreeProp, starterTreeProps } from '../data/orchard';
-import { ATELIER_POS, atelierBuilt, defaultUnlocks, normalizeUnlocks, reliquaryStage } from '../data/unlocks';
+import { isTreeProp, starterTreeProps, WILD_AGE } from '../data/orchard';
+import { ATELIER_POS, atelierBuilt, defaultUnlocks, normalizeUnlocks, plotBuilt, reliquaryStage } from '../data/unlocks';
 import { defaultSanctum, doorAt, doorOpen, HALL_EXIT_TILE, isFixture, normalizeSanctum, roomAt, roomUnlocked, DOORS } from '../data/sanctumRooms';
 import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import { SEA_SHORE_DEFS } from '../data/contentFauna';
@@ -23,7 +23,7 @@ import {
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
 /** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery; v8 adds the real-time clock anchor. Older saves load fine: every new field has a default. */
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 export { getTideLevel };
 
 export type TileKind =
@@ -166,9 +166,9 @@ export const tileElev = (tx: number, ty: number): number => PENINSULA_ELEV[Math.
 export const tileHeight = (tx: number, ty: number): number => tileElev(tx, ty) * TERRACE_H;
 
 // ---- world nodes: dig spots, choppable trees and blighted brush (regrow on their own)
-export const NODE_REGROW: Record<WorldNode['kind'], number> = { dig: 1, tree: 3, brush: 6 };
+export const NODE_REGROW: Record<WorldNode['kind'], number> = { dig: 1, tree: 3, brush: 6, weed: 99999, branch: 99999, boulder: 99999 };
 export const NODE_BY_ID: Record<string, WorldNode> = Object.fromEntries(NODES.map((n) => [n.id, n]));
-const BRUSH_AT = new Map<string, WorldNode>(NODES.filter((n) => n.kind === 'brush').map((n) => [`${n.tx},${n.ty}`, n]));
+const BRUSH_AT = new Map<string, WorldNode>(NODES.filter((n) => n.kind === 'brush' || n.kind === 'boulder').map((n) => [`${n.tx},${n.ty}`, n]));
 /** Is the node currently standing (not harvested within its regrow window)? */
 export function nodeUp(state: Pick<SaveState, 'day' | 'nodeDay'>, n: WorldNode): boolean {
   const d = state.nodeDay?.[n.id];
@@ -270,6 +270,8 @@ export function isTileWalkable(
   if (tx >= RELIQUARY_DOOR.tx - 1 && tx <= RELIQUARY_DOOR.tx + 1 && ty === 11 && reliquaryStage(state) < 2) return false; // the tent's table row
   if (atelierBuilt(state) && tx >= ATELIER_POS.tx - 1 && tx <= ATELIER_POS.tx + 1 && ty >= ATELIER_POS.ty - 1 && ty <= ATELIER_POS.ty) return false;
   if (tx === WORKBENCH_POS.tx && ty === WORKBENCH_POS.ty) return false;
+  const plot = plotAtTile(tx, ty);
+  if (plot && plotBuilt(state, plot.id)) return false; // a restored building is solid (its ruin is walkable rubble)
 
   const blockedByProp = state.placedProps.some(
     (p) => p.location === 'peninsula' && p.tx === tx && p.ty === ty && !ITEMS[p.itemId]?.prop?.rug
@@ -337,7 +339,7 @@ export function createInitialState(): SaveState {
     { uid: 'init_lantern_1', itemId: 'sunken_lantern', location: 'peninsula', tx: 16, ty: 12, rotation: 0 },
     { uid: 'init_lantern_2', itemId: 'sunken_lantern', location: 'peninsula', tx: 19, ty: 14, rotation: 0 },
     { uid: 'init_idol_1', itemId: 'sunken_idol', location: 'peninsula', tx: 17, ty: 3, rotation: 0 },
-    ...starterTreeProps(),
+    ...seedGroves(starterTreeProps()),
     { uid: 'init_chair_1', itemId: 'warped_armchair', location: 'sanctum', tx: 4, ty: 5, rotation: 1, room: 'hall' },
   ];
 
@@ -384,9 +386,40 @@ export function createInitialState(): SaveState {
     roster: defaultRoster(),
     sanctum: defaultSanctum(),
     storage: {},
-    unlocks: defaultUnlocks(false),
+    unlocks: { ...defaultUnlocks(false), groves: true },
     clock: defaultClock(1),
   };
+}
+
+/** Mark the `n` overgrowth patches nearest the Town Hall as cleared (v11 migration and the &clear= debug hook). */
+export function clearNearest(st: Pick<SaveState, 'nodeDay'>, n: number): void {
+  NODES.filter((x) => CLUTTER_KINDS.has(x.kind) && st.nodeDay[x.id] === undefined)
+    .sort((a, b) => Math.hypot(a.tx - 28, a.ty - 10) - Math.hypot(b.tx - 28, b.ty - 10)).slice(0, n).forEach((x) => { st.nodeDay[x.id] = 1; });
+}
+/** Pass 14: wild orchard groves in the Brinegrove: grouped Brine-Plum, Pale Fig, Lantern-Spore and Veil-Pomegranate trees (always mature, never counted toward the planting cap). */
+export function seedGroves(props: PlacedProp[]): PlacedProp[] {
+  const taken = new Set(props.filter((p) => p.location === 'peninsula').map((p) => `${p.tx},${p.ty}`));
+  const out = [...props];
+  GROVES.forEach((gr, gi) => GROVE_OFFS.forEach(([dx, dy], i) => {
+    const tx = gr.x + dx, ty = gr.y + dy;
+    if (PENINSULA_GRID[ty]?.[tx] !== 'grass' || taken.has(`${tx},${ty}`) || NODES.some((n) => n.tx === tx && n.ty === ty)) return;
+    taken.add(`${tx},${ty}`);
+    out.push({ uid: `grove_${gi}_${i}`, itemId: `sapling_${gr.sp}`, location: 'peninsula', tx, ty, rotation: 0, plantedDay: WILD_AGE });
+  }));
+  return out;
+}
+/** If the saved position is no longer standable (the shoreline was reshaped), put the player back on the plaza. */
+function rescuePlayer(st: SaveState): SaveState {
+  if (st.location !== 'peninsula') return st;
+  const tx = Math.floor(st.playerX), ty = Math.floor(st.playerY);
+  if (isTileWalkable(st, 'peninsula', tx, ty)) return st;
+  for (let r = 1; r < 40; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+    const nx = tx + dx, ny = ty + dy;
+    if (isTileWalkable(st, 'peninsula', nx, ny) && PENINSULA_GRID[ny][nx] !== 'shallow_water' && tileElev(nx, ny) === tileElev(tx, ty)) { st.playerX = nx + 0.5; st.playerY = ny + 0.5; return st; }
+  }
+  st.playerX = 17.5; st.playerY = 14.5;
+  return st;
 }
 
 function stampRoom(p: PlacedProp): PlacedProp {
@@ -412,7 +445,7 @@ export function loadState(): SaveState {
     if (!raw) return createInitialState();
     const parsed = JSON.parse(raw) as Partial<SaveState>;
     const base = createInitialState();
-    return {
+    const loaded: SaveState = {
       ...base,
       ...parsed,
       inventory: { ...base.inventory, ...(parsed.inventory ?? {}) },
@@ -447,6 +480,11 @@ export function loadState(): SaveState {
       // v7 -> v8 migration: real-time clock anchor (an old save continues from its own day, on today's date)
       clock: normalizeClock(parsed.clock, typeof parsed.day === 'number' ? parsed.day : 1),
     };
+    // v11 -> v12: the wild orchard groves are planted once, and a player left standing in what is now sea is moved to dry land
+    // v11 -> v12: a gated v11 game keeps the villagers and shops it already met (their plots count as restored)
+    if ((parsed.version ?? 1) === 11 && !loaded.unlocks.legacy) clearNearest(loaded, loaded.manorTier >= 1 || loaded.devotion >= 30 || loaded.bridgeUnlocked || loaded.inclineUnlocked ? 20 : 12);
+    if (!loaded.unlocks.groves) { loaded.placedProps = seedGroves(loaded.placedProps); loaded.unlocks.groves = true; }
+    return rescuePlayer(loaded);
   } catch {
     return createInitialState();
   }
