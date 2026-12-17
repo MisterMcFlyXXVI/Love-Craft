@@ -14,6 +14,8 @@ export const gcUniforms = {
   uDread: { value: 0 },
   uTime: { value: 0 },
   uOil: { value: 0.25 },
+  /** Water surface chop 0..1 (set by WeatherFx: calm morning vs Storm Tide). */
+  uChop: { value: 0.1 },
   // Seasons (set by World3D from the season look; blended over a few seconds). Applied BEFORE the Dread shift,
   // so rising Dread bleaches every season toward ochre/bone instead of fighting it.
   uGrassTone: { value: new THREE.Color('#8fc16a') },
@@ -30,6 +32,7 @@ uniform float uCenter;
 uniform float uDread;
 uniform float uTime;
 uniform float uOil;
+uniform float uChop;
 uniform vec3 uGrassTone;
 uniform float uGrassMix;
 uniform vec3 uFoliTone;
@@ -145,7 +148,7 @@ export function applyGcShader<T extends THREE.Material>(material: T, opts: GcSha
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, gcUniforms);
     const wave = opts.wave
-      ? `transformed.y += (sin(transformed.x * 2.1 + uTime * 1.3) + sin(transformed.z * 1.7 - uTime * 1.1)) * 0.035;`
+      ? `transformed.y += (sin(transformed.x * 2.1 + uTime * (1.3 + uChop * 0.9)) + sin(transformed.z * 1.7 - uTime * (1.1 + uChop * 0.8)) + uChop * sin(transformed.x * 4.3 + transformed.z * 3.1 + uTime * 2.6)) * (0.03 + uChop * 0.07);`
       : '';
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${HEADER}`)
@@ -155,7 +158,7 @@ export function applyGcShader<T extends THREE.Material>(material: T, opts: GcSha
       .replace('#include <common>', `#include <common>\n${HEADER}\n${SPECKLE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${opts.oil ? OIL : ''}\n${opts.season ? SEASON_CODE[opts.season] : ''}\n${FRAG_SHIFT}`);
   };
-  material.customProgramCacheKey = () => `gc-rolling-log-v4-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
+  material.customProgramCacheKey = () => `gc-rolling-log-v5-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
   return material;
 }
 

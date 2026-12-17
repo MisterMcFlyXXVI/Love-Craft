@@ -1,5 +1,6 @@
 import { FISH_BY_ID, FISH_DEFS, ROD_STATS } from '../data/fishCatalog';
-import { CatchResult, FishDef, FishingState, FishShape, FishZone, Season, ShadowSize, TideLevel, TimePhase } from '../types';
+import { CatchResult, FishDef, FishingState, FishShape, FishZone, Season, ShadowSize, TideLevel, TimePhase, WeatherKind } from '../types';
+import { biteWaitMul, fishWeatherWeight, tideIn } from '../data/weather';
 import { GROTTO_H, GROTTO_W, isGrottoWater } from '../data/grotto';
 import { PENINSULA_GRID, PENINSULA_H, PENINSULA_W, TIDEPOOLS } from './gameState';
 
@@ -44,6 +45,8 @@ export interface SimEnv {
   season: Season;
   phase: TimePhase;
   tide: TideLevel;
+  /** Current weather (Clear / Sea Fog / Rain / Storm Tide); shifts who shows up and how fast they bite. */
+  weather: WeatherKind;
   rodTier: 0 | 1 | 2;
   /** Which water map the player is fishing in, or null when the scene has none (interiors). */
   arena: 'peninsula' | 'grotto' | null;
@@ -134,7 +137,7 @@ const wrapAngle = (a: number): number => { let d = a % (Math.PI * 2); if (d > Ma
 const rnd = (a: number, b: number): number => a + Math.random() * (b - a);
 
 export function eligibleFish(def: FishDef, env: Pick<SimEnv, 'season' | 'phase' | 'tide' | 'dread'>, zone: FishZone): boolean {
-  return def.seasons.includes(env.season) && def.phases.includes(env.phase) && (!def.tides || def.tides.includes(env.tide)) && def.zones.includes(zone) && env.dread >= (def.minDread ?? 0);
+  return def.seasons.includes(env.season) && def.phases.includes(env.phase) && tideIn(def.tides, env.tide) && def.zones.includes(zone) && env.dread >= (def.minDread ?? 0);
 }
 /** Is the species out at all right now (any zone)? Used for the Field Guide "available now" flag. */
 export function fishAvailableNow(def: FishDef, env: Pick<SimEnv, 'season' | 'phase' | 'tide' | 'dread'>): boolean {
@@ -151,6 +154,8 @@ export function newFishingState(): FishingState {
 export class FishSim {
   /** Pass 6: loaded bait multiplies how fast a shadow swims toward the float (1 = none). */
   baitBoost = 1;
+  /** Weather + tide: <1 means fish take the bait sooner (fed by update()). */
+  private biteMul = 1;
   shadows: FishShadow[] = [];
   readonly fishing: FishingState = newFishingState();
   private events: SimEvent[] = [];
@@ -295,7 +300,7 @@ export class FishSim {
     const pool = FISH_DEFS.filter((d) => eligibleFish(d, env, zone) && !(d.shadow === 'anomaly' && anomalies >= 1) && !(d.horror && horrors >= 3));
     if (!pool.length) return null;
     // high Dread and the Witching Hour pull the horrors up the list
-    const w = (d: FishDef): number => d.weight * (d.horror ? 1 + env.dread / 55 : 1);
+    const w = (d: FishDef): number => d.weight * (d.horror ? 1 + env.dread / 55 : 1) * fishWeatherWeight(d, env.weather, zone, env.tide);
     const total = pool.reduce((a, d) => a + w(d), 0);
     let r = Math.random() * total;
     for (const d of pool) { r -= w(d); if (r <= 0) return d; }
@@ -345,6 +350,7 @@ export class FishSim {
 
   // ---------------------------------------------------------------- per-frame
   update(dt: number, env: SimEnv): void {
+    this.biteMul = biteWaitMul(env.weather, env.tide);
     const f = this.fishing;
     f.shake = Math.max(0, f.shake - dt * 2.8);
     this.scareSound = Math.max(0, this.scareSound - dt);
@@ -427,12 +433,12 @@ export class FishSim {
         case 'approach': {
           if (!f.active || f.shadowId !== s.id) { s.mode = 'patrol'; break; }
           s.targetHeading = Math.atan2(f.bobY - s.y, f.bobX - s.x);
-          this.swim(s, dt, 1.5 * this.baitBoost, true);
+          this.swim(s, dt, (1.5 * this.baitBoost) / this.biteMul, true);
           if (Math.hypot(f.bobX - s.x, f.bobY - s.y) < 0.4) {
             s.mode = 'nibble';
             f.phase = 'nibbling';
             f.nibblesLeft = 1 + Math.floor(Math.random() * 4);
-            f.nibbleTimer = rnd(0.55, 0.9);
+            f.nibbleTimer = rnd(0.55, 0.9) * this.biteMul;
           }
           break;
         }
@@ -453,7 +459,7 @@ export class FishSim {
         if (f.nibblesLeft > 0) {
           f.nibblesLeft--;
           this.emit('nibble', f.bobX, f.bobY);
-          f.nibbleTimer = f.nibblesLeft > 0 ? rnd(0.55, 1.4) : rnd(0.55, 1.1);
+          f.nibbleTimer = (f.nibblesLeft > 0 ? rnd(0.55, 1.4) : rnd(0.55, 1.1)) * this.biteMul;
         } else {
           f.phase = 'bite';
           f.biteLeft = f.biteWindow;

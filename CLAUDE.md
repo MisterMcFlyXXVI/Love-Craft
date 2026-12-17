@@ -149,7 +149,7 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 
 ## Content roster expansion (Pass 7)
 - **No new save version**: everything extends the v7 `roster` block via `normalizeRoster` (`worn` gained `top` + `accessory`; old saves default them to empty; unknown finish ids fall back to the default floor/wall).
-- **Fauna** (`data/contentFauna.ts`, compact tuple tables -> ItemDef/FishDef/BugDef, merged in `fishCatalog.ts`): +45 fish (habitat labels River Mouth / Brackish Pond / Clifftop Pool / Pier / Open Surf / Abyssal Grotto map onto the four real `FishZone`s; there is no weather system, so availability = season/phase/tide/Dread),
+- **Fauna** (`data/contentFauna.ts`, compact tuple tables -> ItemDef/FishDef/BugDef, merged in `fishCatalog.ts`): +45 fish (habitat labels River Mouth / Brackish Pond / Clifftop Pool / Pier / Open Surf / Abyssal Grotto map onto the four real `FishZone`s; availability = season/phase/tide/Dread; weather only shifts spawn weights and bite speed, see Pass 8),
   +49 critters (`BUG_FORM` body forms), +37 sea creatures (`SEA_FORM`; `category 'bug'` so the net/records flow works, `museumWing 'ichthyology'` so they live in the Reliquary tanks; shore ones spawn as pickups at the waterline except on High tide, deep ones drop from Grotto harvest nodes).
   Meshes: `render3d/creatureModels.ts` (`bugFormRig`, `seaMesh`; `fishMesh` dispatches sea ids). Field Guide has a **Sea** tab (`&guide=sea`). Netted/dug critters now write `state.records` (Vex commissions need it). Tank caps: coastal 16, abyss 14; gallery cases/pedestals show the newest donations.
 - **Commissions**: `trophyId('model', id)` figurines (plinth + species) from Orin (fish) and Vex (critters, sea creatures), alongside mounts/jars; each species card has both buttons.
@@ -159,3 +159,20 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - **Finishes** (`data/finishes.ts` + `render3d/finishTextures.ts`): 31 wall + 25 floor finishes, each a 64x64 NearestFilter pixel pattern swapped into the Sanctum material (`sanctum-floor/walls`), with weeping/eyes Dread variants; 22 rugs (`woven|braid|stripe|diamond|round|eye|weeping`).
 - **Music**: 12 tracks in `TRACKS` (own `tempo`, drone `bass`, shanties stomp); `playTrack`. Gideon sells a Sanctum **gramophone** (90 Teeth; also craftable / on Pip's stall): E beside it opens the track picker (shop id `gramophone`).
 - Hooks: `&teeth=N`, `&guide=sea`, `&shop=wardrobe|gramophone`, `&wear=<any wear_ids>`, `&props=furn_coastal_chair@5.7.0;model_<species>@..`, `&give=gramophone:1`, `&finish=<floorId>,<wallId>` (new ids), `&inspect=gull:fake|kraken|mask|...`.
+
+## Real-time clock, tide & weather (Pass 8)
+- **The calendar is the real wall clock** (ACNH style). `state/clock.ts`: `state.day`/`minuteOfDay` are refreshed from the local date/time every frame (`syncClock` in `main.ts`);
+  a new day is a real midnight. Save **v8** adds `clock {anchorDay, anchorDate, lastSeenAt, lastSeenDay, restDay}`: an old save keeps its own day number and continues from it on the date it is first loaded.
+  `resumeClock` (at load) and `stepClock` (per frame) cap catch-up at `MAX_CATCHUP_DAYS` (28), never let `day` go backwards if the system clock does, and `welcomeBack` (main.ts) eases Dread/Sanity and pays out
+  cultist chores (max 3 shifts) after a break. `saveState` stamps `lastSeenAt`. Resting in the Sanctum no longer skips time: it restores Sanity/Dread, chores pay once per day (`clock.restDay`).
+  Witching Hour is hours long now, so its passive Dread drift stops at 55 (`main.ts` tick).
+- **Tide** (`data/weather.ts`): 12h24m cycle over `day*1440+minute` -> `low | rising | high | falling` (`tideInfo`, `getTideLevel` is re-exported from `gameState`, `tideHeightAt` 0..1). Catalog `tides` arrays still use three words:
+  `tideIn(list, tide)` treats `rising` as mid-tide, so `falling` matches it. Shallows are impassable only at `high`; the renderer lifts the shallow layer continuously (`terrain.update(tide01, ...)`).
+  Shore wash-ups depend on the tide (low all, falling most, rising some, high none) and pickups respawn at every tide/weather turn.
+- **Weather** (`data/weather.ts`): `clear | fog | rain | storm`, 6-hour blocks hashed from the day (seasonal weights; fronts last about half a day); Dread >= 55 upgrades rain to a Storm Tide
+  (labelled "Blood Tide Squall" at >= 60), >= 85 fog too. Pure function of (day, minute, season, dread): nothing extra is saved. `WEATHER_LOOK` table drives `render3d/weatherFx.ts` (eased fog/light/grey/chop/rain, rain streaks,
+  blood-red storm sky + water), `uChop` in `gcShader.ts` (wave amplitude; cache key `gc-rolling-log-v5`), `soundEngine.updateWeather` (rain/wind beds, surf follows the tide) and storm lightning.
+  Gameplay: `fishWeatherWeight`/`biteWaitMul` (FishSim `env.weather`), rain/fog bring more critters, Storm Tide throws extra goods up the strand, `weatherDrift` (storm raises Dread outdoors, clear days calm it),
+  villager/visitor weather + tide small talk (`weatherRemark`/`tideRemark` in `openDialogue`), HUD (date, time, tide arrow, weather; tooltip has the next shift) and a Ledger "Tide & Weather" table with tide times and outlook.
+- Hooks: `&day=N&minute=M` offset the runtime-only clock (it keeps running from there), `&freeze=1` pins it (use for deterministic screenshots; `npm run verify:3d` now defaults to `minute=810&freeze=1`),
+  `&weather=clear|fog|rain|storm`, `&tide=low|rising|high|falling` (forced, never saved). Without `minute`, an autostart game uses your real local time.

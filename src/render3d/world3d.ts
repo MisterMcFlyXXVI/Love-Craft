@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { ITEMS, NPCS } from '../data/catalog';
 import {
   getSeason,
-  getTideLevel,
   INTERIOR_EXIT_POS,
   INTERIOR_H,
   INTERIOR_W,
@@ -35,6 +34,8 @@ import { loadModel, MODEL_NAMES, ModelName } from './models';
 import * as P from './propModels';
 import { Kit, Tone } from './proceduralModels';
 import { SeasonFx } from './seasonFx';
+import { WeatherFx } from './weatherFx';
+import { tideHeightAt, weatherAt } from '../data/weather';
 import { WorldDecor } from './landmarks';
 import { BurstKind, TraverseFx } from './traverseFx';
 import { buildGrotto } from './grottoScene';
@@ -198,6 +199,7 @@ export class World3D {
   burst(kind: BurstKind, x: number, y: number, z: number, n = 10, power = 1): void { this.travFx.burst(kind, x, y, z, n, power); }
   private fishFx = new FishFx();
   private seasonFx!: SeasonFx;
+  private weatherFx = new WeatherFx();
   /** Pines take the foliage season (snow caps); roofs/towers take the roof season. Both stay vertex-coloured Lambert. */
   private matFoliage = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'foliage' });
   private matRoof = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'roof' });
@@ -224,6 +226,7 @@ export class World3D {
   private vh = 0;
   private camDist = 20;
   private tmpV = new THREE.Vector3();
+  private tmpCol = new THREE.Color();
   private lastLoc: Loc = 'peninsula';
 
   static async create(canvas: HTMLCanvasElement, labelRoot: HTMLElement): Promise<World3D> {
@@ -362,6 +365,7 @@ export class World3D {
 
     this.seasonFx = new SeasonFx(treeSpots.filter((t) => t[2] === 0 && tileHeight(Math.floor(t[0]), Math.floor(t[1])) === 0).map((t) => [t[0], t[1]] as [number, number]));
     pen.add(this.seasonFx.group);
+    pen.add(this.weatherFx.group);
 
     // Pass 3: sea-stacks, ruins, wrecks, ladder hooks, dig spots, brush, stumps
     pen.add(this.decor.group, this.travFx.group);
@@ -562,6 +566,9 @@ export class World3D {
     return { x: (v.x * 0.5 + 0.5) * this.vw, y: (-v.y * 0.5 + 0.5) * this.vh, ok: v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
   }
 
+  /** Weather eases in over seconds; call at game start / after a time jump to show it fully at once. */
+  snapWeather(): void { this.weatherFx.snap(); }
+
   render(rc: RenderContext, vw: number, vh: number): void {
     const { state } = rc;
     const loc = state.location as Loc;
@@ -590,24 +597,34 @@ export class World3D {
     const sl = this.seasonFx.look;
     const peninsulaOn = loc === 'peninsula';
     const daylight = peninsulaOn ? Math.max(0, 1 - sky.lantern) : 0;
+    // --- weather: eased toward the real-time forecast (Clear / Sea Fog / Rain / Storm Tide)
+    const wxKind = peninsulaOn ? weatherAt(state.day, state.minuteOfDay, season, dread).kind : 'clear';
+    const wl = this.weatherFx.update(dt, wxKind, d01, peninsulaOn);
     const fogCol = new THREE.Color(sky.fog);
     if (peninsulaOn) fogCol.lerp(sl.fogTint, sl.fogMix * (0.35 + daylight * 0.65));
     const sallow = fogCol.lerp(new THREE.Color('#8a8460'), Math.min(0.55, d01 * 0.6));
+    if (peninsulaOn && wl.grey > 0.01) {
+      // overcast: pull the sky toward a darker grey of the same brightness; a Storm Tide at high Dread bleeds red
+      const lum = sallow.r * 0.3 + sallow.g * 0.55 + sallow.b * 0.15;
+      sallow.lerp(this.tmpCol.setRGB(lum, lum * 1.02, lum * 1.04), wl.grey).multiplyScalar(1 - wl.grey * 0.22);
+    }
+    if (peninsulaOn && wl.blood > 0.01) sallow.lerp(this.tmpCol.set('#6a2622'), wl.blood * 0.45);
     if (rc.flash > 0) sallow.lerp(new THREE.Color('#ffffff'), Math.min(0.8, rc.flash));
     (this.scene.background as THREE.Color).copy(sallow);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(sallow);
-    fog.near = this.camDist * (peninsulaOn ? (1.1 - d01 * 0.25) * sl.fogNear : loc === 'grotto' ? 1.15 : 1.6);
-    fog.far = this.camDist * (peninsulaOn ? (2.5 - d01 * 0.8) * sl.fogFar : loc === 'grotto' ? 2.5 : 3.4);
+    fog.near = this.camDist * (peninsulaOn ? (1.1 - d01 * 0.25) * sl.fogNear * wl.fogMul : loc === 'grotto' ? 1.15 : 1.6);
+    fog.far = this.camDist * (peninsulaOn ? (2.5 - d01 * 0.8) * sl.fogFar * (0.55 + wl.fogMul * 0.45) : loc === 'grotto' ? 2.5 : 3.4);
     this.sun.color.set(sky.sun);
     if (peninsulaOn) this.sun.color.lerp(sl.sunTint, sl.sunMix * daylight);
-    this.sun.intensity = sky.sunI * (peninsulaOn ? sl.sunMul : 1) * (1 + rc.flash);
+    this.sun.intensity = sky.sunI * (peninsulaOn ? sl.sunMul * Math.min(1, wl.lightMul) : 1) * (1 + rc.flash);
     this.hemi.color.set(sky.hemiSky);
     if (peninsulaOn) this.hemi.color.lerp(sl.hemiTint, sl.hemiMix * daylight);
     this.hemi.groundColor.set(sky.hemiGround);
-    this.hemi.intensity = sky.hemiI * (1 + rc.flash * 0.8);
+    this.hemi.intensity = sky.hemiI * (peninsulaOn ? 0.55 + Math.min(1, wl.lightMul) * 0.45 : 1) * (1 + rc.flash * 0.8);
     if (loc === 'reliquary') { sallow.lerp(new THREE.Color('#1c2a14'), this.museum.tint * 0.6); (this.scene.background as THREE.Color).copy(sallow); fog.color.copy(sallow); this.hemi.color.lerp(new THREE.Color('#b8d08a'), this.museum.tint * 0.45); }
-    const night = sky.lantern;
+    // an overcast day lights the lanterns a little earlier
+    const night = peninsulaOn ? Math.min(1, sky.lantern + (1 - Math.min(1, wl.lightMul)) * 0.55) : sky.lantern;
 
     // --- player actor
     const p = this.player;
@@ -672,7 +689,8 @@ export class World3D {
 
     // --- terrain & static animation
     this.seasonFx.update(t, dt, state.playerX, state.playerY, night, peninsulaOn);
-    this.terrain.update(t, getTideLevel(state.day, state.minuteOfDay), d01, sl.water);
+    this.terrain.update(t, tideHeightAt(state.day, state.minuteOfDay), d01, sl.water, wl.rain, wl.chop, wl.blood, wl.lightMul);
+    this.weatherFx.updateRain(dt, state.playerX, state.playerY, t);
     this.terrain.setUnlocks(state.bridgeUnlocked, state.inclineUnlocked);
     this.barricade.visible = !state.inclineUnlocked;
     this.beam.rotation.y = t * 0.6;
