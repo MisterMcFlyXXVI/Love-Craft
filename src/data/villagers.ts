@@ -1,3 +1,4 @@
+import { shopPrice } from './economy';
 import type { SaveState } from '../types';
 
 /**
@@ -155,7 +156,7 @@ export function errandFor(state: Pick<SaveState, 'day'>, id: string, itemName: (
   const t = p.errands[Math.floor(r1 * p.errands.length)];
   const itemId = t.pool[Math.floor(r2 * t.pool.length)];
   const qty = t.qty[0] + Math.floor(r3 * (t.qty[1] - t.qty[0] + 1));
-  return { npcId: id, itemId, qty, text: t.text.replace('{n}', `${qty} ${itemName(itemId)}`), teeth: t.teeth, pearls: t.pearls ?? 0, extra: t.extra ?? [], devotion: 4 };
+  return { npcId: id, itemId, qty, text: t.text.replace('{n}', `${qty} ${itemName(itemId)}`), teeth: shopPrice(t.teeth), pearls: t.pearls ?? 0, extra: t.extra ?? [], devotion: 4 };
 }
 
 // ---------------------------------------------------------------- friendship milestones (blueprints, materials, keepsakes)

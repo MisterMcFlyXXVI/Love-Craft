@@ -85,7 +85,7 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
           ${def.minDread ? `<div class="g-row"><span class="g-k">Dread</span>${def.minDread}%+</div>` : ''}
           ${def.rodMin ? `<div class="g-note">${rodNames[def.rodMin]}</div>` : ''}
           <div class="g-desc">${item.description}</div>
-          <div class="g-rec">${rec ? `Caught ${rec.count} · Best ${rec.best.toFixed(1)} cm` : 'In the satchel'} · ${item.valueTeeth}T</div>
+          <div class="g-rec">${rec ? `Caught ${rec.count} · Best ${rec.best.toFixed(1)} cm` : 'In the satchel'} · ${item.valueTeeth.toLocaleString('en-US')}T</div>
           ${now ? '<div class="g-now">Out now</div>' : ''}
         ` : `<div class="g-desc">Cast near the shadow to find out what this is.</div>`}
       `;
@@ -102,7 +102,7 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
           <div class="g-row"><span class="g-k">Time</span>${chips(['dawn', 'afternoon', 'dusk', 'witching'] as TimePhase[], sdef.phases, (p) => PH_SHORT[p], env.phase)}</div>
           ${sdef.tides ? `<div class="g-row"><span class="g-k">Tide</span>${tideWords(sdef.tides)}</div>` : ''}` : '<div class="g-row"><span class="g-k">Found</span>Harvest nodes in the Abyssal Grotto</div>'}
           <div class="g-desc">${item.description}</div>
-          <div class="g-rec">${rec ? `Found ${rec.count}` : 'In the satchel'} · ${item.valueTeeth}T</div>
+          <div class="g-rec">${rec ? `Found ${rec.count}` : 'In the satchel'} · ${item.valueTeeth.toLocaleString('en-US')}T</div>
           ${now ? '<div class="g-now">Out now</div>' : ''}
         ` : `<div class="g-desc">${deep ? 'Something lives in the deep-pool nodes. Harvest them with a free hand.' : 'Sweep a net along the waterline when the tide is out.'}</div>`}
       `;
@@ -110,7 +110,7 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
       card.innerHTML = `
         <div class="g-top"><span class="g-no">No.${no}</span><span class="g-shadow tiny">Relic</span>${status}</div>
         <strong>${known ? item.name : '???'}</strong>
-        ${known ? `<div class="g-desc">${item.description}</div><div class="g-rec">${item.rarity === 'eldritch' ? 'Eldritch' : item.rarity === 'uncommon' ? 'Uncommon' : 'Common'} · ${item.valueTeeth}T</div>` : `<div class="g-desc">Dig the mounds, search the wrecks, or harvest the drowned ruins below the Grotto Shoal.</div>`}
+        ${known ? `<div class="g-desc">${item.description}</div><div class="g-rec">${item.rarity === 'eldritch' ? 'Eldritch' : item.rarity === 'uncommon' ? 'Uncommon' : 'Common'} · ${item.valueTeeth.toLocaleString('en-US')}T</div>` : `<div class="g-desc">Dig the mounds, search the wrecks, or harvest the drowned ruins below the Grotto Shoal.</div>`}
       `;
     } else {
       const def = BUG_DEFS.find((d) => d.id === id)!;
@@ -123,7 +123,7 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
           <div class="g-row"><span class="g-k">Time</span>${chips(['dawn', 'afternoon', 'dusk', 'witching'] as TimePhase[], def.phases, (p) => PH_SHORT[p], env.phase)}</div>
           ${def.tides ? `<div class="g-row"><span class="g-k">Tide</span>${tideWords(def.tides)}</div>` : ''}
           <div class="g-desc">${item.description}</div>
-          <div class="g-rec">${rec ? `Netted ${rec.count}` : 'In the satchel'} · ${item.valueTeeth}T</div>
+          <div class="g-rec">${rec ? `Netted ${rec.count}` : 'In the satchel'} · ${item.valueTeeth.toLocaleString('en-US')}T</div>
           ${now ? '<div class="g-now">Out now</div>' : ''}
         ` : `<div class="g-desc">Sweep a net near something that scuttles.</div>`}
       `;

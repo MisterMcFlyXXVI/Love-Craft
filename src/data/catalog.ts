@@ -1,9 +1,11 @@
+import { buildOrchardItems } from './orchard';
 import { ItemDef, NpcDef, RecipeDef } from '../types';
 import { BUG_ITEMS, FISH_ITEMS, ROD_ITEMS } from './fishCatalog';
 import { TOOL_ITEMS, TOOL_MATERIALS, TOOL_RECIPES } from './toolCatalog';
 import { ABYSS_ITEMS, ABYSS_RECIPES } from './abyssCatalog';
 import { ROSTER_ITEMS, ROSTER_RECIPES } from './rosterItems';
 import { FURN_ITEMS, FURN_RECIPES } from './furniture';
+import { rescaleBaseValues, rescaleCraftedValues, shopPrice } from './economy';
 import { buildTrophies, CRAFT_ITEMS, MATERIAL_ITEMS, NEW_RECIPES } from './craftCatalog';
 
 export const ITEMS: Record<string, ItemDef> = {
@@ -252,8 +254,12 @@ Object.assign(ITEMS, FISH_ITEMS, BUG_ITEMS, ROD_ITEMS, MATERIAL_ITEMS, CRAFT_ITE
 ITEMS.sunken_lantern.prop = { light: { i: 1.0, radius: 2.3, color: '#ffb25a', flicker: 0.1 } };
 ITEMS.tendril_totem.prop = { whisper: { range: 2.4, dread: 1.0, lines: ['...it grows toward the warm thing...', '...you are a very good soil...'] } };
 ITEMS.warped_armchair.prop = { seat: true };
+// Pass 11: Bell-scale values. Base goods first (trophies price themselves from the new species values), then crafted goods.
+rescaleBaseValues(ITEMS);
 const TROPHIES = buildTrophies((id) => ITEMS[id]?.name ?? id, (id) => ITEMS[id]?.valueTeeth ?? 8, (id) => ITEMS[id]?.color ?? '#aaaaaa');
 Object.assign(ITEMS, TROPHIES.items);
+rescaleCraftedValues(ITEMS);
+for (const it of buildOrchardItems()) ITEMS[it.id] = it; // Pass 11: values are set directly in Bell units, after the rescale passes
 
 const BASE_RECIPES: RecipeDef[] = [
   {
@@ -453,6 +459,8 @@ export const NPCS: NpcDef[] = [
     rewardDevotion: 12,
   },
 ];
+
+for (const n of NPCS) n.rewardTeeth = shopPrice(n.rewardTeeth); // Pass 11: legacy daily-want rewards -> Bell scale
 
 // Recipe Book: every recipe lands in one of four Workbench tabs.
 const CATEGORY_OF: Record<string, RecipeDef['category']> = {

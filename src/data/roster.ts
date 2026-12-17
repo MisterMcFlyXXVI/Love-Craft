@@ -1,3 +1,5 @@
+import { SAPLING_PRICE, TREE_SPECIES } from './orchard';
+import { COSTS, fmtT, nice, shopPrice } from './economy';
 import type { RosterSave, SaveState } from '../types';
 import { ITEMS } from './catalog';
 import { FISH_BY_ID } from './fishCatalog';
@@ -61,7 +63,7 @@ export function rareStock(day: number): RareOffer[] {
     const fake = PIECE_BY_ID[pieceId].fakeable !== false && hash01(`fake:${day}:${pieceId}`) < 0.45;
     const differs = PIECE_BY_ID[pieceId].marks.map((_, i) => fake && hash01(`mark:${day}:${pieceId}:${i}`) < 0.55);
     if (fake && !differs.some(Boolean)) differs[Math.floor(hash01(`mk:${day}:${pieceId}`) * differs.length)] = true;
-    return { pieceId, fake, price: Math.round(PIECE_BY_ID[pieceId].price * (fake ? 1 : 1)), differs };
+    return { pieceId, fake, price: shopPrice(PIECE_BY_ID[pieceId].price), differs };
   });
 }
 /** What an owned piece shows under the loupe: forgeries from the shelf always differ on the same marks per item. */
@@ -167,10 +169,10 @@ export interface Milestone { id: string; label: string; done: boolean; hint: str
 export function malakorPlan(s: SaveState): Milestone[] {
   const toolsAll = toolTier(s, 'net') >= 2 && toolTier(s, 'shovel') >= 2 && toolTier(s, 'axe') >= 2;
   return [
-    { id: 'm1', label: 'Sanctum: Salt-Timber Cottage', done: s.manorTier >= 1, hint: '45 Teeth. A modest upgrade. A very, very modest one.' },
-    { id: 'm2', label: 'Sanctum: Gothic Manor', done: s.manorTier >= 2, hint: '85 Teeth. Think of the ceilings.' },
+    { id: 'm1', label: 'Sanctum: Salt-Timber Cottage', done: s.manorTier >= 1, hint: `${fmtT(COSTS.cottage)} Teeth. A modest upgrade. A very, very modest one.` },
+    { id: 'm2', label: 'Sanctum: Gothic Manor', done: s.manorTier >= 2, hint: `${fmtT(COSTS.manor)} Teeth. Think of the ceilings.` },
     { id: 'm3', label: 'North Bridge repaired', done: s.bridgeUnlocked, hint: '2 Pearls. The cheapest bridge in the county!' },
-    { id: 'm4', label: 'Tidepool Incline carved', done: s.inclineUnlocked, hint: '35 Teeth. The east shore awaits.' },
+    { id: 'm4', label: 'Tidepool Incline carved', done: s.inclineUnlocked, hint: `${fmtT(COSTS.incline)} Teeth. The east shore awaits.` },
     { id: 'm5', label: 'Causeway Lamps lit', done: projectDone(s, 'causeway_lamps'), hint: 'Ledger project. Light is an investment.' },
     { id: 'm6', label: "Tidewatcher's Obelisk raised", done: projectDone(s, 'tidewatch_obelisk'), hint: 'Ledger project. Prestige, long-term.' },
     { id: 'm7', label: 'Tier-III Net, Shovel and Axe', done: toolsAll, hint: 'Whisper Net, Grave-Iron, Void-Edge. Tools are capital.' },
@@ -188,7 +190,7 @@ export function malakorGreeting(s: SaveState): string {
   const grotto = projectDone(s, 'abyssal_seal') ? (s.grottoVisits > 0 ? ' I hear you have been down in the Grotto. Splendid! Do please bill for the nightmares; they are deductible.' : ' The Grotto is open, you know. The lease merely suggests you not die in it. Politely.') : '';
   return `${base}${grotto} (${done}/${malakorPlan(s).length} milestones.) ${malakorNag(s)}`;
 }
-export const TITHE_INSTALMENT = { teeth: 25, devotion: 5, sanity: 4 };
+export const TITHE_INSTALMENT = { teeth: COSTS.tithe, devotion: 5, sanity: 4 };
 export const MALAKOR_BUY_REPLIES = [
   'Wonderful! Another sound decision! I would call it a pleasure, but the ledger calls it revenue.',
   'Splendid. Paid in full, and with such enthusiasm. I shall mention you to the next creditor. Positively.',
@@ -250,12 +252,13 @@ const PIP_POOL: Array<[string, number]> = [
 export function pipStock(day: number): ShopEntry[] {
   const out: ShopEntry[] = [];
   const order = PIP_POOL.map((p, i) => ({ p, k: hash01(`pip:${day}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, 6);
-  for (const { p } of order) out.push({ key: `pip:${p[0]}`, itemId: p[0], price: p[1] });
+  for (const { p } of order) out.push({ key: `pip:${p[0]}`, itemId: p[0], price: Math.max(shopPrice(p[1]), (ITEMS[p[0]]?.valueTeeth ?? 0) * 2) });
   // Pass 7: six pieces of furniture from the rotating 144-piece catalogue, one seat/light/storage each when possible
   const fo = FURN_IDS.map((id, i) => ({ id, k: hash01(`pipf:${day}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, 8);
-  for (const { id } of fo) out.push({ key: `pip:${id}`, itemId: id, price: Math.max(10, Math.round(ITEMS[id].valueTeeth * 2.3)) });
+  for (const { id } of fo) out.push({ key: `pip:${id}`, itemId: id, price: Math.max(100, nice(ITEMS[id].valueTeeth * 2.3)) });
+  for (const sp of TREE_SPECIES) if (!sp.exotic) out.push({ key: `pip:sapling_${sp.id}`, itemId: `sapling_${sp.id}`, price: SAPLING_PRICE.native });
   const fin = FINISHES.filter((f) => f.shop === 'pip');
-  for (let i = 0; i < 3; i++) { const f = fin[(day * 3 + i * 7) % fin.length]; if (!out.some((o) => o.finishId === f.id)) out.push({ key: `pip:${f.id}`, finishId: f.id, price: f.price }); }
+  for (let i = 0; i < 3; i++) { const f = fin[(day * 3 + i * 7) % fin.length]; if (!out.some((o) => o.finishId === f.id)) out.push({ key: `pip:${f.id}`, finishId: f.id, price: shopPrice(f.price) }); }
   return out;
 }
 /** The Salt-Draper shows 5 finishes (the unsettling ones are never on the first visit) + 4 rugs at a time. */
@@ -265,9 +268,9 @@ export function draperStock(day: number, owned: string[]): ShopEntry[] {
   const fin = FINISHES.filter((f) => f.shop === 'draper');
   const plain = fin.filter((f) => f.kind === 'plain'), odd = fin.filter((f) => f.kind !== 'plain');
   const chosen = [...pick(plain.filter((f) => f.slot === 'wall'), 2, 'drw'), ...pick(plain.filter((f) => f.slot === 'floor'), 1, 'drf'), ...pick(odd, 2, 'dro')];
-  for (const f of chosen) if (!out.some((o) => o.finishId === f.id)) out.push({ key: `dr:${f.id}`, finishId: f.id, price: f.price });
+  for (const f of chosen) if (!out.some((o) => o.finishId === f.id)) out.push({ key: `dr:${f.id}`, finishId: f.id, price: shopPrice(f.price) });
   const rugs = Object.keys(ITEMS).filter((id) => id.startsWith('rug_'));
-  for (const id of pick(rugs, 4, 'drr')) out.push({ key: `dr:${id}`, itemId: id, price: Math.round(ITEMS[id].valueTeeth * 2.4 + (ITEMS[id].prop?.rug?.kind === 'eye' || ITEMS[id].prop?.rug?.kind === 'weeping' ? 20 : 8)) });
+  for (const id of pick(rugs, 4, 'drr')) out.push({ key: `dr:${id}`, itemId: id, price: nice(ITEMS[id].valueTeeth * 2.4 + (ITEMS[id].prop?.rug?.kind === 'eye' || ITEMS[id].prop?.rug?.kind === 'weeping' ? 480 : 190)) });
   void owned;
   return out;
 }
@@ -276,7 +279,7 @@ export function stitchStock(day: number, rapport: number): ShopEntry[] {
   const open = GARMENTS.filter((g) => g.rapport === 0);
   const base = (['hat', 'top', 'cloak', 'accessory'] as const).flatMap((slot) => open.filter((g) => ITEMS[g.id]?.wear?.slot === slot).map((g, i) => ({ g, k: hash01(`st:${day}:${slot}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, 2).map((x) => x.g));
   const vest = GARMENTS.filter((g) => g.rapport > 0 && rapport >= g.rapport);
-  return [...base, ...vest].map((g) => ({ key: `st:${g.id}`, itemId: g.id, price: g.price, note: g.rapport ? 'Custom vestment' : undefined }));
+  return [...base, ...vest].map((g) => ({ key: `st:${g.id}`, itemId: g.id, price: shopPrice(g.price), note: g.rapport ? 'Custom vestment' : undefined }));
 }
 export const SELENE_LORE = [
   'Selene does not look up. Maren says, brightly, "She is shy!" Selene stitches faster.',
@@ -291,7 +294,7 @@ export const SELENE_UNLOCKS: Record<number, string> = { 2: 'Vigil Cloak', 4: 'St
 // ================================================================ Vex and Orin: 1.5x buying, commissions
 export const BUY_RATE = 1.5;
 export function critterBuyPrice(itemId: string): number { return Math.ceil((ITEMS[itemId]?.valueTeeth ?? 0) * BUY_RATE); }
-export const commissionPrice = (speciesId: string): number => Math.round((ITEMS[speciesId]?.valueTeeth ?? 8) * 2.4 + 24);
+export const commissionPrice = (speciesId: string): number => nice((ITEMS[speciesId]?.valueTeeth ?? 200) * 2.4 + 600);
 
 // ================================================================ Hollow Wisp: Soul-Motes
 export const MOTE_SPOTS: Array<{ x: number; z: number }> = [

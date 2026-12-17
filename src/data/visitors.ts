@@ -1,6 +1,9 @@
+import { SAPLING_PRICE } from './orchard';
 import type { NpcDef, SaveState } from '../types';
 import type { Archetype } from './villagers';
 import { wispNight } from './roster';
+import { nice, shopPrice } from './economy';
+import { ITEMS } from './catalog';
 
 /**
  * Rotating visitors. Presence is a pure function of (day, minute): they arrive, stay for a window, and leave.
@@ -151,8 +154,10 @@ export function curioStock(day: number): Array<{ id: string; price: number }> {
   const out: Array<{ id: string; price: number }> = [];
   for (let i = 0; i < CURIO_POOL.length && out.length < 4; i++) {
     const c = CURIO_POOL[(i * 3 + day) % CURIO_POOL.length];
-    if (!out.some((o) => o.id === c.id)) out.push(c);
+    // Bell-scale price; never below 3x what Quillon (2x) or the Tithe would pay back for it, so buy-and-sell is never a loop
+    if (!out.some((o) => o.id === c.id)) out.push({ id: c.id, price: Math.max(shopPrice(c.price), nice((ITEMS[c.id]?.valueTeeth ?? 0) * 3)) });
   }
+  if (day % 2 === 0) out.push({ id: 'sapling_veil_pomegranate', price: SAPLING_PRICE.exotic });
   return out;
 }
 /** Quillon pays double Teeth for relics and ancient coins. */
@@ -165,6 +170,7 @@ export const MARROW_STEPS: QuestStep[] = [
   { title: 'The Ship\'s Bell', ask: 'The bell rang the night we went down. Bring whalebone and brass and I will cast it again.', need: [['whalebone', 2], ['brass_scrap', 2]], thanks: 'Listen. It rings in the right key now. The sea can no longer call me by it.', teeth: 40, pearls: 1, devotion: 8, items: [['brass_scrap', 2]] },
   { title: 'The Logbook', ask: 'The logbook is under the Grotto Shoal. Dig for a pearl and a coin: I wrote my name on both.', need: [['pearl_oyster', 2], ['ancient_coin', 1]], thanks: 'My name is back where it belongs. Take these plans. A crossing helped me once.', teeth: 60, pearls: 3, devotion: 14, blueprint: 'vaulting_pole' },
 ];
+for (const st of MARROW_STEPS) st.teeth = shopPrice(st.teeth); // Pass 11: Bell scale
 const MARROW_STEPS_LEN = MARROW_STEPS.length;
 export { MARROW_STEPS_LEN };
 

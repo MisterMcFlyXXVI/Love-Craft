@@ -1,5 +1,6 @@
 import type { SaveState } from '../types';
 import { toolTier } from './toolCatalog';
+import { COSTS } from './economy';
 
 /**
  * Pass 4: structured, multi-step community / building projects, funded at the Village Ledger.
@@ -21,7 +22,7 @@ export const PROJECTS: ProjectDef[] = [
     steps: [
       { label: 'Raise the posts', need: [['timber', 4], ['driftwood', 3]] },
       { label: 'Cast the lanterns', need: [['brass_scrap', 3], ['sea_glass', 3]] },
-      { label: 'Wake the flame', need: [['pearl_oyster', 1], ['whalebone', 2]], teeth: 20 },
+      { label: 'Wake the flame', need: [['pearl_oyster', 1], ['whalebone', 2]], teeth: 2_500 },
     ],
     locked: (s) => (s.blueprints.includes('vaulting_pole') || (s.inventory.vaulting_pole ?? 0) > 0 ? '' : 'Learn the Vaulting Pole first.'),
   },
@@ -32,7 +33,7 @@ export const PROJECTS: ProjectDef[] = [
     steps: [
       { label: 'Quarry the stone', need: [['whalebone', 3], ['rusted_relic', 2]] },
       { label: 'Inscribe the coins', need: [['ancient_coin', 2], ['shell_chitin', 4]] },
-      { label: 'Set the eye', need: [['ocular_lens', 2], ['blight_sap', 2]], teeth: 30 },
+      { label: 'Set the eye', need: [['ocular_lens', 2], ['blight_sap', 2]], teeth: 6_000 },
     ],
     locked: (s) => (s.manorTier >= 1 ? '' : 'Needs the Salt-Timber Cottage (Broker Malakor).'),
   },
@@ -43,7 +44,7 @@ export const PROJECTS: ProjectDef[] = [
     steps: [
       { label: 'Offer sight', need: [['ocular_lens', 3], ['pearl_oyster', 3]] },
       { label: 'Offer the egg', need: [['void_egg', 2], ['blight_sap', 3]] },
-      { label: 'Offer the name', need: [['hagfish_slime', 4], ['ancient_coin', 3]], teeth: 60 },
+      { label: 'Offer the name', need: [['hagfish_slime', 4], ['ancient_coin', 3]], teeth: COSTS.grottoSeal },
     ],
     locked: (s) => {
       if ((s.projects.causeway_lamps ?? 0) < 3 || (s.projects.tidewatch_obelisk ?? 0) < 3) return 'Finish the Causeway Lamps and the Tidewatcher\'s Obelisk first.';

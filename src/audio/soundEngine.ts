@@ -1,6 +1,6 @@
 import { NpcDef } from '../types';
 
-export type SfxKind = 'pickup' | 'splash' | 'bite' | 'craft' | 'place' | 'sigil' | 'thunder' | 'net' | 'plop' | 'bigsplash' | 'scare' | 'fanfare' | 'choir' | 'vault' | 'land' | 'climb' | 'dig' | 'chop' | 'thud';
+export type SfxKind = 'pickup' | 'splash' | 'bite' | 'craft' | 'place' | 'sigil' | 'thunder' | 'net' | 'plop' | 'bigsplash' | 'scare' | 'fanfare' | 'choir' | 'vault' | 'land' | 'climb' | 'dig' | 'chop' | 'thud' | 'coin';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -436,6 +436,22 @@ class SoundEngine {
     }
     if (kind === 'vault' || kind === 'land' || kind === 'climb' || kind === 'dig' || kind === 'chop' || kind === 'thud') {
       this.playToolSfx(kind, t);
+      return;
+    }
+    if (kind === 'coin') {
+      // bright two-note coin chime (E6 -> B6 -> E7 sparkle)
+      [1318.5, 1975.5, 2637].forEach((f, idx) => {
+        if (!this.ctx || !this.masterGain) return;
+        const osc = this.ctx.createOscillator(); const g = this.ctx.createGain();
+        osc.type = 'square';
+        const start = t + idx * 0.07;
+        osc.frequency.setValueAtTime(f, start);
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.linearRampToValueAtTime(0.07, start + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
+        osc.connect(g); g.connect(this.masterGain);
+        osc.start(start); osc.stop(start + 0.4);
+      });
       return;
     }
     if (kind === 'fanfare' || kind === 'choir') {

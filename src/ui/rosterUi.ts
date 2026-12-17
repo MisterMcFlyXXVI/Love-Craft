@@ -1,3 +1,4 @@
+import { COSTS, fmtT } from '../data/economy';
 import { finishOf, finishTarget, ROOM_BY_ID, setFinish, unlockedRooms } from '../data/sanctumRooms';
 import type { SfxKind } from '../audio/soundEngine';
 import { soundEngine } from '../audio/soundEngine';
@@ -11,6 +12,7 @@ import {
   performanceOn, rareStock, SELENE_LORE, SELENE_UNLOCKS, ShopEntry, stitchStock, syncWisp, TITHE_INSTALMENT, tangentFor, Track, TRACKS, trackOn, wispNight, WISP_CHOICES, WISP_LINES, motesLeft,
 } from '../data/roster';
 import { GARMENTS, PIECE_BY_ID, parsePieceItem, pieceItemId } from '../data/rosterItems';
+import { renderSellCounter, renderStorage } from './storageUi';
 import { VISITOR_BY_ID } from '../data/visitors';
 import { addItem, removeItem, saveState } from '../state/gameState';
 import type { SaveState } from '../types';
@@ -34,6 +36,8 @@ type Inspect = { pieceId: string; differs: boolean[]; itemId?: string; offer?: n
 
 let shopId = '';
 let inspect: Inspect = null;
+let pipTab: 'buy' | 'sell' = 'buy';
+export const setPipTab = (t: 'buy' | 'sell'): void => { pipTab = t; };
 export const currentShop = (): string => shopId;
 export function setShop(id: string, ins: Inspect = null): void { shopId = id; inspect = ins; }
 let curatorLine = '';
@@ -145,8 +149,8 @@ export function donationBanner(itemId: string): { line: string; rattled: boolean
 function malakorChoices(mk: MkBtn, ui: Ui): void {
   const st = ui.st();
   mk('Review the Plan (milestone checklist)', () => ui.openLedger());
-  mk(`Pay a Tithe Instalment (${TITHE_INSTALMENT.teeth} Teeth)`, () => {
-    if (st.teeth < TITHE_INSTALMENT.teeth) { ui.say('malakor', `Oh, no trouble at all! Come back when you have ${TITHE_INSTALMENT.teeth} Teeth. I will wait. I am very, very patient. I have the rest of your life.`); return; }
+  mk(`Pay a Tithe Instalment (${fmtT(TITHE_INSTALMENT.teeth)} Teeth)`, () => {
+    if (st.teeth < TITHE_INSTALMENT.teeth) { ui.say('malakor', `Oh, no trouble at all! Come back when you have ${fmtT(TITHE_INSTALMENT.teeth)} Teeth. I will wait. I am very, very patient. I have the rest of your life.`); return; }
     st.teeth -= TITHE_INSTALMENT.teeth; st.devotion += TITHE_INSTALMENT.devotion; st.sanity = Math.min(100, st.sanity + TITHE_INSTALMENT.sanity); st.roster.instalments += 1;
     saveState(st); sfx('sigil');
     ui.say('malakor', `Wonderful! Instalment number ${st.roster.instalments} logged. Your Devotion is warmer, your debts are tidier, and I feel positively sunlit. ${malakorNag(st)}`);
@@ -204,7 +208,7 @@ function gideonChoices(mk: MkBtn, ui: Ui): void {
     const t = TRACKS.find((x) => x.id === id);
     if (t) mk(`Request: ${t.name}`, () => { playTrack(t); ui.say('gideon', `"${t.name}! ${t.blurb}" He plays it, delighted to be asked.`); });
   }
-  if ((st.inventory.gramophone ?? 0) < 1) mk('Buy a Sanctum gramophone (90 Teeth)', () => { if (st.teeth < 90) { ui.say('gideon', '"Ninety Teeth, darling. Music is cheap; brass is not."'); return; } st.teeth -= 90; addItem(st, 'gramophone', 1); saveState(st); ui.say('gideon', '"Place it in your Sanctum, wind it, and let it play me. A little." He weeps, and dabs with a silk handkerchief.'); });
+  if ((st.inventory.gramophone ?? 0) < 1) mk(`Buy a Sanctum gramophone (${fmtT(COSTS.gramophone)} Teeth)`, () => { if (st.teeth < COSTS.gramophone) { ui.say('gideon', `"${fmtT(COSTS.gramophone)} Teeth, darling. Music is cheap; brass is not."`); return; } st.teeth -= COSTS.gramophone; addItem(st, 'gramophone', 1); saveState(st); ui.say('gideon', '"Place it in your Sanctum, wind it, and let it play me. A little." He weeps, and dabs with a silk handkerchief.'); });
   if (!st.roster.tracks.length) mk('Ask about the evening set', () => ui.say('gideon', 'Every evening from seven to nine I take the plaza, darling! Each night a different song: shanty or hymn. Stand near. Listen. It will teach itself.'));
 }
 
@@ -252,9 +256,9 @@ export function gatherMote(st: SaveState, ui: Ui): boolean {
 
 // ---------------------------------------------------------------- shops
 const dayStock = (st: SaveState, key: string): number => (st.roster.boughtDay === st.day ? st.roster.bought.filter((k) => k === key).length : 0);
-function stockOf(e: ShopEntry): number { const it = e.itemId ? ITEMS[e.itemId] : null; return it && (it.category === 'material' || it.bait) ? 3 : 1; }
+function stockOf(e: ShopEntry): number { const it = e.itemId ? ITEMS[e.itemId] : null; return it && (it.category === 'material' || it.bait || it.prop?.tree) ? 3 : 1; }
 function shopTitle(id: string): string {
-  switch (id) { case 'quillon': return "Quillon's Rare Pieces"; case 'pip_pym': return "Pip & Pym's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Salt-Draper's Looms"; case 'vex': return "Vex's Chitin Tent"; case 'orin': return "Orin's Fish Dock"; case 'wardrobe': return 'Wardrobe'; case 'gramophone': return 'Sanctum Gramophone'; default: return 'Stall'; }
+  switch (id) { case 'quillon': return "Quillon's Rare Pieces"; case 'pip_pym': return "Pip & Pym's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Salt-Draper's Looms"; case 'vex': return "Vex's Chitin Tent"; case 'orin': return "Orin's Fish Dock"; case 'wardrobe': return 'Wardrobe'; case 'gramophone': return 'Sanctum Gramophone'; case 'storage': return 'Sanctum Storage Chest'; default: return 'Stall'; }
 }
 export const hasShopHere = (id: string): boolean => !!VISITOR_BY_ID[id];
 
@@ -265,7 +269,7 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
   const card = (html: string, cls = ''): HTMLDivElement => { const c = document.createElement('div'); c.className = `card-tile craft-card ${cls}`; c.innerHTML = html; root.appendChild(c); return c; };
   const btn = (p: HTMLElement, label: string, fn: () => void, primary = true, disabled = false): void => { const b = document.createElement('button'); b.className = `eldritch-btn${primary ? ' primary' : ''}`; b.textContent = label; b.disabled = disabled; b.addEventListener('click', fn); p.appendChild(b); };
   const note = (t: string): void => { const p = document.createElement('p'); p.className = 'dim shop-note'; p.textContent = t; root.appendChild(p); };
-  const purse = (): void => { const p = document.createElement('div'); p.className = 'shop-purse'; p.textContent = `Teeth ${st.teeth} · Pearls ${st.pearls}`; root.appendChild(p); };
+  const purse = (): void => { const p = document.createElement('div'); p.className = 'shop-purse'; p.textContent = `Teeth ${fmtT(st.teeth)} · Pearls ${st.pearls}`; root.appendChild(p); };
 
   if (inspect) { renderInspect(ui, card, btn); return; }
   purse();
@@ -284,7 +288,7 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
   const buyEntry = (e: ShopEntry, quip: string): void => {
     if (st.roster.boughtDay !== st.day) { st.roster.boughtDay = st.day; st.roster.bought = []; }
     if (dayStock(st, e.key) >= stockOf(e)) { ui.toast('Sold out for today.'); return; }
-    if (st.teeth < e.price) { ui.toast(`Need ${e.price} Teeth.`); return; }
+    if (st.teeth < e.price) { ui.toast(`Need ${fmtT(e.price)} Teeth.`); return; }
     st.teeth -= e.price;
     if (e.itemId) addItem(st, e.itemId, 1);
     if (e.finishId && !st.roster.finishesOwned.includes(e.finishId)) st.roster.finishesOwned.push(e.finishId);
@@ -302,7 +306,7 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
     const title = fin ? `${fin.name} <span class="dim">(${fin.slot === 'floor' ? 'Sanctum floor' : 'Sanctum wall'})</span>` : `${it?.name ?? e.itemId}`;
     const desc = fin ? fin.blurb : it?.description ?? '';
     const swatch = fin ? `<span class="swatch" style="background:${fin.color}"></span>` : '';
-    const c = card(`<div>${swatch}<strong>${title}</strong>${e.note ? ` <span class="dim">${e.note}</span>` : ''}<div class="dim">${desc}</div><div>${e.price} Teeth${!fin ? ` · ${left > 0 ? `${left} left` : 'sold out'}` : ''}</div></div>`, left <= 0 && !fin ? 'locked' : '');
+    const c = card(`<div>${swatch}<strong>${title}</strong>${e.note ? ` <span class="dim">${e.note}</span>` : ''}<div class="dim">${desc}</div><div>${fmtT(e.price)} Teeth${!fin ? ` · ${left > 0 ? `${left} left` : 'sold out'}` : ''}</div></div>`, left <= 0 && !fin ? 'locked' : '');
     const tgt = finishTarget(st), tgtName = ROOM_BY_ID[tgt].name;
     if (fin && owned) btn(c, finishOf(st, tgt)[fin.slot] === fin.id ? `Applied (${tgtName})` : `Apply to ${tgtName}`, () => { setFinish(st, tgt, fin.slot, fin.id); saveState(st); ui.toast(`${fin.name} applied to the ${tgtName}. Step into your Sanctum to see it.`); ui.rerender(); }, true, finishOf(st, tgt)[fin.slot] === fin.id);
     else btn(c, 'Buy', () => buyEntry(e, quip), true, (!fin && left <= 0) || st.teeth < e.price);
@@ -314,14 +318,14 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
       note("Mordecai's catalogue is pinned to the stall: every genuine piece has three marks. Compare them against the piece under the loupe. Quillon swears everything is genuine. Quillon swears a lot.");
       for (const o of rareStock(st.day)) {
         const p = PIECE_BY_ID[o.pieceId];
-        const c = card(`<div class="piece-row">${pieceSvg(o.pieceId, o.differs, 112)}<div><strong>${p.name}</strong><div class="dim">${p.blurb}</div><div>${o.price} Teeth</div></div></div>`);
+        const c = card(`<div class="piece-row">${pieceSvg(o.pieceId, o.differs, 112)}<div><strong>${p.name}</strong><div class="dim">${p.blurb}</div><div>${fmtT(o.price)} Teeth</div></div></div>`);
         btn(c, 'Inspect with loupe', () => { inspect = { pieceId: o.pieceId, differs: o.differs, offer: o.price }; ui.rerender(); }, false);
         const key = `rare:${o.pieceId}`;
         const sold = dayStock(st, key) > 0;
         btn(c, sold ? 'Sold' : 'Buy', () => {
           if (st.roster.boughtDay !== st.day) { st.roster.boughtDay = st.day; st.roster.bought = []; }
           if (dayStock(st, key) > 0) return;
-          if (st.teeth < o.price) { ui.toast(`Need ${o.price} Teeth.`); return; }
+          if (st.teeth < o.price) { ui.toast(`Need ${fmtT(o.price)} Teeth.`); return; }
           st.teeth -= o.price; addItem(st, pieceItemId(o.pieceId, o.fake), 1); st.roster.bought.push(key);
           saveState(st); sfx('craft');
           ui.toast(`Quillon wraps ${p.name} in velvet. "Provenance beyond question. Do not take it to Mordecai."`);
@@ -330,7 +334,16 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
       }
       break;
     }
+    case 'storage': { note('Everything you stash here keeps. Tools and worn clothes stay with you.'); renderStorage(root, st, ui); break; }
     case 'pip_pym': {
+      const tabRow = document.createElement('div'); tabRow.className = 'chip-row';
+      for (const [v, text] of [['buy', 'Buy'], ['sell', 'Sell Items']] as const) {
+        const b = document.createElement('button'); b.className = `chip-btn${pipTab === v ? ' on' : ''}`; b.textContent = text;
+        b.addEventListener('click', () => { pipTab = v; ui.rerender(); });
+        tabRow.appendChild(b);
+      }
+      root.appendChild(tabRow);
+      if (pipTab === 'sell') { renderSellCounter(root, st, ui); break; }
       note('Pip: Today\'s wares! Pym: ...are as follows! Pip: Limited stock. Pym: Extremely limited! Pip: And the plank is made of stock.');
       for (const e of pipStock(st.day)) entryCard(e, 'Pip: Sold! Pym: ...to the very fine person! Pip: Please come again. Pym: Not tomorrow. Pip: We are not here tomorrow.');
       break;
@@ -391,12 +404,12 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
       const sellable = Object.keys(st.inventory).filter((id) => (st.inventory[id] ?? 0) > 0 && ITEMS[id]?.category === (bug ? 'bug' : 'fish'));
       if (sellable.length) {
         const total = sellable.reduce((s, id) => s + critterBuyPrice(id) * (st.inventory[id] ?? 0), 0);
-        const c = card(`<div><strong>Sell everything</strong><div class="dim">${sellable.length} kind${sellable.length > 1 ? 's' : ''} for ${total} Teeth.</div></div>`);
-        btn(c, `Sell All (+${total})`, () => { for (const id of sellable) { const q = st.inventory[id] ?? 0; for (let i = 0; i < q; i++) removeItem(st, id, 1); } st.teeth += total; saveState(st); sfx('pickup'); ui.toast(`${bug ? 'Vex' : 'Orin'} pays ${total} Teeth (x${BUY_RATE}).`); ui.rerender(); });
+        const c = card(`<div><strong>Sell everything</strong><div class="dim">${sellable.length} kind${sellable.length > 1 ? 's' : ''} for ${fmtT(total)} Teeth.</div></div>`);
+        btn(c, `Sell All (+${fmtT(total)})`, () => { for (const id of sellable) { const q = st.inventory[id] ?? 0; for (let i = 0; i < q; i++) removeItem(st, id, 1); } st.teeth += total; saveState(st); sfx('pickup'); ui.toast(`${bug ? 'Vex' : 'Orin'} pays ${total} Teeth (x${BUY_RATE}).`); ui.rerender(); });
         for (const id of sellable) {
           const price = critterBuyPrice(id);
-          const c2 = card(`<div><strong>${nm(id)}</strong> ×${st.inventory[id]} <span class="dim">base ${ITEMS[id].valueTeeth}T → <b class="ok">${price}T</b></span></div>`);
-          btn(c2, `Sell 1 (+${price})`, () => { if (!removeItem(st, id, 1)) return; st.teeth += price; saveState(st); sfx('pickup'); ui.rerender(); }, false);
+          const c2 = card(`<div><strong>${nm(id)}</strong> ×${st.inventory[id]} <span class="dim">base ${fmtT(ITEMS[id].valueTeeth)}T → <b class="ok">${fmtT(price)}T</b></span></div>`);
+          btn(c2, `Sell 1 (+${fmtT(price)})`, () => { if (!removeItem(st, id, 1)) return; st.teeth += price; saveState(st); sfx('pickup'); ui.rerender(); }, false);
         }
       } else note(`You carry no ${bug ? 'netted critters' : 'fish'} to sell.`);
       const speciesIds = bug ? [...BUG_DEFS.map((d) => d.id), ...SEA_ALL_IDS] : FISH_DEFS.map((d) => d.id);
@@ -407,12 +420,12 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
       for (const sid of caught) {
         const kinds: Array<'mount' | 'jar' | 'model'> = bug ? ['jar', 'model'] : ['mount', 'model'];
         const price = commissionPrice(sid);
-        const c = card(`<div><strong>${nm(sid)}</strong><div class="dim">${price} Teeth each · ${kinds.map((k) => `${k === 'model' ? 'figurine' : k === 'jar' ? 'jar' : 'mount'} ×${st.inventory[trophyId(k, sid)] ?? 0}`).join(' · ')}</div></div>`);
+        const c = card(`<div><strong>${nm(sid)}</strong><div class="dim">${fmtT(price)} Teeth each · ${kinds.map((k) => `${k === 'model' ? 'figurine' : k === 'jar' ? 'jar' : 'mount'} ×${st.inventory[trophyId(k, sid)] ?? 0}`).join(' · ')}</div></div>`);
         for (const k of kinds) {
           const item = trophyId(k, sid);
           if (!ITEMS[item]) continue;
           const pr = k === 'model' ? Math.round(price * 0.8) : price;
-          btn(c, k === 'model' ? `Figurine ${pr}T` : k === 'jar' ? `Jar ${pr}T` : `Mount ${pr}T`, () => { if (st.teeth < pr) { ui.toast(`Need ${pr} Teeth.`); return; } st.teeth -= pr; addItem(st, item, 1); if (!st.roster.commissioned.includes(sid)) st.roster.commissioned.push(sid); saveState(st); sfx('craft'); ui.toast(`${ITEMS[item].name} commissioned!`); ui.rerender(); }, k !== 'model', st.teeth < pr);
+          btn(c, k === 'model' ? `Figurine ${fmtT(pr)}T` : k === 'jar' ? `Jar ${fmtT(pr)}T` : `Mount ${fmtT(pr)}T`, () => { if (st.teeth < pr) { ui.toast(`Need ${fmtT(pr)} Teeth.`); return; } st.teeth -= pr; addItem(st, item, 1); if (!st.roster.commissioned.includes(sid)) st.roster.commissioned.push(sid); saveState(st); sfx('craft'); ui.toast(`${ITEMS[item].name} commissioned!`); ui.rerender(); }, k !== 'model', st.teeth < pr);
         }
       }
       break;

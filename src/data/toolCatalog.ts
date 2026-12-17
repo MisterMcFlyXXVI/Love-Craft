@@ -1,3 +1,4 @@
+import { COSTS } from './economy';
 import { ItemDef, RecipeDef, SaveState } from '../types';
 
 /**
@@ -45,11 +46,11 @@ export const TOOL_ITEMS: Record<string, ItemDef> = {
 /** Blueprints: bought from or earned with the villagers, shown as a lock on the Recipe Book entry until owned. */
 export interface BlueprintDef { id: string; name: string; npc: 'malakor' | 'barnaby' | 'mordecai'; teeth?: number; items?: Array<[string, number]>; manorReq?: 0 | 1 | 2; blurb: string }
 export const BLUEPRINTS: BlueprintDef[] = [
-  { id: 'vaulting_pole', name: 'Vaulting Pole Plans', npc: 'malakor', teeth: 40, blurb: 'Malakor sells the tide-charts that show which channels hold your weight.' },
+  { id: 'vaulting_pole', name: 'Vaulting Pole Plans', npc: 'malakor', teeth: COSTS.bpVault, blurb: 'Malakor sells the tide-charts that show which channels hold your weight.' },
   { id: 'ladder', name: 'Ladder Plans', npc: 'barnaby', items: [['driftwood', 3], ['rusted_relic', 1]], blurb: 'Barnaby knows the bluffs: bring him timber and a relic for the hook-brackets.' },
-  { id: 'whisper_net', name: 'Whisper Net Pattern', npc: 'malakor', teeth: 60, manorReq: 1, blurb: 'A pattern for silk that listens. Requires the Salt-Timber Cottage.' },
+  { id: 'whisper_net', name: 'Whisper Net Pattern', npc: 'malakor', teeth: COSTS.bpWhisperNet, manorReq: 1, blurb: 'A pattern for silk that listens. Requires the Salt-Timber Cottage.' },
   { id: 'grave_shovel', name: 'Grave-Iron Casting', npc: 'mordecai', items: [['ancient_coin', 2]], blurb: 'Mordecai melts down two ancient coins for the casting.' },
-  { id: 'void_axe', name: 'Void-Edge Forging', npc: 'malakor', teeth: 90, manorReq: 1, blurb: 'A blade that cuts what you were about to see.' },
+  { id: 'void_axe', name: 'Void-Edge Forging', npc: 'malakor', teeth: COSTS.bpVoidAxe, manorReq: 1, blurb: 'A blade that cuts what you were about to see.' },
 ];
 export const hasBlueprint = (s: Pick<SaveState, 'blueprints'>, id: string): boolean => s.blueprints.includes(id);
 

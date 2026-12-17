@@ -80,6 +80,7 @@ export function roomNear(tx: number, ty: number, fallback: RoomId = 'hall'): Roo
 /** Solid fixtures (bookshelves, stove, bed, the ritual lectern...) that block walking and placing. */
 export interface Fixture { room: RoomId; x0: number; y0: number; x1: number; y1: number }
 export const FIXTURES: Fixture[] = [
+  { room: 'hall', x0: 5, y0: 2, x1: 5, y1: 2 },            // Sanctum Storage chest (north wall)
   { room: 'study', x0: 15, y0: 2, x1: 20, y1: 2 },        // bookshelf wall
   { room: 'study', x0: 19, y0: 4, x1: 20, y1: 4 },        // reading desk
   { room: 'kitchen', x0: 24, y0: 2, x1: 26, y1: 2 },      // counters + larder shelves
@@ -95,6 +96,7 @@ export const isFixture = (tx: number, ty: number): boolean => FIXTURES.some((f) 
 /** One interaction per room (E when close). `daily` ones pay once per (real) day. */
 export interface RoomSpot { id: string; room: RoomId; tx: number; ty: number; label: string; prompt: string; daily: boolean }
 export const ROOM_SPOTS: RoomSpot[] = [
+  { id: 'chest', room: 'hall', tx: 5, ty: 3, label: 'Storage Chest', prompt: 'E: Open the Storage Chest', daily: false },
   { id: 'lectern', room: 'study', tx: 19, ty: 5, label: 'Archive Desk', prompt: 'E: Read the Archive', daily: true },
   { id: 'larder', room: 'kitchen', tx: 28, ty: 3, label: 'Salt Stove', prompt: 'E: Brew brine broth', daily: true },
   { id: 'bed', room: 'bedchamber', tx: 19, ty: 15, label: 'Four-Poster', prompt: 'E: Sleep a while (+Sanity)', daily: false },

@@ -32,6 +32,7 @@ import {
   tileHeight,
   loadState,
   PENINSULA_H,
+  PENINSULA_GRID,
   PENINSULA_W,
   RELIQUARY_DOOR,
   removeItem,
@@ -55,8 +56,10 @@ import { celestialNight, LESSONS, malakorGreeting, performanceOn, syncWisp, trac
 import { PIECE_BY_ID, pieceItemId } from './data/rosterItems';
 import { SEA_ALL_IDS } from './data/contentFauna';
 import { barkFor } from './data/banter';
+import { COSTS, fmtT } from './data/economy';
+import { isTreeProp, MAX_TREES, treeCount, treeDaysLeft, treeReady, treeSpeciesOf, treeYield, treeYoung } from './data/orchard';
 import { ARCHIVE_LINES, CELLAR_LINES, doorAt, doorOpen, DOORS, MANOR_FOR_TIER, ROOM_BY_ID, ROOM_SPOTS, roomNear, RoomSpot, roomUnlocked, ROOMS, setFinish } from './data/sanctumRooms';
-import { donationBanner, gatherMote, loadBait, malakorReply, nearMote, openInspectOwned, renderLedgerRoster, renderShop, rosterChoices, setShop, tickPerformance, toggleWear, Ui, visitorGreeting, curatorLineNow, setCuratorLine, forgeryCount } from './ui/rosterUi';
+import { donationBanner, gatherMote, loadBait, malakorReply, nearMote, openInspectOwned, renderLedgerRoster, renderShop, rosterChoices, setPipTab, setShop, tickPerformance, toggleWear, Ui, visitorGreeting, curatorLineNow, setCuratorLine, forgeryCount } from './ui/rosterUi';
 
 const root = document.getElementById('app')!;
 
@@ -93,7 +96,7 @@ root.innerHTML = `
             <div class="meter-bar"><div class="meter-fill" id="bar-dread" style="width:16%;background:#7a3b2a;"></div></div>
           </div>
         </div>
-        <div class="hud-wallet" title="Devotion · Teeth · Pearls">✦ <span id="val-devotion">12</span> &nbsp;🦷 <span id="val-teeth">30</span> &nbsp;◉ <span id="val-pearls">1</span></div>
+        <div class="hud-wallet" title="Devotion · Teeth · Pearls">✦ <span id="val-devotion">12</span> &nbsp;🦷 <span id="val-teeth">500</span> &nbsp;◉ <span id="val-pearls">1</span></div>
       </div>
       <div class="hud-actions">
         <button class="eldritch-btn" id="btn-inv">Bag (I)</button>
@@ -616,6 +619,11 @@ function placePropAt(tx: number, ty: number): void {
     showToast(isTileWalkable(state, loc, tx, ty) ? 'Keep doorways, water and people clear.' : 'Cannot place here.');
     return;
   }
+  if (treeSpeciesOf(placementItemId)) {
+    if (loc !== 'peninsula' || PENINSULA_GRID[ty][tx] !== 'grass') { showToast('Saplings only take root in island grass.'); return; }
+    if (treeCount(state) >= MAX_TREES) { showToast(`The island cannot feed more than ${MAX_TREES} trees.`); return; }
+    if (state.placedProps.some((p) => p.location === 'peninsula' && Math.abs(p.tx - tx) + Math.abs(p.ty - ty) === 1 && isTreeProp(p))) { showToast('Give the roots room: leave a tile between trees.'); return; }
+  }
   if (!removeItem(state, placementItemId, 1)) {
     cancelPlacement();
     return;
@@ -628,6 +636,7 @@ function placePropAt(tx: number, ty: number): void {
     ty,
     rotation: placementRotation,
     ...(loc === 'sanctum' ? { room: roomNear(tx, ty) } : {}),
+    ...(treeSpeciesOf(placementItemId) ? { plantedDay: state.day } : {}),
   });
   soundEngine.playSfx('place');
   const item = ITEMS[placementItemId];
@@ -666,6 +675,12 @@ function performContextAction(): void {
       soundEngine.playSfx('scare');
       return;
     }
+  }
+
+  // Fruit trees: E on a tree in reach picks (or says when) before any pine / dig node behind it takes the press
+  if (state.location === 'peninsula' && state.activeTool === 'hand') {
+    const tp = nearbyProp();
+    if (tp && isTreeProp(tp) && Math.hypot(state.playerX - (tp.tx + 0.5), state.playerY - (tp.ty + 0.5)) < 1.6) { harvestTree(tp); return; }
   }
 
   // Sanctum rooms: barred doorways and each room's own interaction
@@ -812,6 +827,7 @@ function performContextAction(): void {
   if (state.activeTool === 'hand') {
     const pr = nearbyProp();
     if (pr && pr.itemId === 'gramophone') { setShop('gramophone'); openModal('shop'); return; }
+    if (pr && isTreeProp(pr)) { harvestTree(pr); return; }
     if (pr && ITEMS[pr.itemId]?.prop?.seat) { sitOn(pr); return; }
     if (pr) stashProp(pr);
   }
@@ -1046,6 +1062,22 @@ function nearbyProp(): PlacedProp | null {
   return best;
 }
 
+/** E on a fruit tree: shake loose 1-3 fruit when it is ripe, else say how long it needs. */
+function harvestTree(pr: PlacedProp): void {
+  const sp = treeSpeciesOf(pr.itemId)!;
+  if (!treeReady(pr, state.day)) {
+    const n = treeDaysLeft(pr, state.day);
+    showToast(treeYoung(pr, state.day) ? `The ${sp.name} sapling is still growing: ${n} more day${n === 1 ? '' : 's'}.` : `The ${sp.name} is bare. Fruit again in ${n} day${n === 1 ? '' : 's'}. (X to uproot)`);
+    return;
+  }
+  const n = treeYield(pr, state.day);
+  addItem(state, sp.fruit, n);
+  pr.harvestDay = state.day;
+  soundEngine.playSfx('pickup');
+  showToast(`Picked ${n} ${sp.fruitName}${n > 1 ? 's' : ''} (${fmtT(ITEMS[sp.fruit].valueTeeth)}T each). Back in ${3} days.`);
+  saveState(state);
+}
+
 /** Pick a placed prop (default: the nearby one) back up into the satchel. */
 function stashProp(target?: PlacedProp | null): void {
   if (placementItemId || activeModal || activeDialogueNpcId) return;
@@ -1175,6 +1207,7 @@ function useRoomSpot(sp: RoomSpot): void {
   const pick = <T,>(a: T[]): T => a[(state.day + state.sanctum.visited.length) % a.length];
   soundEngine.unlock();
   if (sp.id === 'bed') { restInSanctum(); return; }
+  if (sp.id === 'chest') { setShop('storage'); openModal('shop'); return; }
   if (sp.id === 'lectern') {
     if (done) { showToast('The page you read today has already closed itself.'); return; }
     state.sanctum.daily.study = state.day;
@@ -1413,7 +1446,7 @@ function deliverErrand(npcId: string): boolean {
   state.npcs[npcId].affinity += 2;
   state.errandDone[npcId] = state.day;
   soundEngine.playSfx('craft');
-  showToast(`Request done: +${e.teeth} Teeth${e.pearls ? `, +${e.pearls} Pearl` : ''}, +${e.devotion} Devotion, +2 affinity${e.extra.length ? `, +${e.extra.map(([id, q]) => `${q} ${ITEMS[id].name}`).join(', ')}` : ''}.`);
+  showToast(`Request done: +${fmtT(e.teeth)} Teeth${e.pearls ? `, +${e.pearls} Pearl` : ''}, +${e.devotion} Devotion, +2 affinity${e.extra.length ? `, +${e.extra.map(([id, q]) => `${q} ${ITEMS[id].name}`).join(', ')}` : ''}.`);
   checkMilestones(npcId);
   saveState(state);
   return true;
@@ -1519,7 +1552,7 @@ function renderLedger(): void {
     let body = `<div><strong>${pj.name}</strong> <span class="dim">${dots}</span><div class="dim">${pj.blurb}</div><div class="dim">Reward: ${pj.reward}</div>`;
     if (done) body += '<div><b class="ok">Complete.</b></div>';
     else if (lock) body += `<div class="miss">${lock}</div>`;
-    else if (st) body += `<div><b>Step ${step + 1}: ${st.label}</b></div><div>${itemTags(st.need)}${st.teeth ? ` <span class="ing${state.teeth >= st.teeth ? " ok" : " short"}">${st.teeth} Teeth</span>` : ''}</div>`;
+    else if (st) body += `<div><b>Step ${step + 1}: ${st.label}</b></div><div>${itemTags(st.need)}${st.teeth ? ` <span class="ing${state.teeth >= st.teeth ? " ok" : " short"}">${fmtT(st.teeth)} Teeth</span>` : ''}</div>`;
     body += '</div>';
     const c = card(body, done ? 'ready' : lock ? 'locked' : '');
     if (!done && !lock && st) btn(c, 'Contribute', () => contributeProject(pj.id), true, st.need.some(([it, q]) => (state.inventory[it] ?? 0) < q) || state.teeth < (st.teeth ?? 0));
@@ -1535,15 +1568,15 @@ function visitorChoices(npcId: string, mkBtn: (label: string, fn: () => void, pr
   rosterChoices(npcId, mkBtn, rosterUi);
   if (npcId === 'quillon') {
     for (const c of curioStock(state.day)) {
-      mkBtn(`Buy ${ITEMS[c.id].name} (${c.price} Teeth)`, () => {
-        if (state.teeth < c.price) { showToast(`Need ${c.price} Teeth.`); return; }
+      mkBtn(`Buy ${ITEMS[c.id].name} (${fmtT(c.price)} Teeth)`, () => {
+        if (state.teeth < c.price) { showToast(`Need ${fmtT(c.price)} Teeth.`); return; }
         state.teeth -= c.price; addItem(state, c.id, 1); soundEngine.playSfx('pickup'); store(); openDialogue(npcId, `A fine eye! ${ITEMS[c.id].name} is yours. No refunds, only regrets.`);
       }, true);
     }
     for (const id of CURIO_BUYS) {
       if ((state.inventory[id] ?? 0) <= 0) continue;
       const pay = ITEMS[id].valueTeeth * 2;
-      mkBtn(`Sell ${ITEMS[id].name} (+${pay} Teeth)`, () => {
+      mkBtn(`Sell ${ITEMS[id].name} (+${fmtT(pay)} Teeth)`, () => {
         if (!removeItem(state, id, 1)) return;
         state.teeth += pay; soundEngine.playSfx('pickup'); store(); openDialogue(npcId, 'Delicious provenance! I shall tell people it belonged to a duke.');
       });
@@ -1561,7 +1594,7 @@ function visitorChoices(npcId: string, mkBtn: (label: string, fn: () => void, pr
         prog.step += 1; store();
         soundEngine.playSfx('fanfare');
         const last = prog.step >= MARROW_STEPS.length;
-        showToast(`${st.title} returned: +${st.teeth} Teeth${st.pearls ? `, +${st.pearls} Pearls` : ''}${st.blueprint ? ', Vaulting Pole plans' : ''}.`);
+        showToast(`${st.title} returned: +${fmtT(st.teeth)} Teeth${st.pearls ? `, +${st.pearls} Pearls` : ''}${st.blueprint ? ', Vaulting Pole plans' : ''}.`);
         openDialogue(npcId, `${st.thanks}${last ? ' ...I think I can leave now. The water is quiet.' : ` Next: ${MARROW_STEPS[prog.step].title}.`}`);
       }, true);
     }
@@ -1639,7 +1672,7 @@ function renderDialogueChoices(npcId: string): void {
       state.pearls += def.rewardPearls;
       state.devotion += def.rewardDevotion;
       soundEngine.playSfx('pickup');
-      showToast(`+${def.rewardTeeth} Teeth, +${def.rewardPearls} Pearls, +${def.rewardDevotion} Devotion`);
+      showToast(`+${fmtT(def.rewardTeeth)} Teeth, +${def.rewardPearls} Pearls, +${def.rewardDevotion} Devotion`);
       saveState(state);
       openDialogue(npcId);
     }, have > 0);
@@ -1655,11 +1688,11 @@ function renderDialogueChoices(npcId: string): void {
 
   if (npcId === 'malakor') {
     mkBtn('Open the Village Ledger', () => { closeDialogue(); openModal('ledger'); });
-    const manorCost = state.manorTier === 0 ? 45 : state.manorTier === 1 ? 85 : 0;
+    const manorCost = state.manorTier === 0 ? COSTS.cottage : state.manorTier === 1 ? COSTS.manor : 0;
     if (state.manorTier < 2) {
-      mkBtn(`Expand Manor (${manorCost} Teeth)`, () => {
+      mkBtn(`${state.manorTier === 0 ? 'Salt-Timber Cottage' : 'Gothic Manor'} (${fmtT(manorCost)} Teeth)`, () => {
         if (state.teeth < manorCost) {
-          showToast(`Need ${manorCost} Teeth.`);
+          showToast(`Need ${fmtT(manorCost)} Teeth.`);
           return;
         }
         state.teeth -= manorCost;
@@ -1687,12 +1720,12 @@ function renderDialogueChoices(npcId: string): void {
       });
     }
     if (!state.inclineUnlocked) {
-      mkBtn('Carve Tidepool Incline (35 Teeth)', () => {
-        if (state.teeth < 35) {
-          showToast('Need 35 Teeth.');
+      mkBtn(`Carve Tidepool Incline (${fmtT(COSTS.incline)} Teeth)`, () => {
+        if (state.teeth < COSTS.incline) {
+          showToast(`Need ${fmtT(COSTS.incline)} Teeth.`);
           return;
         }
-        state.teeth -= 35;
+        state.teeth -= COSTS.incline;
         state.inclineUnlocked = true;
         soundEngine.playSfx('craft');
         showToast('East Tidepool Incline carved!');
@@ -1719,10 +1752,10 @@ function renderDialogueChoices(npcId: string): void {
 
   if (npcId === 'mordecai' || npcId === 'malakor' || npcId === 'vespera' || npcId === 'gideon') rosterChoices(npcId, mkBtn, rosterUi);
   for (const bp of BLUEPRINTS.filter((b) => b.npc === npcId && !state.blueprints.includes(b.id))) {
-    const cost = [bp.teeth ? `${bp.teeth} Teeth` : '', ...(bp.items ?? []).map(([id, q]) => `${q} ${ITEMS[id].name}`)].filter(Boolean).join(' + ');
+    const cost = [bp.teeth ? `${fmtT(bp.teeth)} Teeth` : '', ...(bp.items ?? []).map(([id, q]) => `${q} ${ITEMS[id].name}`)].filter(Boolean).join(' + ');
     mkBtn(`Buy ${bp.name} (${cost})`, () => {
       if ((bp.manorReq ?? 0) > state.manorTier) { showToast(`Needs the ${MANOR_NAMES[bp.manorReq!]} first.`); return; }
-      if (bp.teeth && state.teeth < bp.teeth) { showToast(`Need ${bp.teeth} Teeth.`); return; }
+      if (bp.teeth && state.teeth < bp.teeth) { showToast(`Need ${fmtT(bp.teeth)} Teeth.`); return; }
       if ((bp.items ?? []).some(([id, q]) => (state.inventory[id] ?? 0) < q)) { showToast(`Need ${cost}.`); return; }
       if (bp.teeth) state.teeth -= bp.teeth;
       for (const [id, q] of bp.items ?? []) removeItem(state, id, q);
@@ -1825,7 +1858,7 @@ function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 
       if (def.category === 'tool') { card.appendChild(row); grid.appendChild(card); continue; }
       const sb = document.createElement('button');
       sb.className = 'eldritch-btn';
-      sb.textContent = `Tithe (+${def.valueTeeth}T)`;
+      sb.textContent = `Tithe (+${fmtT(def.valueTeeth)}T)`;
       sb.addEventListener('click', () => {
         if (removeItem(state, id, 1)) {
           state.teeth += def.valueTeeth;
@@ -2172,7 +2205,7 @@ function updateHud(): void {
   document.getElementById('val-dread')!.textContent = String(Math.round(state.dread));
   document.getElementById('bar-dread')!.style.width = `${Math.round(state.dread)}%`;
   document.getElementById('val-devotion')!.textContent = String(dev);
-  document.getElementById('val-teeth')!.textContent = String(state.teeth);
+  document.getElementById('val-teeth')!.textContent = fmtT(state.teeth);
   document.getElementById('val-pearls')!.textContent = String(state.pearls);
 
   document.getElementById('grotto-vignette')!.style.opacity = state.location === 'grotto' ? String(0.55 + Math.min(0.4, state.dread / 180)) : '0';
@@ -2203,7 +2236,8 @@ function updateHud(): void {
   const near = !placementItemId && !fishing.active && !activeModal ? nearbyProp() : null;
   if (seatedOn) prompt = 'Sitting: Sanity returns, Dread eases. E / move to stand';
   else if (!prompt && near && state.activeTool === 'hand') {
-    prompt = near.itemId === 'gramophone' ? 'E: Play the Gramophone (X: Stash)' : ITEMS[near.itemId]?.prop?.seat ? `E: Sit on ${ITEMS[near.itemId].name} (X: Stash)` : `E: Stash ${ITEMS[near.itemId]?.name ?? 'prop'} (X)`;
+    const tsp = treeSpeciesOf(near.itemId);
+    prompt = tsp ? (treeReady(near, state.day) ? `E: Pick ${tsp.fruitName}s (Ripe!)` : `${tsp.name}: ${treeDaysLeft(near, state.day)} day(s) to go (X: Uproot)`) : near.itemId === 'gramophone' ? 'E: Play the Gramophone (X: Stash)' : ITEMS[near.itemId]?.prop?.seat ? `E: Sit on ${ITEMS[near.itemId].name} (X: Stash)` : `E: Stash ${ITEMS[near.itemId]?.name ?? 'prop'} (X)`;
   }
   if (!prompt && !seatedOn && !placementItemId && !fishing.active && !activeModal && !activeDialogueNpcId) prompt = gatherPrompt();
   stashBtn.style.display = near && !seatedOn ? 'inline-block' : 'none';
@@ -2581,6 +2615,8 @@ requestAnimationFrame(tick);
     if (q.has('teeth')) state.teeth = Math.max(0, Number(q.get('teeth')) || 0);
     if (q.has('wear')) for (const id of String(q.get('wear')).split(',')) if (ITEMS[id]?.wear) { addItem(state, id, 1); toggleWear(state, id); }
     if (q.has('finish')) { const [f, w] = String(q.get('finish')).split(','); for (const id of [f, w]) { const fd = id ? FINISH_BY_ID[id] : undefined; if (fd) { state.roster.finishesOwned.push(id); state.roster.finish[fd.slot] = id; } } }
+    if (q.has('store')) for (const part of String(q.get('store')).split(',')) { const [id, n] = part.split(':'); if (ITEMS[id]) state.storage[id] = (state.storage[id] ?? 0) + (Number(n) || 1); }
+    if (q.has('sell')) setPipTab('sell');
     if (q.has('shop')) { const id = String(q.get('shop')); setShop(id, null); openModal('shop'); }
     if (q.has('inspect')) { const [pid, fk] = String(q.get('inspect')).split(':'); const iid = pieceItemId(pid, fk === 'fake'); if (ITEMS[iid]) { addItem(state, iid, 1); openInspectOwned(iid, rosterUi); openModal('shop'); } }
     if (q.has('ledger')) openModal('ledger');

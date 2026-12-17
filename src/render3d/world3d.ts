@@ -33,6 +33,8 @@ import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
 import { loadModel, MODEL_NAMES, ModelName } from './models';
 import * as P from './propModels';
 import { Kit, Tone } from './proceduralModels';
+import { buildTree } from './orchardModels';
+import { isTreeProp, treeReady, treeSpeciesOf, treeYoung } from '../data/orchard';
 import { SeasonFx } from './seasonFx';
 import { WeatherFx } from './weatherFx';
 import { AmbientFx } from './ambientFx';
@@ -799,7 +801,7 @@ export class World3D {
 
   private syncPlaced(rc: RenderContext): void {
     const { state } = rc;
-    const sig = state.placedProps.map((p) => `${p.uid}:${p.tx},${p.ty},${p.rotation},${p.location}`).join('|');
+    const sig = state.placedProps.map((p) => `${p.uid}:${p.tx},${p.ty},${p.rotation},${p.location}${isTreeProp(p) ? `:${treeYoung(p, state.day) ? 'y' : treeReady(p, state.day) ? 'r' : 'b'}` : ''}`).join('|');
     if (sig === this.placedSig) { this.placedGroup.children.forEach((c) => { c.visible = (c.userData.loc as string) === state.location; }); return; }
     this.placedSig = sig;
     this.placedGroup.clear();
@@ -808,13 +810,14 @@ export class World3D {
     this.poolDecals = this.poolDecals.filter((d) => d.seed < 100);
     this.fx.detach(this.placedGroup);
     for (const pr of state.placedProps) {
-      const obj = this.propFor(pr.itemId);
+      const tsp = treeSpeciesOf(pr.itemId);
+      const obj = tsp ? buildTree(tsp, treeYoung(pr, state.day) ? 'sapling' : treeReady(pr, state.day) ? 'ripe' : 'bare') : this.propFor(pr.itemId);
       const g = new THREE.Group();
       g.add(obj);
       g.position.set(pr.tx + 0.5, pr.location === 'peninsula' ? tileHeight(pr.tx, pr.ty) : 0, pr.ty + 0.5);
       g.rotation.y = -pr.rotation * (Math.PI / 2);
       g.userData.loc = pr.location;
-      const sh = makeBlobShadow(0.55, 0.38);
+      const sh = makeBlobShadow(tsp ? 0.9 : 0.55, 0.38);
       sh.position.y = 0.014;
       g.add(sh);
       const pb = ITEMS[pr.itemId]?.prop;
@@ -1125,7 +1128,8 @@ export class World3D {
     if (!pv) { if (this.ghost) this.ghost.obj.visible = false; return; }
     if (!this.ghost || this.ghost.id !== pv.itemId) {
       if (this.ghost) this.scene.remove(this.ghost.obj);
-      const obj = this.propFor(pv.itemId).clone(true);
+      const gsp = treeSpeciesOf(pv.itemId);
+      const obj = (gsp ? buildTree(gsp, 'ripe') : this.propFor(pv.itemId)).clone(true);
       obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = this.ghostMat; });
       const wrap = new THREE.Group();
       const body = new THREE.Group(); body.name = 'ghostBody'; body.add(obj);
