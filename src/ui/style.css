@@ -675,3 +675,19 @@ button.eldritch-btn:focus-visible, .chip-btn:focus-visible, .tool-btn:focus-visi
 /* Pass 9: atmospheric depth: the far edge of the rolling-log world dissolves into the sky colour */
 .sky-haze { position: absolute; left: 0; right: 0; top: 0; height: 30%; pointer-events: none; z-index: 2; opacity: var(--haze, 0);
   background: linear-gradient(to bottom, color-mix(in srgb, var(--sky, #b9c8cc) 85%, transparent) 0%, color-mix(in srgb, var(--sky, #b9c8cc) 45%, transparent) 40%, transparent 100%); transition: opacity 0.4s; }
+
+/* ---- Pass 10: multi-room Sanctum ---- */
+.room-banner { position: absolute; left: 50%; top: 36%; transform: translate(-50%, 6px); z-index: 19; pointer-events: none; text-align: center; background: rgba(18, 14, 10, 0.82); border: 1px solid #6d5a36; border-radius: 4px; padding: 6px 16px; max-width: 78vw; opacity: 0; transition: opacity 0.35s, transform 0.35s; }
+.room-banner.visible { opacity: 1; transform: translate(-50%, 0); }
+.room-banner b { display: block; color: #ffe2a2; font-size: 1.0rem; letter-spacing: 0.04em; }
+.room-banner span { display: block; color: #cdbf9a; font-size: 0.72rem; font-style: italic; margin-top: 2px; }
+.room-fade { position: absolute; inset: 0; z-index: 18; background: #0c0906; opacity: 0; pointer-events: none; }
+.room-fade.go { animation: roomfade 0.55s ease-out; }
+@keyframes roomfade { 0% { opacity: 0.7; } 100% { opacity: 0; } }
+.chip-row.room-target { margin: 4px 0 8px; align-items: center; }
+@media (max-height: 420px) {
+  .room-banner { top: 4px; left: auto; right: 60px; transform: translateY(-4px); padding: 3px 8px; max-width: 36vw; }
+  .room-banner.visible { transform: none; }
+  .room-banner b { font-size: 0.66rem; }
+  .room-banner span { font-size: 0.52rem; }
+}

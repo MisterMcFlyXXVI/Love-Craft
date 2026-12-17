@@ -177,11 +177,19 @@ export class SanctumFinishFx {
   private floor: THREE.Mesh | null = null;
   private walls: THREE.Mesh | null = null;
   private floorDefault = new THREE.Color('#ffffff');
+  private x0 = 1; private w = 12; private yBack = 2; private y0 = 3; private h = 9;
   private floorMap: THREE.Texture | null = null;
   private wallMap: THREE.Texture | null = null;
   private puddles: THREE.Mesh[] = [];
   private wallDefault = new THREE.Color('#c8a07a');
-  constructor(private root: THREE.Group, private W: number) { root.add(this.overlay); }
+  /** One instance per Sanctum room: `rect` is the room's floor rectangle, `look` its default floor / wall tints. */
+  constructor(private root: THREE.Group, private room: string, rect: { x0: number; y0: number; x1: number; y1: number }, look: { floor: string; wall: string }) {
+    this.x0 = rect.x0; this.w = rect.x1 - rect.x0 + 1; this.yBack = rect.y0; this.y0 = rect.y0 + 1; this.h = rect.y1 - rect.y0;
+    this.floorDefault.set(look.floor); this.wallDefault.set(look.wall);
+    root.add(this.overlay);
+  }
+  private fx(i: number, mul: number, salt: number): number { return this.x0 + 1.2 + (((i * salt) % 17) / 16) * (this.w - 2.4) * mul; }
+  private fz(i: number, salt: number): number { return this.y0 + 0.4 + (((i * salt) % 11) / 10) * (this.h - 1.6); }
 
   private eye(x: number, y: number, z: number, wall: boolean, seed: number, s: number): void {
     const g = new THREE.Group();
@@ -199,7 +207,7 @@ export class SanctumFinishFx {
     const sig = `${finish.floor}|${finish.wall}`;
     if (sig === this.sig) return;
     this.sig = sig;
-    if (!this.floor) { this.floor = this.root.getObjectByName('sanctum-floor') as THREE.Mesh | null; this.walls = this.root.getObjectByName('sanctum-walls') as THREE.Mesh | null; }
+    if (!this.floor) { this.floor = this.root.getObjectByName(`sanctum-floor-${this.room}`) as THREE.Mesh | null; this.walls = this.root.getObjectByName(`sanctum-walls-${this.room}`) as THREE.Mesh | null; }
     const fd = FINISH_BY_ID[finish.floor], wd = FINISH_BY_ID[finish.wall];
     const fm = this.floor?.material as THREE.MeshLambertMaterial | undefined;
     const wm = this.walls?.material as THREE.MeshLambertMaterial | undefined;
@@ -212,16 +220,16 @@ export class SanctumFinishFx {
     if (fd?.kind === 'weeping') {
       for (let i = 0; i < 12; i++) {
         const m = new THREE.Mesh(new THREE.CircleGeometry(0.2 + (i % 3) * 0.1, 8), basic('#9fb8d8', { transparent: true, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
-        m.rotation.x = -Math.PI / 2; m.position.set(2.2 + ((i * 41) % 19) * 0.46, 0.03, 3.4 + ((i * 29) % 9) * 0.62); m.userData.seed = i;
+        m.rotation.x = -Math.PI / 2; m.position.set(this.x0 + 1.2 + (((i * 41) % 19) / 18) * (this.w - 2.6), 0.03, this.fz(i, 29)); m.userData.seed = i;
         this.overlay.add(m); this.puddles.push(m);
       }
     }
-    if (fd?.kind === 'eyes') for (let i = 0; i < 14; i++) this.eye(2.2 + ((i * 37) % 17) * 0.52, 0, 3.2 + ((i * 53) % 11) * 0.6, false, i, 1);
-    if (wd?.kind === 'eyes') for (let i = 0; i < 12; i++) this.eye(1.6 + i * ((this.W - 3.2) / 11), 0.75 + ((i * 7) % 5) * 0.2, 2.02, true, i + 20, 0.85);
+    if (fd?.kind === 'eyes') for (let i = 0; i < 14; i++) this.eye(this.fx(i, 1, 37), 0, this.fz(i, 53), false, i, 1);
+    if (wd?.kind === 'eyes') for (let i = 0; i < 12; i++) this.eye(this.x0 + 0.6 + i * ((this.w - 1.2) / 11), 0.75 + ((i * 7) % 5) * 0.2, this.yBack + 0.02, true, i + 20, 0.85);
     if (wd?.kind === 'weeping') {
       for (let i = 0; i < 16; i++) {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 1), basic('#2a3a5a', { transparent: true, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-        m.position.set(1.4 + i * ((this.W - 2.8) / 15), 1.5, 2.02);
+        m.position.set(this.x0 + 0.4 + i * ((this.w - 0.8) / 15), 1.5, this.yBack + 0.02);
         m.userData.seed = i;
         this.overlay.add(m); this.streaks.push(m);
       }

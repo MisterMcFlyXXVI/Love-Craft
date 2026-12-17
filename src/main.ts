@@ -46,7 +46,7 @@ import {
 import { FishSim, SimEnv, SimEvent } from './state/fishSim';
 import { dateLabel, freezeClock, gameNowMs, resumeClock, ResumeReport, setClockTo, stepClock } from './state/clock';
 import { fmtDuration, forceTide, tideInfo, tideName, tideRemark, tideTable, TideInfo, WeatherInfo, weatherAt, weatherDrift, weatherName, weatherOutlook, weatherRemark, wxDebug } from './data/weather';
-import { CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, TideLevel, ToolId, WeatherKind, WorldPickup } from './types';
+import { RoomId, CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, TideLevel, ToolId, WeatherKind, WorldPickup } from './types';
 import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuide';
 import { renderExhibits } from './ui/exhibits';
 import { EXHIBITS, EXHIBIT_BY_ID, exhibitOf, ExhibitId } from './data/museum';
@@ -55,6 +55,7 @@ import { celestialNight, LESSONS, malakorGreeting, performanceOn, syncWisp, trac
 import { PIECE_BY_ID, pieceItemId } from './data/rosterItems';
 import { SEA_ALL_IDS } from './data/contentFauna';
 import { barkFor } from './data/banter';
+import { ARCHIVE_LINES, CELLAR_LINES, doorAt, doorOpen, DOORS, MANOR_FOR_TIER, ROOM_BY_ID, ROOM_SPOTS, roomNear, RoomSpot, roomUnlocked, ROOMS, setFinish } from './data/sanctumRooms';
 import { donationBanner, gatherMote, loadBait, malakorReply, nearMote, openInspectOwned, renderLedgerRoster, renderShop, rosterChoices, setShop, tickPerformance, toggleWear, Ui, visitorGreeting, curatorLineNow, setCuratorLine, forgeryCount } from './ui/rosterUi';
 
 const root = document.getElementById('app')!;
@@ -111,6 +112,8 @@ root.innerHTML = `
 
     <div class="grotto-vignette" id="grotto-vignette"></div>
     <div class="toast-banner" id="toast-banner"></div>
+    <div class="room-banner" id="room-banner"></div>
+    <div class="room-fade" id="room-fade"></div>
     <div class="context-prompt" id="context-prompt" style="display:none;"></div>
 
     <div class="fishing-hud" id="fishing-hud" style="display:none;">
@@ -624,6 +627,7 @@ function placePropAt(tx: number, ty: number): void {
     tx,
     ty,
     rotation: placementRotation,
+    ...(loc === 'sanctum' ? { room: roomNear(tx, ty) } : {}),
   });
   soundEngine.playSfx('place');
   const item = ITEMS[placementItemId];
@@ -664,6 +668,14 @@ function performContextAction(): void {
     }
   }
 
+  // Sanctum rooms: barred doorways and each room's own interaction
+  if (state.location === 'sanctum') {
+    const sp = spotNear();
+    if (sp) { useRoomSpot(sp); return; }
+    const ld = lockedDoorNear();
+    if (ld) { showToast(`The door to the ${ROOM_BY_ID[ld.to].name} is barred. Ask Broker Malakor to raise your Sanctum to the ${MANOR_FOR_TIER[ROOM_BY_ID[ld.to].tier]}.`); soundEngine.playSfx('scare'); return; }
+  }
+
   // Interior exits / specials
   if (state.location !== 'peninsula' && state.location !== 'grotto') {
     if (Math.hypot(state.playerX - (INTERIOR_EXIT_POS.tx + 0.5), state.playerY - (INTERIOR_EXIT_POS.ty + 0.5)) < 1.6) {
@@ -689,6 +701,7 @@ function performContextAction(): void {
       state.location = 'sanctum';
       state.playerX = INTERIOR_EXIT_POS.tx + 0.5;
       state.playerY = INTERIOR_EXIT_POS.ty - 0.8;
+      enterRoom('hall', true);
       showToast('Entered your Sanctum.');
       return;
     }
@@ -1101,6 +1114,91 @@ function updatePropEffects(dt: number): void {
   } else {
     whisperTimer = Math.max(whisperTimer, 6);
   }
+}
+
+// ---- Sanctum rooms (Pass 10) -------------------------------------------------
+let curRoom: RoomId = 'hall';
+let roomBannerTimer = 0;
+const roomBannerEl = document.getElementById('room-banner')!;
+const roomFadeEl = document.getElementById('room-fade')!;
+
+/** Fade + banner whenever the player crosses into another room (or steps in from outside). */
+function enterRoom(id: RoomId, silent = false): void {
+  curRoom = id;
+  if (silent) return;
+  const r = ROOM_BY_ID[id];
+  const first = !state.sanctum.visited.includes(id);
+  if (first) { state.sanctum.visited.push(id); saveState(state); }
+  roomBannerEl.innerHTML = `<b>${r.name}</b><span>${first ? r.blurb : ROOM_FLAVOUR(id)}</span>`;
+  roomBannerEl.classList.add('visible');
+  roomBannerTimer = first ? 3.6 : 2.2;
+  roomFadeEl.classList.remove('go'); void roomFadeEl.offsetWidth; roomFadeEl.classList.add('go');
+  soundEngine.playStep('wood');
+}
+function ROOM_FLAVOUR(id: RoomId): string {
+  const d = state.dread;
+  const calm: Record<RoomId, string> = { hall: 'Warm. The hearth ticks.', study: 'Paper rustles somewhere behind you.', kitchen: 'Something simmers that you did not put on.', bedchamber: 'The quilts look freshly turned back.', cellar: 'The cold has a direction.' };
+  const edge: Record<RoomId, string> = { hall: 'The hearth burns without sound.', study: 'The ledgers are open to your page.', kitchen: 'The pot is stirring itself, gently.', bedchamber: 'The bed is warm. You are not in it.', cellar: 'The chalk lines are brighter than they were.' };
+  return d >= 55 ? edge[id] : calm[id];
+}
+
+function tickRoom(dt: number): void {
+  if (state.location !== 'sanctum') return;
+  const r = roomNear(state.playerX, state.playerY, curRoom);
+  if (r !== curRoom) enterRoom(r);
+  if (roomBannerTimer > 0) { roomBannerTimer -= dt; if (roomBannerTimer <= 0) roomBannerEl.classList.remove('visible'); }
+  // each room has a mood: the kitchen and bedchamber soothe, the cellar slowly draws Dread up to a ceiling
+  const mo = ROOM_BY_ID[curRoom].mood;
+  if (mo.dread < 0) state.dread = Math.max(8, state.dread + dt * mo.dread);
+  else if (state.dread < (mo.dreadCap ?? 100)) state.dread = Math.min(100, state.dread + dt * mo.dread);
+  state.sanity = Math.max(0, Math.min(100, state.sanity + dt * mo.sanity));
+}
+
+function spotNear(): RoomSpot | null {
+  if (state.location !== 'sanctum') return null;
+  for (const sp of ROOM_SPOTS) {
+    if (!roomUnlocked(state.manorTier, sp.room)) continue;
+    if (Math.hypot(state.playerX - (sp.tx + 0.5), state.playerY - (sp.ty + 0.5)) < 1.7) return sp;
+  }
+  return null;
+}
+function lockedDoorNear(): ReturnType<typeof doorAt> {
+  if (state.location !== 'sanctum') return null;
+  for (const d of DOORS) {
+    if (!roomUnlocked(state.manorTier, d.from) || doorOpen(state.manorTier, d)) continue;
+    if (Math.hypot(state.playerX - (d.tx + 0.5), state.playerY - (d.ty + 0.5)) < 1.6) return d;
+  }
+  return null;
+}
+function useRoomSpot(sp: RoomSpot): void {
+  const done = state.sanctum.daily[sp.room] === state.day;
+  const pick = <T,>(a: T[]): T => a[(state.day + state.sanctum.visited.length) % a.length];
+  soundEngine.unlock();
+  if (sp.id === 'bed') { restInSanctum(); return; }
+  if (sp.id === 'lectern') {
+    if (done) { showToast('The page you read today has already closed itself.'); return; }
+    state.sanctum.daily.study = state.day;
+    state.sanity = Math.min(100, state.sanity + 4);
+    state.devotion += 1;
+    if (state.dread > 50) state.dread = Math.min(100, state.dread + 2);
+    showToast(`Archive: ${pick(ARCHIVE_LINES)} (+1 Devotion)`);
+    soundEngine.playSfx('place');
+  } else if (sp.id === 'larder') {
+    if (done) { showToast('The pot is empty. It looks pleased with itself.'); return; }
+    state.sanctum.daily.kitchen = state.day;
+    state.sanity = Math.min(100, state.sanity + 12);
+    state.dread = Math.max(8, state.dread - 6);
+    showToast('Brine broth: salty, warm, and faintly sung to. (+12 Sanity, -6 Dread)');
+    soundEngine.playSfx('pickup');
+  } else if (sp.id === 'circle') {
+    if (done) { showToast('The circle is quiet. It has what it wanted today.'); return; }
+    state.sanctum.daily.cellar = state.day;
+    state.devotion += 3;
+    state.dread = Math.min(100, state.dread + 4);
+    showToast(`${pick(CELLAR_LINES)} (+3 Devotion, +4 Dread)`);
+    soundEngine.playSfx('choir');
+  }
+  saveState(state);
 }
 
 function restInSanctum(): void {
@@ -2089,6 +2187,10 @@ function updateHud(): void {
     } else if (Math.hypot(state.playerX - (WORKBENCH_POS.tx + 0.5), state.playerY - (WORKBENCH_POS.ty + 0.5)) < 1.7) {
       prompt = 'Press E / Click to use Crafting Workbench';
     }
+  } else if (state.location === 'sanctum' && spotNear()) {
+    prompt = spotNear()!.prompt;
+  } else if (state.location === 'sanctum' && lockedDoorNear()) {
+    prompt = `Locked: needs the ${MANOR_FOR_TIER[ROOM_BY_ID[lockedDoorNear()!.to].tier]} (E)`;
   } else if (Math.hypot(state.playerX - (INTERIOR_EXIT_POS.tx + 0.5), state.playerY - (INTERIOR_EXIT_POS.ty + 0.5)) < 1.6) {
     prompt = 'Press E / Click to exit to Peninsula';
   } else if (
@@ -2190,7 +2292,7 @@ function tick(now: number): void {
       state.sanity = Math.max(0, Math.min(100, state.sanity - dt * wd.sanity));
     }
     if (state.location === 'sanctum') {
-      state.dread = Math.max(8, state.dread - dt * 0.35);
+      tickRoom(dt);
     } else if (state.location === 'grotto' && !activeModal) {
       // the weight of the water: Dread creeps up the longer you stay, and eases at the foot of the stairs
       grottoSecs += dt;
@@ -2426,6 +2528,24 @@ requestAnimationFrame(tick);
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
     if (q.has('tier')) state.manorTier = Math.max(0, Math.min(2, Number(q.get('tier')))) as 0 | 1 | 2;
+    if (q.has('room')) {
+      const rid = String(q.get('room')) as RoomId;
+      const def = ROOMS.find((r) => r.id === rid);
+      if (def) {
+        state.manorTier = Math.max(state.manorTier, def.tier) as 0 | 1 | 2;
+        state.location = 'sanctum';
+        state.playerX = px ?? (def.x0 + def.x1 + 1) / 2;
+        state.playerY = py ?? (def.y0 + def.y1) / 2 + 1;
+        enterRoom(rid, true);
+      }
+    }
+    if (q.has('roomfinish')) {
+      // roomfinish=study:floorId:wallId;cellar::wallId  (empty id = default)
+      for (const part of String(q.get('roomfinish')).split(';')) {
+        const [rid, fl, wl] = part.split(':');
+        if (ROOMS.some((r) => r.id === rid)) { setFinish(state, rid as RoomId, 'floor', fl ?? ''); setFinish(state, rid as RoomId, 'wall', wl ?? ''); }
+      }
+    }
     const season = q.get('season');
     if (season && (SEASON_ORDER as string[]).includes(season)) setSeason(state, season as Season);
     if (q.has('rod')) state.rodTier = Math.max(0, Math.min(2, Number(q.get('rod')))) as 0 | 1 | 2;
@@ -2438,7 +2558,7 @@ requestAnimationFrame(tick);
       for (const part of String(q.get('props')).split(';')) {
         const [id, pos] = part.split('@'); const [tx, ty, rot] = (pos ?? '').split('.').map(Number);
         if (ITEMS[id] && Number.isFinite(tx) && Number.isFinite(ty)) {
-          state.placedProps.push({ uid: `dbg_${state.placedProps.length}`, itemId: id, location: state.location === 'sanctum' ? 'sanctum' : 'peninsula', tx, ty, rotation: ((rot || 0) % 4) as 0 | 1 | 2 | 3 });
+          state.placedProps.push({ uid: `dbg_${state.placedProps.length}`, itemId: id, location: state.location === 'sanctum' ? 'sanctum' : 'peninsula', tx, ty, rotation: ((rot || 0) % 4) as 0 | 1 | 2 | 3, ...(state.location === 'sanctum' ? { room: roomNear(tx, ty) } : {}) });
         }
       }
     }

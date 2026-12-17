@@ -2,6 +2,7 @@ import { ITEMS, NPCS } from '../data/catalog';
 import { carveSectors, NODES, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
 import { isGrottoWalkable } from '../data/grotto';
 import { defaultRoster, normalizeRoster } from '../data/roster';
+import { defaultSanctum, doorAt, doorOpen, HALL_EXIT_TILE, isFixture, normalizeSanctum, roomAt, roomUnlocked, DOORS } from '../data/sanctumRooms';
 import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import { SEA_SHORE_DEFS } from '../data/contentFauna';
 import { getTideLevel, tideIn, weatherAt } from '../data/weather';
@@ -19,7 +20,7 @@ import {
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
 /** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery; v8 adds the real-time clock anchor. Older saves load fine: every new field has a default. */
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 export { getTideLevel };
 
 export type TileKind =
@@ -228,8 +229,11 @@ export function isTileWalkable(
 ): boolean {
   if (loc === 'grotto') return isGrottoWalkable(state, tx, ty);
   if (loc === 'sanctum') {
-    if (tx < 1 || tx >= INTERIOR_W - 1 || ty < 2 || ty >= INTERIOR_H) return false;
-    if (ty === INTERIOR_H - 1 && tx !== INTERIOR_EXIT_POS.tx) return false;
+    if (tx === HALL_EXIT_TILE.tx && ty === HALL_EXIT_TILE.ty) return true;
+    const door = doorAt(tx, ty);
+    if (door) return doorOpen(state.manorTier, door);
+    const room = roomAt(tx, ty);
+    if (!room || !roomUnlocked(state.manorTier, room) || isFixture(tx, ty)) return false;
     const blockedByProp = state.placedProps.some(
       (p) => p.location === 'sanctum' && p.tx === tx && p.ty === ty && !ITEMS[p.itemId]?.prop?.rug
     );
@@ -281,8 +285,9 @@ export function canPlaceProp(state: SaveState, loc: SceneLocation, tx: number, t
     if (NPCS.find((d) => d.id === id)?.homeLocation === loc && n.tx === tx && n.ty === ty) return false;
   }
   if (loc === 'sanctum') {
-    // keep the doorway and the tile in front of it clear
-    return !(Math.abs(tx - INTERIOR_EXIT_POS.tx) <= 0 && ty >= INTERIOR_EXIT_POS.ty - 1);
+    // keep the front door, every doorway and the tiles either side of them clear
+    if (tx === INTERIOR_EXIT_POS.tx && ty >= INTERIOR_EXIT_POS.ty - 1) return false;
+    return !DOORS.some((d) => (d.axis === 'x' ? Math.abs(tx - d.tx) <= 1 && ty === d.ty : Math.abs(ty - d.ty) <= 1 && tx === d.tx));
   }
   const tile = PENINSULA_GRID[ty][tx];
   if (tile === 'shallow_water' || tile === 'channel' || tile === 'plank' || tile === 'bridge_gap' || tile === 'incline_gap') return false;
@@ -325,7 +330,7 @@ export function createInitialState(): SaveState {
     { uid: 'init_lantern_1', itemId: 'sunken_lantern', location: 'peninsula', tx: 16, ty: 12, rotation: 0 },
     { uid: 'init_lantern_2', itemId: 'sunken_lantern', location: 'peninsula', tx: 19, ty: 14, rotation: 0 },
     { uid: 'init_idol_1', itemId: 'sunken_idol', location: 'peninsula', tx: 17, ty: 3, rotation: 0 },
-    { uid: 'init_chair_1', itemId: 'warped_armchair', location: 'sanctum', tx: 4, ty: 5, rotation: 1 },
+    { uid: 'init_chair_1', itemId: 'warped_armchair', location: 'sanctum', tx: 4, ty: 5, rotation: 1, room: 'hall' },
   ];
 
   return {
@@ -368,8 +373,14 @@ export function createInitialState(): SaveState {
     projects: {},
     grottoVisits: 0,
     roster: defaultRoster(),
+    sanctum: defaultSanctum(),
     clock: defaultClock(1),
   };
+}
+
+function stampRoom(p: PlacedProp): PlacedProp {
+  if (p.location !== 'sanctum') return p;
+  return { ...p, room: p.room ?? roomAt(p.tx, p.ty) ?? 'hall' };
 }
 
 export function loadState(): SaveState {
@@ -383,7 +394,8 @@ export function loadState(): SaveState {
       ...parsed,
       inventory: { ...base.inventory, ...(parsed.inventory ?? {}) },
       npcs: { ...base.npcs, ...(parsed.npcs ?? {}) },
-      placedProps: Array.isArray(parsed.placedProps) ? parsed.placedProps : base.placedProps,
+      // v8 -> v9: every prop already in the single-room Sanctum now belongs to the Main Hall
+      placedProps: Array.isArray(parsed.placedProps) ? parsed.placedProps.map(stampRoom) : base.placedProps,
       donations: Array.isArray(parsed.donations) ? parsed.donations : base.donations,
       // v1 -> v2 migration: new fields fall back to their defaults
       version: SAVE_VERSION,
@@ -402,6 +414,8 @@ export function loadState(): SaveState {
       grottoVisits: typeof parsed.grottoVisits === 'number' ? parsed.grottoVisits : 0,
       // v6 -> v7 migration: the special-NPC roster block
       roster: normalizeRoster(parsed.roster),
+      // v8 -> v9 migration: per-room Sanctum block (the old single room is the Main Hall)
+      sanctum: normalizeSanctum(parsed.sanctum),
       // v7 -> v8 migration: real-time clock anchor (an old save continues from its own day, on today's date)
       clock: normalizeClock(parsed.clock, typeof parsed.day === 'number' ? parsed.day : 1),
     };
