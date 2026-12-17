@@ -226,4 +226,10 @@ export interface SaveState {
   blueprints: string[];
   /** v4: sector ids the player has set foot in. */
   discovered: string[];
+  /** v5: Pass 4 - villager gifts / errands / friendship milestones, rotating visitors, community projects. */
+  giftDay: Record<string, number>;
+  errandDone: Record<string, number>;
+  milestones: string[];
+  visitors: Record<string, { step: number; lastTrade: number; lastService: number }>;
+  projects: Record<string, number>;
 }

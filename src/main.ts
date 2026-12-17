@@ -4,6 +4,9 @@ import { ITEMS, NPCS, RECIPES } from './data/catalog';
 import { RECIPE_TABS, rollBugDrops, rollFishDrops } from './data/craftCatalog';
 import { AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
 import { LANDMARKS, NODES, sectorAt, WorldNode } from './data/worldMap';
+import { ARCHETYPE_LABEL, errandFor, giftLevel, GIFT_AFFINITY, greetingFor, MILESTONES, moodOf, MOOD_LABEL, PROFILES, spotOf } from './data/villagers';
+import { CURIO_BUYS, curioStock, daysUntil, isVisitorHere, LAMPLIGHTER_WARD, MARROW_STEPS, progressOf, VISITORS, VISITOR_BY_ID, visitorsPresent } from './data/visitors';
+import { PROJECTS, PROJECT_BY_ID, projectDone } from './data/projects';
 import { planTraverse, TraversePlan } from './state/traversal';
 import { DAYS_PER_SEASON, FISH_BY_ID, ROD_NAMES, SEASON_INFO, SEASON_ORDER } from './data/fishCatalog';
 import { RenderContext, World3D } from './render3d/world3d';
@@ -39,7 +42,7 @@ import {
   WORKBENCH_POS,
 } from './state/gameState';
 import { FishSim, SimEnv, SimEvent } from './state/fishSim';
-import { CatchResult, ChoreType, LurkerEntity, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, ToolId, WorldPickup } from './types';
+import { CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, ToolId, WorldPickup } from './types';
 import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuide';
 import { PortraitOverlay } from './ui/portraitCanvas';
 
@@ -84,6 +87,7 @@ root.innerHTML = `
         <button class="eldritch-btn" id="btn-inv">Bag (I)</button>
         <button class="eldritch-btn" id="btn-craft">Craft (C)</button>
         <button class="eldritch-btn" id="btn-museum">Reliquary (M)</button>
+        <button class="eldritch-btn" id="btn-ledger">Ledger (L)</button>
         <button class="eldritch-btn" id="btn-sigil">Sigil (Q)</button>
         <button class="eldritch-btn" id="btn-mute">Mute</button>
         <button class="eldritch-btn" id="btn-save">Save</button>
@@ -182,7 +186,9 @@ let stepAccum = 0;
 let lastSpawnCheck = 0;
 let placementItemId: string | null = null;
 let placementRotation: 0 | 1 | 2 | 3 = 0;
-let activeModal: 'inventory' | 'craft' | 'museum' | null = null;
+let activeModal: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | null = null;
+let giftTarget = '';
+let lastVisitors = '__init';
 let lastSeason: Season | null = null;
 
 const history: Array<{ x: number; y: number; t: number; facing: number }> = [];
@@ -310,6 +316,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === '6') selectTool('axe');
   else if (k === 'i') openModal('inventory');
   else if (k === 'c') openModal('craft');
+  else if (k === 'l') openModal('ledger');
   else if (k === 'm') { museumTab = 'donate'; openModal('museum'); }
   else if (k === 'g') { museumTab = 'fish'; openModal('museum'); }
   else if (k === 't') advanceSeason();
@@ -403,6 +410,7 @@ document.querySelectorAll<HTMLButtonElement>('.tool-btn[data-tool]').forEach((bt
 });
 document.getElementById('btn-inv')!.addEventListener('click', () => openModal('inventory'));
 document.getElementById('btn-craft')!.addEventListener('click', () => openModal('craft'));
+document.getElementById('btn-ledger')!.addEventListener('click', () => openModal('ledger'));
 document.getElementById('btn-museum')!.addEventListener('click', () => { museumTab = 'donate'; openModal('museum'); });
 document.getElementById('btn-sigil')!.addEventListener('click', () => triggerElderSigil());
 document.getElementById('btn-mute')!.addEventListener('click', () => {
@@ -587,13 +595,11 @@ function performContextAction(): void {
     if (nearGrotto()) { examineGrotto(); return; }
   }
 
-  // Talk to nearby NPC
-  for (const def of NPCS) {
+  // Talk to nearby NPC (villagers idle around their home, visitors stand at their spot while they are in town)
+  for (const def of liveNpcs()) {
     if (def.homeLocation !== state.location) continue;
-    const rt = state.npcs[def.id];
-    const nx = (rt ? rt.tx : def.tx) + 0.5;
-    const ny = (rt ? rt.ty : def.ty) + 0.5;
-    if (Math.hypot(state.playerX - nx, state.playerY - ny) < 2.0) {
+    const sp = npcSpot(def);
+    if (Math.hypot(state.playerX - sp.x, state.playerY - sp.z) < 2.0) {
       openDialogue(def.id);
       return;
     }
@@ -770,10 +776,11 @@ function nearGrotto(): boolean {
 function examineGrotto(): void {
   const t = ownedToolTiers();
   const ck = (ok: boolean, label: string): string => `${ok ? '[x]' : '[ ]'} ${label}`;
+  if (projectDone(state, 'abyssal_seal')) { showToast('The seal is broken. Cold light breathes from the mouth. The Abyssal Grotto will open in a later vigil.'); soundEngine.playSfx('choir'); return; }
   const ready = t.net >= 2 && t.shovel >= 2 && t.axe >= 2;
   showToast(
     `The sealed grotto breathes with the tide. ${ck(t.net >= 2, NET_TIERS[2].name)}  ${ck(t.shovel >= 2, SHOVEL_NAMES[2])}  ${ck(t.axe >= 2, AXE_NAMES[2])}` +
-    (ready ? ' The seal stirs... the Abyssal Grotto will open in a later vigil.' : ' Master all three to wake the seal.'));
+    (ready ? ' The seal stirs. Fund "Unseal the Abyssal Grotto" at the Village Ledger (L).' : ' Master all three to wake the seal.'));
   soundEngine.playSfx(ready ? 'choir' : 'scare');
 }
 function gatherPrompt(): string {
@@ -977,32 +984,250 @@ function handleSimEvents(events: SimEvent[]): void {
   }
 }
 
-function openDialogue(npcId: string): void {
-  const def = NPCS.find((n) => n.id === npcId);
+function npcSpot(def: NpcDef): { x: number; z: number } {
+  const v = VISITOR_BY_ID[def.id];
+  if (v) return v.spot;
+  const rt = state.npcs[def.id];
+  const sp = spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay);
+  return { x: sp.x, z: sp.z };
+}
+/** Villagers plus whichever visitors are in town right now. */
+function liveNpcs(): NpcDef[] { return [...NPCS, ...visitorsPresent(state, state.minuteOfDay)]; }
+
+function findNpc(id: string): NpcDef | undefined { return NPCS.find((n) => n.id === id) ?? VISITOR_BY_ID[id]; }
+
+function openDialogue(npcId: string, override?: string): void {
+  const def = findNpc(npcId);
   if (!def) return;
   const rt = state.npcs[npcId];
   activeDialogueNpcId = npcId;
+  const prof = PROFILES[npcId];
 
-  const highDread = state.dread >= 50;
-  if (npcId === 'malakor') {
-    dlgFullText = highDread
-      ? 'The tide remembers every debt in bone and salt. Shall we settle your Manor expansion or peninsula passage?'
+  if (override) dlgFullText = override;
+  else if (!prof) {
+    dlgFullText = npcId === 'marrow'
+      ? (progressOf(state, 'marrow').step < MARROW_STEPS.length ? `${MARROW_STEPS[progressOf(state, 'marrow').step].title}: ${MARROW_STEPS[progressOf(state, 'marrow').step].ask}` : def.wantText)
       : def.wantText;
-  } else if (npcId === 'mordecai') {
-    dlgFullText = `The Reliquary holds ${state.donations.length} preserved specimens. ${def.wantText}`;
-  } else if (rt.fulfilledToday) {
-    dlgFullText = highDread
-      ? 'Do you hear the floorboards breathing beneath us? Our chores are already underway...'
-      : `Thank you for today's gift, Groundskeeper. Current chore: ${rt.chore}.`;
   } else {
-    dlgFullText = def.wantText;
+    let t = greetingFor(state, npcId);
+    if (npcId === 'mordecai') t = `The Reliquary holds ${state.donations.length} preserved specimens. ${t}`;
+    const er = errandFor(state, npcId, (id) => ITEMS[id].name);
+    if (!rt.fulfilledToday) t += ` ${def.wantText}`;
+    if (er && state.errandDone[npcId] !== state.day) t += ` Request: ${er.text}`;
+    dlgFullText = t;
   }
 
   dlgShownChars = 0;
   dlgCharTimer = 0;
-  document.getElementById('dlg-speaker')!.textContent = `${def.name} — ${def.title}`;
+  const meta = prof ? ` · ${ARCHETYPE_LABEL[prof.archetype].split(' / ')[0]} · ${MOOD_LABEL[moodOf(state, npcId)]}` : ` · ${(def as typeof VISITORS[number]).role}`;
+  document.getElementById('dlg-speaker')!.innerHTML = `${def.name} — ${def.title}<span class="dlg-meta">${meta}</span>`;
   dialogueBoxEl.style.display = 'flex';
   renderDialogueChoices(def.id);
+}
+
+// ---------------------------------------------------------------- Pass 4: gifts, errands, friendship milestones
+function checkMilestones(npcId: string): void {
+  const aff = state.npcs[npcId]?.affinity ?? 0;
+  for (const m of MILESTONES) {
+    if (m.npcId !== npcId || aff < m.affinity || state.milestones.includes(m.id)) continue;
+    state.milestones.push(m.id);
+    for (const [id, q] of m.items ?? []) addItem(state, id, q);
+    if (m.blueprint && !state.blueprints.includes(m.blueprint)) state.blueprints.push(m.blueprint);
+    const what = [...(m.items ?? []).map(([id, q]) => `${q}x ${ITEMS[id].name}`), m.blueprint ? 'a blueprint' : ''].filter(Boolean).join(' + ');
+    showToast(`Friendship deepens! ${m.text} (+${what})`);
+    soundEngine.playSfx('fanfare');
+  }
+}
+
+function giveGift(npcId: string, itemId: string): void {
+  if (state.giftDay[npcId] === state.day) { showToast('They already got a gift from you today.'); return; }
+  if (!removeItem(state, itemId, 1)) return;
+  const lvl = giftLevel(npcId, itemId, ITEMS[itemId].category);
+  const rt = state.npcs[npcId];
+  let gain = GIFT_AFFINITY[lvl];
+  if (moodOf(state, npcId) === 'fervent' && gain > 0) gain += 1;
+  rt.affinity = Math.max(0, rt.affinity + gain);
+  state.giftDay[npcId] = state.day;
+  if (lvl === 'loved') state.devotion += 3; else if (lvl === 'liked') state.devotion += 1;
+  soundEngine.playSfx(lvl === 'disliked' ? 'scare' : lvl === 'loved' ? 'fanfare' : 'pickup');
+  checkMilestones(npcId);
+  saveState(state);
+  closeModal();
+  openDialogue(npcId, `${PROFILES[npcId].react[lvl]} (${lvl === 'disliked' ? 'Affinity -1' : `Affinity +${gain}`})`);
+}
+
+function deliverErrand(npcId: string): boolean {
+  const e = errandFor(state, npcId, (id) => ITEMS[id].name);
+  if (!e || state.errandDone[npcId] === state.day) return false;
+  if ((state.inventory[e.itemId] ?? 0) < e.qty) { showToast(`You need ${e.qty} ${ITEMS[e.itemId].name}.`); return false; }
+  removeItem(state, e.itemId, e.qty);
+  state.teeth += e.teeth; state.pearls += e.pearls; state.devotion += e.devotion;
+  for (const [id, q] of e.extra) addItem(state, id, q);
+  state.npcs[npcId].affinity += 2;
+  state.errandDone[npcId] = state.day;
+  soundEngine.playSfx('craft');
+  showToast(`Request done: +${e.teeth} Teeth${e.pearls ? `, +${e.pearls} Pearl` : ''}, +${e.devotion} Devotion, +2 affinity${e.extra.length ? `, +${e.extra.map(([id, q]) => `${q} ${ITEMS[id].name}`).join(', ')}` : ''}.`);
+  checkMilestones(npcId);
+  saveState(state);
+  return true;
+}
+
+function renderGiftPicker(): void {
+  const def = findNpc(giftTarget);
+  modalTitle.textContent = `Give ${def?.name ?? 'someone'} a gift`;
+  const done = state.giftDay[giftTarget] === state.day;
+  const note = document.createElement('p');
+  note.textContent = done ? 'They have already had a gift today.' : 'Pick one item. Every villager has loves, likes and things they would rather not see again.';
+  modalContent.appendChild(note);
+  const grid = document.createElement('div');
+  grid.className = 'grid-cards';
+  for (const [id, qty] of Object.entries(state.inventory)) {
+    const d = ITEMS[id];
+    if (!d || qty <= 0 || d.category === 'tool' || d.placeable) continue;
+    const card = document.createElement('div');
+    card.className = 'card-tile';
+    card.innerHTML = `<div><strong>${d.name}</strong> ×${qty}</div>`;
+    const b = document.createElement('button');
+    b.className = 'eldritch-btn primary';
+    b.textContent = 'Give';
+    b.disabled = done;
+    b.addEventListener('click', () => giveGift(giftTarget, id));
+    card.appendChild(b);
+    grid.appendChild(card);
+  }
+  if (!grid.children.length) note.textContent = 'Your satchel has nothing giftable.';
+  modalContent.appendChild(grid);
+}
+
+// ---------------------------------------------------------------- Pass 4: the Village Ledger (requests, visitors, community projects)
+function contributeProject(id: string): void {
+  const pj = PROJECT_BY_ID[id];
+  const step = state.projects[id] ?? 0;
+  const st = pj.steps[step];
+  if (!st || pj.locked(state)) return;
+  if (st.need.some(([it, q]) => (state.inventory[it] ?? 0) < q) || state.teeth < (st.teeth ?? 0)) { showToast('You are missing materials for this step.'); return; }
+  for (const [it, q] of st.need) removeItem(state, it, q);
+  state.teeth -= st.teeth ?? 0;
+  state.projects[id] = step + 1;
+  soundEngine.playSfx('craft');
+  if (step + 1 >= pj.steps.length) {
+    const dev = id === 'causeway_lamps' ? 15 : id === 'tidewatch_obelisk' ? 30 : 50;
+    state.devotion += dev;
+    if (id === 'tidewatch_obelisk' && !state.blueprints.includes('grave_shovel')) state.blueprints.push('grave_shovel');
+    flashIntensity = 0.7;
+    soundEngine.playSfx('fanfare');
+    showToast(`${pj.name} complete! ${pj.reward}`);
+  } else showToast(`${pj.name}: "${st.label}" done (${step + 1}/${pj.steps.length}).`);
+  saveState(state);
+  renderLedger();
+}
+
+function renderLedger(): void {
+  modalTitle.textContent = 'Village Ledger';
+  const keep = modalContent.scrollTop;
+  modalContent.innerHTML = '';
+  const h = (t: string): void => { const e = document.createElement('h3'); e.className = 'ledger-h'; e.textContent = t; modalContent.appendChild(e); };
+  const card = (html: string, cls = ''): HTMLDivElement => { const c = document.createElement('div'); c.className = `card-tile craft-card ${cls}`; c.innerHTML = html; modalContent.appendChild(c); return c; };
+  const btn = (parent: HTMLElement, label: string, fn: () => void, primary = true, disabled = false): void => {
+    const b = document.createElement('button'); b.className = `eldritch-btn${primary ? ' primary' : ''}`; b.textContent = label; b.disabled = disabled; b.addEventListener('click', fn); parent.appendChild(b);
+  };
+  const itemTags = (need: Array<[string, number]>): string => need.map(([id, q]) => { const have = state.inventory[id] ?? 0; return `<span class="ing${have >= q ? " ok" : " short"}">${ITEMS[id].name} ${Math.min(have, q)}/${q}</span>`; }).join(' ');
+
+  h(`Today's Requests (Day ${state.day})`);
+  for (const def of NPCS) {
+    const prof = PROFILES[def.id];
+    const e = errandFor(state, def.id, (id) => ITEMS[id].name);
+    if (!prof || !e) continue;
+    const done = state.errandDone[def.id] === state.day;
+    const mood = moodOf(state, def.id);
+    const aff = state.npcs[def.id]?.affinity ?? 1;
+    const c = card(`<div><strong>${def.name}</strong> <span class="dim">${ARCHETYPE_LABEL[prof.archetype]} · ${MOOD_LABEL[mood]} · Affinity ${aff}</span><div class="dim">${done ? 'Request fulfilled today. Thank you.' : e.text}</div>${done ? '' : `<div>${itemTags([[e.itemId, e.qty]])} <span class="dim">+${e.teeth}T${e.pearls ? ` +${e.pearls}P` : ''}</span></div>`}</div>`, done ? 'ready' : '');
+    if (!done) btn(c, 'Deliver', () => { if (deliverErrand(def.id)) renderLedger(); }, true, (state.inventory[e.itemId] ?? 0) < e.qty);
+  }
+
+  h('Visitors');
+  for (const v of VISITORS) {
+    const here = isVisitorHere(state, v.id, state.minuteOfDay);
+    const du = daysUntil(state, v.id);
+    const finished = v.id === 'marrow' && progressOf(state, 'marrow').step >= MARROW_STEPS.length;
+    const status = finished ? 'His keepsakes are home. He has sailed on.' : here ? '<b class="ok">Here now.</b>' : du === 0 ? 'Later today.' : du === 99 ? 'Not expected.' : `Next visit in ${du} day${du === 1 ? '' : 's'}.`;
+    card(`<div><strong>${v.name}</strong> <span class="dim">${v.role}</span><div class="dim">${v.arrivalHint}</div><div>${status}</div></div>`, here ? 'ready' : '');
+  }
+
+  h('Community Projects');
+  for (const pj of PROJECTS) {
+    const step = state.projects[pj.id] ?? 0;
+    const done = projectDone(state, pj.id);
+    const lock = pj.locked(state);
+    const dots = pj.steps.map((_, i) => (i < step ? '●' : '○')).join(' ');
+    const st = pj.steps[step];
+    let body = `<div><strong>${pj.name}</strong> <span class="dim">${dots}</span><div class="dim">${pj.blurb}</div><div class="dim">Reward: ${pj.reward}</div>`;
+    if (done) body += '<div><b class="ok">Complete.</b></div>';
+    else if (lock) body += `<div class="miss">${lock}</div>`;
+    else if (st) body += `<div><b>Step ${step + 1}: ${st.label}</b></div><div>${itemTags(st.need)}${st.teeth ? ` <span class="ing${state.teeth >= st.teeth ? " ok" : " short"}">${st.teeth} Teeth</span>` : ''}</div>`;
+    body += '</div>';
+    const c = card(body, done ? 'ready' : lock ? 'locked' : '');
+    if (!done && !lock && st) btn(c, 'Contribute', () => contributeProject(pj.id), true, st.need.some(([it, q]) => (state.inventory[it] ?? 0) < q) || state.teeth < (st.teeth ?? 0));
+  }
+  modalContent.scrollTop = keep;
+}
+
+/** Visitor dialogue: trader stock, the castaway's three keepsakes, the Lamplighter's ward. */
+function visitorChoices(npcId: string, mkBtn: (label: string, fn: () => void, primary?: boolean) => void): void {
+  const prog = progressOf(state, npcId);
+  const store = (): void => { state.visitors[npcId] = prog; saveState(state); };
+  if (npcId === 'quillon') {
+    for (const c of curioStock(state.day)) {
+      mkBtn(`Buy ${ITEMS[c.id].name} (${c.price} Teeth)`, () => {
+        if (state.teeth < c.price) { showToast(`Need ${c.price} Teeth.`); return; }
+        state.teeth -= c.price; addItem(state, c.id, 1); soundEngine.playSfx('pickup'); store(); openDialogue(npcId, `A fine eye! ${ITEMS[c.id].name} is yours. No refunds, only regrets.`);
+      }, true);
+    }
+    for (const id of CURIO_BUYS) {
+      if ((state.inventory[id] ?? 0) <= 0) continue;
+      const pay = ITEMS[id].valueTeeth * 2;
+      mkBtn(`Sell ${ITEMS[id].name} (+${pay} Teeth)`, () => {
+        if (!removeItem(state, id, 1)) return;
+        state.teeth += pay; soundEngine.playSfx('pickup'); store(); openDialogue(npcId, 'Delicious provenance! I shall tell people it belonged to a duke.');
+      });
+    }
+  } else if (npcId === 'marrow') {
+    const st = MARROW_STEPS[prog.step];
+    if (st) {
+      const need = st.need.map(([id, q]) => `${q} ${ITEMS[id].name} (${Math.min(state.inventory[id] ?? 0, q)}/${q})`).join(', ');
+      mkBtn(`Hand over: ${need}`, () => {
+        if (st.need.some(([id, q]) => (state.inventory[id] ?? 0) < q)) { showToast(`Still needed: ${need}`); return; }
+        for (const [id, q] of st.need) removeItem(state, id, q);
+        state.teeth += st.teeth; state.pearls += st.pearls; state.devotion += st.devotion;
+        for (const [id, q] of st.items ?? []) addItem(state, id, q);
+        if (st.blueprint && !state.blueprints.includes(st.blueprint)) state.blueprints.push(st.blueprint);
+        prog.step += 1; store();
+        soundEngine.playSfx('fanfare');
+        const last = prog.step >= MARROW_STEPS.length;
+        showToast(`${st.title} returned: +${st.teeth} Teeth${st.pearls ? `, +${st.pearls} Pearls` : ''}${st.blueprint ? ', Vaulting Pole plans' : ''}.`);
+        openDialogue(npcId, `${st.thanks}${last ? ' ...I think I can leave now. The water is quiet.' : ` Next: ${MARROW_STEPS[prog.step].title}.`}`);
+      }, true);
+    }
+  } else if (npcId === 'lamplighter') {
+    const night = state.minuteOfDay < 300 ? state.day - 1 : state.day;
+    mkBtn(prog.lastService === night ? 'Wards already set tonight' : 'Sit by the lantern (ward)', () => {
+      if (prog.lastService === night) { showToast('The ward holds until the next night.'); return; }
+      prog.lastService = night; store();
+      state.dread = Math.max(0, state.dread + LAMPLIGHTER_WARD.dread);
+      state.sanity = Math.min(100, state.sanity + LAMPLIGHTER_WARD.sanity);
+      state.devotion += LAMPLIGHTER_WARD.devotion;
+      soundEngine.playSfx('choir'); flashIntensity = 0.35;
+      openDialogue(npcId, 'There. Nothing looks at you from the dark that I have not already named. Breathe.');
+    }, prog.lastService !== night);
+    mkBtn('Trade 1 Pearl for a Brine Tonic', () => {
+      if (state.pearls < 1) { showToast('Need 1 Pearl.'); return; }
+      state.pearls -= 1; addItem(state, 'brine_tonic', 1); soundEngine.playSfx('craft'); store(); openDialogue(npcId, 'Salt for the nerves. Drink it slowly.');
+    });
+    mkBtn('Ask about the sealed grotto', () => {
+      const unsealed = projectDone(state, 'abyssal_seal');
+      openDialogue(npcId, unsealed ? 'The mouth is open now. It will not stay patient. Bring more light than you think you need.' : 'It is a door, not a wound. Three offerings: sight, an egg, a name. The Ledger knows the order. Ask it when your tools are sharp.');
+    });
+  }
 }
 
 function renderDialogueText(): void {
@@ -1010,7 +1235,7 @@ function renderDialogueText(): void {
 }
 
 function renderDialogueChoices(npcId: string): void {
-  const def = NPCS.find((n) => n.id === npcId)!;
+  const def = findNpc(npcId)!;
   const rt = state.npcs[npcId];
   const container = document.getElementById('dlg-choices')!;
   container.innerHTML = '';
@@ -1023,6 +1248,17 @@ function renderDialogueChoices(npcId: string): void {
     container.appendChild(b);
   };
 
+  if (!rt) { visitorChoices(npcId, mkBtn); mkBtn('Leave', closeDialogue); return; }
+
+  {
+    const er = errandFor(state, npcId, (id) => ITEMS[id].name);
+    if (er && state.errandDone[npcId] !== state.day) {
+      const have = Math.min(state.inventory[er.itemId] ?? 0, er.qty);
+      mkBtn(`Request: ${er.qty} ${ITEMS[er.itemId].name} (${have}/${er.qty})`, () => { if (deliverErrand(npcId)) openDialogue(npcId, 'Exactly right. You are good at this.'); }, have >= er.qty);
+    }
+    mkBtn(state.giftDay[npcId] === state.day ? 'Gift (given today)' : 'Give a Gift...', () => { giftTarget = npcId; closeDialogue(); openModal('gift'); });
+  }
+
   if (!rt.fulfilledToday) {
     const have = state.inventory[def.wantItemId] ?? 0;
     const itemName = ITEMS[def.wantItemId].name;
@@ -1033,6 +1269,7 @@ function renderDialogueChoices(npcId: string): void {
       }
       rt.fulfilledToday = true;
       rt.affinity += 1;
+      checkMilestones(npcId);
       state.teeth += def.rewardTeeth;
       state.pearls += def.rewardPearls;
       state.devotion += def.rewardDevotion;
@@ -1052,6 +1289,7 @@ function renderDialogueChoices(npcId: string): void {
   }
 
   if (npcId === 'malakor') {
+    mkBtn('Open the Village Ledger', () => { closeDialogue(); openModal('ledger'); });
     const manorCost = state.manorTier === 0 ? 45 : state.manorTier === 1 ? 85 : 0;
     if (state.manorTier < 2) {
       mkBtn(`Expand Manor (${manorCost} Teeth)`, () => {
@@ -1138,10 +1376,12 @@ function closeDialogue(): void {
   dialogueBoxEl.style.display = 'none';
 }
 
-function openModal(kind: 'inventory' | 'craft' | 'museum'): void {
+function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift'): void {
   activeModal = kind;
   modalBackdrop.style.display = 'flex';
   modalContent.innerHTML = '';
+  if (kind === 'ledger') { renderLedger(); return; }
+  if (kind === 'gift') { renderGiftPicker(); return; }
 
   if (kind === 'inventory') {
     modalTitle.textContent = 'Groundskeeper Satchel';
@@ -1585,6 +1825,18 @@ function tick(now: number): void {
     updateTraverse(dt);
     if (!trav) playerH = state.location === 'peninsula' ? tileHeight(state.playerX, state.playerY) : 0;
     checkDiscovery();
+    {
+      const here = visitorsPresent(state, state.minuteOfDay).map((v) => v.id).join(',');
+      if (here !== lastVisitors) {
+        const was = lastVisitors ? lastVisitors.split(',') : [];
+        const now = here ? here.split(',') : [];
+        if (lastVisitors !== '__init') {
+          for (const id of now) if (!was.includes(id)) { showToast(`${VISITOR_BY_ID[id].name} (${VISITOR_BY_ID[id].role}) has arrived!`); soundEngine.playSfx('fanfare'); }
+          for (const id of was) if (id && !now.includes(id)) showToast(`${VISITOR_BY_ID[id].name} has gone.`);
+        }
+        lastVisitors = here;
+      }
+    }
     if (toolSig !== `${Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join()}`) { toolSig = Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join(); refreshToolButtons(); }
 
     // Movement
@@ -1645,7 +1897,7 @@ function tick(now: number): void {
 
     // Typewriter NPC dialogue & live portrait overlay
     if (activeDialogueNpcId) {
-      const def = NPCS.find((n) => n.id === activeDialogueNpcId)!;
+      const def = findNpc(activeDialogueNpcId)!;
       if (dlgShownChars < dlgFullText.length) {
         dlgCharTimer += dt;
         while (dlgCharTimer >= 0.026 && dlgShownChars < dlgFullText.length) {
@@ -1782,6 +2034,10 @@ requestAnimationFrame(tick);
     pickups = spawnPickups(state);
     refreshToolButtons();
     if (q.has('day')) state.day = Math.max(1, Number(q.get('day')) || 1);
+    if (q.has('proj')) for (const id of String(q.get('proj')).split(',')) if (PROJECT_BY_ID[id]) state.projects[id] = PROJECT_BY_ID[id].steps.length;
+    if (q.has('affinity')) for (const id of Object.keys(state.npcs)) state.npcs[id].affinity = Number(q.get('affinity')) || 1;
+    if (q.has('ledger')) openModal('ledger');
+    if (q.has('talk')) { const id = String(q.get('talk')); const d = findNpc(id); if (d) { if (VISITOR_BY_ID[id]) { state.playerX = VISITOR_BY_ID[id].spot.x; state.playerY = VISITOR_BY_ID[id].spot.z + 1.2; } openDialogue(id); } }
     {
       // &trav=vault|ladder[&travp=0..1]: stage a traversal pose (vault from the east causeway, ladder up Gull Bluff)
       const tr = q.get('trav');

@@ -15,7 +15,7 @@ import {
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
 /** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery. Older saves load fine: every new field has a default. */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export type TileKind =
   | 'grass'
@@ -362,6 +362,11 @@ export function createInitialState(): SaveState {
     nodeDay: {},
     blueprints: [],
     discovered: [],
+    giftDay: {},
+    errandDone: {},
+    milestones: [],
+    visitors: {},
+    projects: {},
   };
 }
 
@@ -387,6 +392,11 @@ export function loadState(): SaveState {
       nodeDay: parsed.nodeDay && typeof parsed.nodeDay === 'object' ? { ...parsed.nodeDay } : {},
       blueprints: Array.isArray(parsed.blueprints) ? parsed.blueprints.filter((x): x is string => typeof x === 'string') : [],
       discovered: Array.isArray(parsed.discovered) ? parsed.discovered.filter((x): x is string => typeof x === 'string') : [],
+      giftDay: parsed.giftDay && typeof parsed.giftDay === 'object' ? { ...parsed.giftDay } : {},
+      errandDone: parsed.errandDone && typeof parsed.errandDone === 'object' ? { ...parsed.errandDone } : {},
+      milestones: Array.isArray(parsed.milestones) ? parsed.milestones.filter((x): x is string => typeof x === 'string') : [],
+      visitors: parsed.visitors && typeof parsed.visitors === 'object' ? { ...parsed.visitors } : {},
+      projects: parsed.projects && typeof parsed.projects === 'object' ? { ...parsed.projects } : {},
     };
   } catch {
     return createInitialState();

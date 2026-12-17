@@ -578,3 +578,16 @@ button.eldritch-btn.primary {
   .ing { font-size: 0.5rem; padding: 0 3px; }
   .craft-bar .guide-head { font-size: 0.56rem; }
 }
+
+/* Pass 4: villagers, visitors and the Village Ledger */
+.dlg-meta { display: block; font-size: 0.62rem; font-weight: 400; color: #c9b88a; opacity: 0.85; letter-spacing: 0.02em; }
+.gc-label em { display: block; font-style: normal; font-size: 0.54rem; color: #b9cbd0; opacity: 0.9; }
+.ledger-h { margin: 10px 0 4px; font-size: 0.8rem; color: #d9c48a; border-bottom: 1px solid #4a4030; padding-bottom: 2px; letter-spacing: 0.04em; }
+.card-tile .dim, .dim { opacity: 0.75; font-size: 0.7rem; }
+.card-tile .ok, b.ok { color: #9ccf7a; }
+.card-tile .miss { color: #e0907a; }
+@media (max-height: 360px) {
+  .dlg-meta { font-size: 0.5rem; display: inline; margin-left: 6px; }
+  .ledger-h { margin: 5px 0 2px; font-size: 0.66rem; }
+  .card-tile .dim, .dim { font-size: 0.56rem; }
+}
