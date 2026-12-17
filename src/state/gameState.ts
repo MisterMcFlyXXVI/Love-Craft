@@ -1,4 +1,5 @@
 import { ITEMS, NPCS } from '../data/catalog';
+import { carveSectors, NODES, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
 import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import {
   ChoreType,
@@ -13,8 +14,8 @@ import {
 } from '../types';
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
-/** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book. Older saves load fine: every new field has a default. */
-export const SAVE_VERSION = 3;
+/** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery. Older saves load fine: every new field has a default. */
+export const SAVE_VERSION = 4;
 
 export type TileKind =
   | 'grass'
@@ -25,13 +26,17 @@ export type TileKind =
   | 'plank'
   | 'cliff'
   | 'bridge_gap'
+  | 'channel'
   | 'incline_gap'
   | 'wood_floor'
   | 'stone_floor'
   | 'wall';
 
-export const PENINSULA_W = 36;
-export const PENINSULA_H = 28;
+export const PENINSULA_W = WORLD_W;
+export const PENINSULA_H = WORLD_H;
+/** The original island occupies the top-left of the expanded world and keeps its coordinates. */
+const ORIG_W = 36;
+const ORIG_H = 28;
 export const INTERIOR_W = 14;
 export const INTERIOR_H = 12;
 
@@ -59,13 +64,14 @@ export const TIDEPOOLS: Array<{ x: number; z: number; r: number }> = [
 
 export function buildPeninsulaGrid(): TileKind[][] {
   const g: TileKind[][] = Array.from({ length: PENINSULA_H }, () =>
-    Array.from({ length: PENINSULA_W }, () => 'grass' as TileKind)
+    Array.from({ length: PENINSULA_W }, () => 'deep_water' as TileKind)
   );
 
-  for (let y = 0; y < PENINSULA_H; y++) {
-    for (let x = 0; x < PENINSULA_W; x++) {
+  for (let y = 0; y < ORIG_H; y++) {
+    for (let x = 0; x < ORIG_W; x++) {
+      g[y][x] = 'grass';
       // Perimeter ocean
-      if (x <= 1 || x >= PENINSULA_W - 2 || y >= PENINSULA_H - 3) {
+      if (x <= 1 || x >= ORIG_W - 2 || y >= ORIG_H - 3) {
         g[y][x] = 'deep_water';
         continue;
       }
@@ -122,8 +128,11 @@ export function buildPeninsulaGrid(): TileKind[][] {
   g[8][7] = 'cliff';
   g[9][7] = 'cliff';
 
+  // Pass 3: cliff terraces, tidal channels and the outer shoals
+  elevBuilt = carveSectors(g);
   return g;
 }
+let elevBuilt: number[][] = [];
 
 export function buildInteriorGrid(kind: 'sanctum' | 'reliquary'): TileKind[][] {
   const floor: TileKind = kind === 'sanctum' ? 'wood_floor' : 'stone_floor';
@@ -142,6 +151,29 @@ export function buildInteriorGrid(kind: 'sanctum' | 'reliquary'): TileKind[][] {
 }
 
 export const PENINSULA_GRID = buildPeninsulaGrid();
+/** Terrace level per tile (0 ground, 1 bluff, 2 upper terrace). Stepping between levels needs a Ladder at a LADDER_SPOT. */
+export const PENINSULA_ELEV = elevBuilt;
+export const tileElev = (tx: number, ty: number): number => PENINSULA_ELEV[Math.floor(ty)]?.[Math.floor(tx)] ?? 0;
+export const tileHeight = (tx: number, ty: number): number => tileElev(tx, ty) * TERRACE_H;
+
+// ---- world nodes: dig spots, choppable trees and blighted brush (regrow on their own)
+export const NODE_REGROW: Record<WorldNode['kind'], number> = { dig: 1, tree: 3, brush: 6 };
+export const NODE_BY_ID: Record<string, WorldNode> = Object.fromEntries(NODES.map((n) => [n.id, n]));
+const BRUSH_AT = new Map<string, WorldNode>(NODES.filter((n) => n.kind === 'brush').map((n) => [`${n.tx},${n.ty}`, n]));
+/** Is the node currently standing (not harvested within its regrow window)? */
+export function nodeUp(state: Pick<SaveState, 'day' | 'nodeDay'>, n: WorldNode): boolean {
+  const d = state.nodeDay?.[n.id];
+  return d === undefined || state.day >= d + NODE_REGROW[n.kind];
+}
+export function nodeAt(state: Pick<SaveState, 'day' | 'nodeDay'>, tx: number, ty: number, kinds?: WorldNode['kind'][]): WorldNode | null {
+  for (const n of NODES) if (n.tx === tx && n.ty === ty && (!kinds || kinds.includes(n.kind)) && nodeUp(state, n)) return n;
+  return null;
+}
+/** Step between two adjacent tiles: no climbing terraces on foot, and the target must be walkable. */
+export function canStep(state: SaveState, loc: SceneLocation, fx: number, fy: number, tx: number, ty: number): boolean {
+  if (loc === 'peninsula' && tileElev(fx, fy) !== tileElev(tx, ty)) return false;
+  return isTileWalkable(state, loc, tx, ty);
+}
 export const SANCTUM_GRID = buildInteriorGrid('sanctum');
 export const RELIQUARY_GRID = buildInteriorGrid('reliquary');
 
@@ -216,7 +248,9 @@ export function isTileWalkable(
 
   if (tx < 0 || tx >= PENINSULA_W || ty < 0 || ty >= PENINSULA_H) return false;
   const tile = PENINSULA_GRID[ty][tx];
-  if (tile === 'deep_water' || tile === 'cliff') return false;
+  if (tile === 'deep_water' || tile === 'cliff' || tile === 'channel') return false;
+  const brush = BRUSH_AT.get(`${tx},${ty}`);
+  if (brush && nodeUp(state, brush)) return false;
   if (tile === 'bridge_gap' && !state.bridgeUnlocked) return false;
   if (tile === 'incline_gap' && !state.inclineUnlocked) return false;
   if (tile === 'shallow_water' && getTideLevel(state.day, state.minuteOfDay) === 'high') {
@@ -242,6 +276,7 @@ export function canPlaceProp(state: SaveState, loc: SceneLocation, tx: number, t
   if (loc === 'reliquary') return false;
   if (!isTileWalkable(state, loc, tx, ty)) return false;
   if (Math.floor(state.playerX) === tx && Math.floor(state.playerY) === ty) return false;
+  if (loc === 'peninsula' && tileElev(tx, ty) !== tileElev(state.playerX, state.playerY)) return false; // no placing across a cliff face
   for (const id of Object.keys(state.npcs)) {
     const n = state.npcs[id];
     if (NPCS.find((d) => d.id === id)?.homeLocation === loc && n.tx === tx && n.ty === ty) return false;
@@ -251,7 +286,7 @@ export function canPlaceProp(state: SaveState, loc: SceneLocation, tx: number, t
     return !(Math.abs(tx - INTERIOR_EXIT_POS.tx) <= 0 && ty >= INTERIOR_EXIT_POS.ty - 1);
   }
   const tile = PENINSULA_GRID[ty][tx];
-  if (tile === 'shallow_water' || tile === 'plank' || tile === 'bridge_gap' || tile === 'incline_gap') return false;
+  if (tile === 'shallow_water' || tile === 'channel' || tile === 'plank' || tile === 'bridge_gap' || tile === 'incline_gap') return false;
   const nearDoor = (d: { tx: number; ty: number }): boolean => Math.abs(tx - d.tx) <= 1 && ty >= d.ty && ty <= d.ty + 1;
   if (nearDoor(SANCTUM_DOOR) || nearDoor(RELIQUARY_DOOR)) return false;
   if (Math.abs(tx - WORKBENCH_POS.tx) <= 1 && Math.abs(ty - WORKBENCH_POS.ty) <= 1) return false;
@@ -265,7 +300,7 @@ export function isNearWater(tx: number, ty: number): boolean {
       const ny = Math.round(ty) + dy;
       if (nx >= 0 && nx < PENINSULA_W && ny >= 0 && ny < PENINSULA_H) {
         const t = PENINSULA_GRID[ny][nx];
-        if (t === 'deep_water' || t === 'shallow_water') return true;
+        if (t === 'deep_water' || t === 'shallow_water' || t === 'channel') return true;
       }
     }
   }
@@ -324,6 +359,9 @@ export function createInitialState(): SaveState {
     rodTier: 0,
     records: {},
     craftedRecipes: [],
+    nodeDay: {},
+    blueprints: [],
+    discovered: [],
   };
 }
 
@@ -346,6 +384,9 @@ export function loadState(): SaveState {
       rodTier: parsed.rodTier === 1 || parsed.rodTier === 2 ? parsed.rodTier : 0,
       records: parsed.records && typeof parsed.records === 'object' ? { ...parsed.records } : {},
       craftedRecipes: Array.isArray(parsed.craftedRecipes) ? parsed.craftedRecipes.filter((x): x is string => typeof x === 'string') : [],
+      nodeDay: parsed.nodeDay && typeof parsed.nodeDay === 'object' ? { ...parsed.nodeDay } : {},
+      blueprints: Array.isArray(parsed.blueprints) ? parsed.blueprints.filter((x): x is string => typeof x === 'string') : [],
+      discovered: Array.isArray(parsed.discovered) ? parsed.discovered.filter((x): x is string => typeof x === 'string') : [],
     };
   } catch {
     return createInitialState();
@@ -399,6 +440,10 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
     [17, 2, 'void_egg'],
     [21, 3, 'rusted_relic'],
     [29, 17, 'void_egg'],
+    // Pass 3: shoals, bluffs and the wreck shoal (reachable with the Vaulting Pole / Ladder)
+    [38, 12, 'sea_glass'], [40, 17, 'driftwood'], [46, 11, 'rusted_relic'], [49, 17, 'whalebone'], [39, 24, 'driftwood'],
+    [46, 28, 'sea_glass'], [44, 23, 'void_egg'], [20, 30, 'whalebone'], [27, 36, 'rusted_relic'], [17, 38, 'sea_glass'],
+    [50, 6, 'rusted_relic'], [46, 2, 'void_egg'], [3, 13, 'whalebone'],
   ];
 
   shoreSpots.forEach(([tx, ty, itemId], idx) => {
@@ -406,8 +451,8 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
       return;
     }
     if (ty === 23 && tide === 'high') return;
-    if (ty <= 4 && !state.bridgeUnlocked) return;
-    if (tx >= 28 && !state.inclineUnlocked) return;
+    if (tx < 36 && ty <= 4 && !state.bridgeUnlocked) return;
+    if (tx >= 28 && tx < 36 && ty < 28 && !state.inclineUnlocked) return;
     list.push({
       uid: `forage_${idx}_${itemId}`,
       itemId,
@@ -434,9 +479,10 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
   };
   const bugSpots: Array<[number, number]> = [
     [11, 9], [23, 15], [14, 17], [20, 16], [7, 14], [16, 4], [9, 19], [26, 13], [5, 18],
+    [38, 14], [47, 15], [40, 26], [22, 31], [30, 38], [44, 6], [52, 3], [4, 10],
   ];
   bugSpots.forEach(([tx, ty], idx) => {
-    if (ty <= 5 && !state.bridgeUnlocked) return;
+    if (tx < 36 && ty <= 5 && !state.bridgeUnlocked) return;
     const itemId = pickBug();
     list.push({
       uid: `bug_${idx}_${itemId}`,

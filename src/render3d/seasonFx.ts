@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PENINSULA_GRID, PENINSULA_H, PENINSULA_W, TIDEPOOLS } from '../state/gameState';
+import { PENINSULA_GRID, PENINSULA_H, PENINSULA_W, TIDEPOOLS, tileElev } from '../state/gameState';
 import { Season } from '../types';
 import { applyGcShader, gcUniforms } from './gcShader';
 
@@ -131,6 +131,7 @@ export class SeasonFx {
     const R = rng(77);
     const land = (): [number, number] | null => {
       const x = Math.floor(R() * PENINSULA_W), y = Math.floor(R() * PENINSULA_H);
+      if (tileElev(x, y) > 0) return null; // decor sits at ground level; terraces stay clean
       return PENINSULA_GRID[y][x] === 'grass' || PENINSULA_GRID[y][x] === 'sand' ? [x, y] : null;
     };
     const grass = (): [number, number] | null => { const p = land(); return p && PENINSULA_GRID[p[1]][p[0]] === 'grass' ? p : null; };

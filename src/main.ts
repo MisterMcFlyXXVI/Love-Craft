@@ -2,6 +2,9 @@ import './ui/style.css';
 import { soundEngine } from './audio/soundEngine';
 import { ITEMS, NPCS, RECIPES } from './data/catalog';
 import { RECIPE_TABS, rollBugDrops, rollFishDrops } from './data/craftCatalog';
+import { AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
+import { LANDMARKS, NODES, sectorAt, WorldNode } from './data/worldMap';
+import { planTraverse, TraversePlan } from './state/traversal';
 import { DAYS_PER_SEASON, FISH_BY_ID, ROD_NAMES, SEASON_INFO, SEASON_ORDER } from './data/fishCatalog';
 import { RenderContext, World3D } from './render3d/world3d';
 import {
@@ -17,7 +20,11 @@ import {
   INTERIOR_EXIT_POS,
   isNearWater,
   canPlaceProp,
+  canStep,
   isTileWalkable,
+  nodeUp,
+  tileElev,
+  tileHeight,
   loadState,
   PENINSULA_H,
   PENINSULA_W,
@@ -126,6 +133,8 @@ root.innerHTML = `
       <button class="tool-btn" data-tool="net">2 Net</button>
       <button class="tool-btn" data-tool="rod" id="tool-rod">3 Rod</button>
       <button class="tool-btn" data-tool="lantern">4 Lantern</button>
+      <button class="tool-btn" data-tool="shovel" id="tool-shovel" style="display:none;">5 Spade</button>
+      <button class="tool-btn" data-tool="axe" id="tool-axe" style="display:none;">6 Axe</button>
       <button class="tool-btn" id="btn-rotate-prop" style="display:none;">Rotate (R)</button>
       <button class="tool-btn" id="btn-cancel-place" style="display:none;">Cancel</button>
       <button class="tool-btn" id="btn-stash" style="display:none;">Stash (X)</button>
@@ -164,6 +173,11 @@ let pointerNormY = 0.5;
 let timeSec = 0;
 let flashIntensity = 0;
 let netSwingTimer = 0;
+/** Active Vaulting Pole jump / Ladder climb. `freeze` holds a pose for the verification demos. */
+let trav: { plan: TraversePlan; t: number; fx: number; sfx: number; freeze?: boolean } | null = null;
+let playerH = 0;
+let toolSig = '';
+const nodeHits = new Map<string, number>();
 let stepAccum = 0;
 let lastSpawnCheck = 0;
 let placementItemId: string | null = null;
@@ -245,6 +259,7 @@ function beginGame(reset: boolean): void {
   sim.shadows = [];
   lastSeason = getSeason(state);
   refreshRodButton();
+  refreshToolButtons();
   started = true;
   titleScreen.style.display = 'none';
   hudTop.style.display = 'flex';
@@ -291,6 +306,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === '2') selectTool('net');
   else if (k === '3') selectTool('rod');
   else if (k === '4') selectTool('lantern');
+  else if (k === '5') selectTool('shovel');
+  else if (k === '6') selectTool('axe');
   else if (k === 'i') openModal('inventory');
   else if (k === 'c') openModal('craft');
   else if (k === 'm') { museumTab = 'donate'; openModal('museum'); }
@@ -406,7 +423,31 @@ document.getElementById('btn-rotate-prop')!.addEventListener('click', () => {
 document.getElementById('btn-cancel-place')!.addEventListener('click', cancelPlacement);
 document.getElementById('btn-stash')!.addEventListener('click', () => stashProp());
 
+function ownedToolTiers(): { net: number; shovel: number; axe: number } {
+  return { net: toolTier(state, 'net'), shovel: toolTier(state, 'shovel'), axe: toolTier(state, 'axe') };
+}
+const ROMAN = ['I', 'II', 'III'];
+/** Shovel / Axe hotbar buttons only exist once the tool does, and carry their tier numeral. */
+function refreshToolButtons(): void {
+  const t = ownedToolTiers();
+  const set = (id: string, tier: number, label: string): void => {
+    const b = document.getElementById(id) as HTMLElement | null;
+    if (!b) return;
+    b.style.display = tier >= 0 ? 'inline-block' : 'none';
+    if (tier >= 0) b.textContent = `${label} ${ROMAN[tier]}`;
+  };
+  set('tool-shovel', t.shovel, '5 Spade');
+  set('tool-axe', t.axe, '6 Axe');
+  const net = document.querySelector<HTMLButtonElement>('.tool-btn[data-tool="net"]');
+  if (net) net.textContent = `2 Net ${ROMAN[t.net]}`;
+  if ((state.activeTool === 'shovel' && t.shovel < 0) || (state.activeTool === 'axe' && t.axe < 0)) selectTool('hand');
+}
+
 function selectTool(tool: ToolId): void {
+  if ((tool === 'shovel' && toolTier(state, 'shovel') < 0) || (tool === 'axe' && toolTier(state, 'axe') < 0)) {
+    showToast(tool === 'shovel' ? 'No spade yet. Craft one at the Workbench (Tools & Gear).' : 'No axe yet. Craft one at the Workbench (Tools & Gear).');
+    return;
+  }
   state.activeTool = tool;
   if (fishing.active && tool !== 'rod') {
     sim.cancel();
@@ -476,6 +517,7 @@ function placePropAt(tx: number, ty: number): void {
 }
 
 function performContextAction(): void {
+  if (trav) return;
   if (seatedOn) { standUp(); return; }
   if (placementItemId) {
     const tx = Math.floor(state.playerX + Math.cos(aimAngle) * 1.1);
@@ -532,6 +574,19 @@ function performContextAction(): void {
     }
   }
 
+  // Pass 3: ladders, channel vaults, dig spots, trees, brush, the sealed grotto
+  if (state.location === 'peninsula' && !trav) {
+    const plan = planTraverse(state, aimAngle);
+    if (plan) {
+      if (plan.missing) { showToast(plan.missing); return; }
+      startTraverse(plan);
+      return;
+    }
+    const node = pickNode();
+    if (node && nodeToolOk(node)) { useNode(node); return; }
+    if (nearGrotto()) { examineGrotto(); return; }
+  }
+
   // Talk to nearby NPC
   for (const def of NPCS) {
     if (def.homeLocation !== state.location) continue;
@@ -548,16 +603,23 @@ function performContextAction(): void {
   if (state.activeTool === 'net') {
     netSwingTimer = 0.25;
     soundEngine.playSfx('net');
-    const idx = pickups.findIndex(
-      (p) => p.kind === 'bug' && Math.hypot(state.playerX - (p.tx + 0.5), state.playerY - (p.ty + 0.5)) < 2.1
-    );
-    if (idx >= 0) {
-      const caught = pickups.splice(idx, 1)[0];
-      addItem(state, caught.itemId, 1);
+    const nt = NET_TIERS[toolTier(state, 'net')];
+    const myElev = tileElev(state.playerX, state.playerY);
+    const reach = pickups
+      .filter((p) => p.kind === 'bug' && tileElev(p.tx, p.ty) === myElev && Math.hypot(state.playerX - (p.tx + 0.5), state.playerY - (p.ty + 0.5)) < nt.radius)
+      .sort((a, b) => Math.hypot(state.playerX - a.tx, state.playerY - a.ty) - Math.hypot(state.playerX - b.tx, state.playerY - b.ty))
+      .slice(0, nt.max);
+    if (reach.length) {
+      const names: string[] = [];
+      for (const caught of reach) {
+        pickups.splice(pickups.indexOf(caught), 1);
+        addItem(state, caught.itemId, 1);
+        const extras = rollBugDrops(caught.itemId);
+        for (const x of extras) addItem(state, x, 1);
+        names.push(`${ITEMS[caught.itemId].name}${extras.length ? ` (+ ${extras.map((x) => ITEMS[x].name).join(', ')})` : ''}`);
+      }
       soundEngine.playSfx('pickup');
-      const extras = rollBugDrops(caught.itemId);
-      for (const x of extras) addItem(state, x, 1);
-      showToast(`Netted ${ITEMS[caught.itemId].name}!${extras.length ? ` (+ ${extras.map((x) => ITEMS[x].name).join(', ')})` : ''}`);
+      showToast(`Netted ${names.join(' and ')}!`);
       saveState(state);
     }
     return;
@@ -597,6 +659,140 @@ function performContextAction(): void {
     if (pr && ITEMS[pr.itemId]?.prop?.seat) { sitOn(pr); return; }
     if (pr) stashProp(pr);
   }
+}
+
+// ---------------------------------------------------------------- Pass 3: traversal, digging, chopping
+function startTraverse(plan: TraversePlan): void {
+  trav = { plan, t: 0, fx: 0, sfx: 0 };
+  if (fishing.active) sim.cancel();
+  soundEngine.playSfx(plan.kind === 'vault' ? 'vault' : 'climb');
+  world?.burst('dust', plan.fromX, plan.fromH + 0.05, plan.fromY, 6, 0.8);
+}
+
+function updateTraverse(dt: number): void {
+  if (!trav) return;
+  const T = trav, pl = T.plan;
+  if (!T.freeze) T.t += dt;
+  const p = Math.min(1, T.t / pl.dur);
+  const e = p * p * (3 - 2 * p);
+  state.playerX = pl.fromX + (pl.toX - pl.fromX) * e;
+  state.playerY = pl.fromY + (pl.toY - pl.fromY) * e;
+  const base = pl.fromH + (pl.toH - pl.fromH) * e;
+  playerH = pl.kind === 'vault' ? base + Math.sin(Math.PI * p) * (0.9 + pl.gap * 0.25) : base;
+  playerFacing = aimAngle = Math.atan2(pl.dz, pl.dx);
+  if (pl.kind === 'vault') {
+    if (T.fx === 0 && p > 0.14) { T.fx = 1; world?.burst('splash', pl.fromX + pl.dx * 0.9, 0.06, pl.fromY + pl.dz * 0.9, 14, 1); soundEngine.playSfx('splash'); }
+    if (T.fx === 1 && p > 0.7) { T.fx = 2; world?.burst('splash', pl.toX - pl.dx * 1.1, 0.06, pl.toY - pl.dz * 1.1, 8, 0.7); }
+  } else {
+    T.sfx -= dt;
+    if (T.sfx <= 0 && !T.freeze) { T.sfx = 0.3; soundEngine.playSfx('climb'); world?.burst('dust', state.playerX, playerH + 0.1, state.playerY, 2, 0.4); }
+  }
+  if (p >= 1 && !T.freeze) {
+    state.playerX = pl.toX; state.playerY = pl.toY; playerH = pl.toH;
+    soundEngine.playSfx('land');
+    world?.burst('dust', pl.toX, pl.toH + 0.05, pl.toY, 10, 0.9);
+    showToast(pl.kind === 'vault' ? 'Vaulted across!' : pl.toH > pl.fromH ? 'Reached the ledge.' : 'Back on the ground.');
+    trav = null;
+    saveState(state);
+  }
+}
+
+function pickNode(): WorldNode | null {
+  const elev = tileElev(state.playerX, state.playerY);
+  let best: WorldNode | null = null, bd = 1.55;
+  for (const n of NODES) {
+    if (tileElev(n.tx, n.ty) !== elev || !nodeUp(state, n)) continue;
+    const d = Math.hypot(state.playerX - (n.tx + 0.5), state.playerY - (n.ty + 0.5));
+    if (d < bd) { bd = d; best = n; }
+  }
+  return best;
+}
+/** Auto-use only with the Hand or the matching tool equipped, so the net and rod still work near mounds and trees. */
+function nodeToolOk(n: WorldNode): boolean {
+  const own = n.kind === 'dig' ? 'shovel' : 'axe';
+  return state.activeTool === 'hand' || state.activeTool === own;
+}
+function nodePrompt(n: WorldNode): string {
+  if (n.kind === 'dig') {
+    const t = toolTier(state, 'shovel');
+    if (t < 0) return 'A dig spot (X). Craft a Driftwood Spade at the Workbench.';
+    if (t < DIG_NEED_TIER[n.depth ?? 0]) return `The ground rings: needs the ${SHOVEL_NAMES[DIG_NEED_TIER[n.depth ?? 0]]}.`;
+    return `E: Dig (${SHOVEL_NAMES[t]})`;
+  }
+  const t = toolTier(state, 'axe');
+  if (t < 0) return n.kind === 'tree' ? 'A pine. Craft a Driftwood Hatchet to fell it.' : 'Blighted brush blocks the way. Needs an axe.';
+  if (n.kind === 'brush' && t < 1) return `Blighted brush: needs the ${AXE_NAMES[1]} or better.`;
+  return `E: ${n.kind === 'tree' ? 'Chop pine' : 'Clear blighted brush'} (${AXE_NAMES[t]})`;
+}
+function useNode(n: WorldNode): void {
+  const cx = n.tx + 0.5, cz = n.ty + 0.5, gy = tileHeight(n.tx, n.ty);
+  const family = n.kind === 'dig' ? 'shovel' : 'axe';
+  const tier = toolTier(state, family);
+  if (tier < 0) { showToast(nodePrompt(n)); return; }
+  if (n.kind === 'dig' && tier < DIG_NEED_TIER[n.depth ?? 0]) { showToast(nodePrompt(n)); soundEngine.playSfx('scare'); return; }
+  if (n.kind === 'brush' && tier < 1) { showToast(nodePrompt(n)); return; }
+  if (state.activeTool !== family) selectTool(family);
+  aimAngle = playerFacing = Math.atan2(cz - state.playerY, cx - state.playerX);
+  netSwingTimer = 0.25;
+  const loot = (items: Array<[string, number]>, verb: string): void => {
+    items.forEach(([id, q]) => addItem(state, id, q));
+    state.nodeDay[n.id] = state.day;
+    nodeHits.delete(n.id);
+    showToast(`${verb} ${items.map(([id, q]) => `${q > 1 ? `${q}x ` : ''}${ITEMS[id].name}`).join(', ')}.`);
+    saveState(state);
+  };
+  if (n.kind === 'dig') {
+    soundEngine.playSfx('dig');
+    world?.burst('dirt', cx, gy + 0.15, cz, 14, 1);
+    const got = rollDig((n.depth ?? 0), tier);
+    const tally = new Map<string, number>(); got.forEach((g) => tally.set(g, (tally.get(g) ?? 0) + 1));
+    soundEngine.playSfx('pickup');
+    loot([...tally.entries()], 'Dug up');
+    if ((n.depth ?? 0) === 2) { state.dread = Math.min(100, state.dread + 2); state.sanity = Math.max(0, state.sanity - 1.5); }
+    return;
+  }
+  const need = AXE_SWINGS[tier];
+  const hits = (nodeHits.get(n.id) ?? 0) + 1;
+  nodeHits.set(n.id, hits);
+  soundEngine.playSfx('chop');
+  world?.burst(n.kind === 'tree' ? 'chip' : 'leaf', cx, gy + 0.7, cz, 7, 0.9);
+  if (hits < need) { showToast(`${n.kind === 'tree' ? 'Chop' : 'Hack'}... (${hits}/${need})`); return; }
+  soundEngine.playSfx('thud');
+  world?.burst(n.kind === 'tree' ? 'chip' : 'leaf', cx, gy + 0.5, cz, 18, 1.4);
+  if (n.kind === 'tree') loot(rollChop(tier), 'Timber!'); else { loot(rollBrush(tier), 'Cleared the brush:'); state.dread = Math.min(100, state.dread + 1); }
+}
+
+const GROTTO = LANDMARKS.find((l) => l.kind === 'grotto');
+function nearGrotto(): boolean {
+  return !!GROTTO && Math.hypot(state.playerX - (GROTTO.tx + 0.5), state.playerY - (GROTTO.ty + 0.5)) < 2.2;
+}
+/** Late-game hook: the sealed mouth of the Underwater Abyssal Grotto. */
+function examineGrotto(): void {
+  const t = ownedToolTiers();
+  const ck = (ok: boolean, label: string): string => `${ok ? '[x]' : '[ ]'} ${label}`;
+  const ready = t.net >= 2 && t.shovel >= 2 && t.axe >= 2;
+  showToast(
+    `The sealed grotto breathes with the tide. ${ck(t.net >= 2, NET_TIERS[2].name)}  ${ck(t.shovel >= 2, SHOVEL_NAMES[2])}  ${ck(t.axe >= 2, AXE_NAMES[2])}` +
+    (ready ? ' The seal stirs... the Abyssal Grotto will open in a later vigil.' : ' Master all three to wake the seal.'));
+  soundEngine.playSfx(ready ? 'choir' : 'scare');
+}
+function gatherPrompt(): string {
+  if (state.location !== 'peninsula' || trav) return '';
+  const plan = planTraverse(state, aimAngle);
+  if (plan) return plan.missing ?? plan.label;
+  const node = pickNode();
+  if (node && nodeToolOk(node)) return nodePrompt(node);
+  if (nearGrotto()) return 'E: Examine the sealed grotto';
+  return '';
+}
+function checkDiscovery(): void {
+  if (state.location !== 'peninsula') return;
+  const sec = sectorAt(state.playerX, state.playerY);
+  if (!sec || state.discovered.includes(sec.id)) return;
+  state.discovered.push(sec.id);
+  showToast(`Discovered: ${sec.name}. ${sec.blurb}`);
+  soundEngine.playSfx('fanfare');
+  saveState(state);
 }
 
 /** The placed prop the player is aiming at, else the nearest within reach. */
@@ -918,6 +1114,22 @@ function renderDialogueChoices(npcId: string): void {
     }
   }
 
+  for (const bp of BLUEPRINTS.filter((b) => b.npc === npcId && !state.blueprints.includes(b.id))) {
+    const cost = [bp.teeth ? `${bp.teeth} Teeth` : '', ...(bp.items ?? []).map(([id, q]) => `${q} ${ITEMS[id].name}`)].filter(Boolean).join(' + ');
+    mkBtn(`Buy ${bp.name} (${cost})`, () => {
+      if ((bp.manorReq ?? 0) > state.manorTier) { showToast(`Needs the ${MANOR_NAMES[bp.manorReq!]} first.`); return; }
+      if (bp.teeth && state.teeth < bp.teeth) { showToast(`Need ${bp.teeth} Teeth.`); return; }
+      if ((bp.items ?? []).some(([id, q]) => (state.inventory[id] ?? 0) < q)) { showToast(`Need ${cost}.`); return; }
+      if (bp.teeth) state.teeth -= bp.teeth;
+      for (const [id, q] of bp.items ?? []) removeItem(state, id, q);
+      state.blueprints.push(bp.id);
+      soundEngine.playSfx('craft');
+      showToast(`${bp.name} learned! Craft it at the Workbench (Tools & Gear).`);
+      saveState(state);
+      openDialogue(npcId);
+    }, true);
+  }
+
   mkBtn('Leave', closeDialogue);
 }
 
@@ -983,6 +1195,7 @@ function openModal(kind: 'inventory' | 'craft' | 'museum'): void {
         });
         row.appendChild(ub);
       }
+      if (def.category === 'tool') { card.appendChild(row); grid.appendChild(card); continue; }
       const sb = document.createElement('button');
       sb.className = 'eldritch-btn';
       sb.textContent = `Tithe (+${def.valueTeeth}T)`;
@@ -1024,7 +1237,8 @@ function recipeStatus(r: RecipeDef): { ok: boolean; lock: string; have: Array<{ 
   const dev = computeCompoundDevotion(state);
   const have = r.ingredients.map((i) => ({ name: ITEMS[i.itemId].name, have: state.inventory[i.itemId] ?? 0, qty: i.qty }));
   let lock = '';
-  if ((r.manorReq ?? 0) > state.manorTier) lock = `Needs the ${MANOR_NAMES[r.manorReq!]} (Tithe Broker Malakor)`;
+  if (r.blueprint && !state.blueprints.includes(r.blueprint)) lock = `Needs the ${BLUEPRINTS.find((b) => b.id === r.blueprint)?.name ?? 'blueprint'} (${BLUEPRINTS.find((b) => b.id === r.blueprint)?.npc ?? 'a villager'} has it)`;
+  else if ((r.manorReq ?? 0) > state.manorTier) lock = `Needs the ${MANOR_NAMES[r.manorReq!]} (Tithe Broker Malakor)`;
   else if (dev < r.devotionReq) lock = `Needs ${r.devotionReq} Devotion`;
   return { ok: !lock && have.every((h) => h.have >= h.qty), lock, have };
 }
@@ -1283,6 +1497,7 @@ function updateHud(): void {
   else if (!prompt && near && state.activeTool === 'hand') {
     prompt = ITEMS[near.itemId]?.prop?.seat ? `E: Sit on ${ITEMS[near.itemId].name} (X: Stash)` : `E: Stash ${ITEMS[near.itemId]?.name ?? 'prop'} (X)`;
   }
+  if (!prompt && !seatedOn && !placementItemId && !fishing.active && !activeModal && !activeDialogueNpcId) prompt = gatherPrompt();
   stashBtn.style.display = near && !seatedOn ? 'inline-block' : 'none';
   contextPromptEl.style.display = prompt ? 'block' : 'none';
   contextPromptEl.textContent = prompt;
@@ -1324,7 +1539,7 @@ let lastFrame = performance.now();
 let autoSaveTimer = 0;
 
 function tick(now: number): void {
-  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  const dt = Math.max(0, Math.min(0.05, (now - lastFrame) / 1000)); // rAF can hand us a timestamp slightly older than lastFrame on the first frame
   lastFrame = now;
   timeSec += dt;
 
@@ -1367,6 +1582,11 @@ function tick(now: number): void {
       soundEngine.playSfx('thunder');
     }
 
+    updateTraverse(dt);
+    if (!trav) playerH = state.location === 'peninsula' ? tileHeight(state.playerX, state.playerY) : 0;
+    checkDiscovery();
+    if (toolSig !== `${Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join()}`) { toolSig = Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join(); refreshToolButtons(); }
+
     // Movement
     let mx = joyX;
     let my = joyY;
@@ -1375,7 +1595,7 @@ function tick(now: number): void {
     if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
     if (keys.has('d') || keys.has('arrowright')) mx += 1;
 
-    const wantsMove = !activeModal && !activeDialogueNpcId && !fishing.active && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+    const wantsMove = !trav && !activeModal && !activeDialogueNpcId && !fishing.active && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
     if (seatedOn && wantsMove) standUp();
     const moving = wantsMove && !seatedOn;
     if (!activeModal && !activeDialogueNpcId) updatePropEffects(dt);
@@ -1394,10 +1614,10 @@ function tick(now: number): void {
       const candX = state.playerX + nx * speed * dt;
       const candY = state.playerY + ny * speed * dt;
 
-      if (isTileWalkable(state, state.location, Math.floor(candX), Math.floor(state.playerY))) {
+      if (canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(candX), Math.floor(state.playerY))) {
         state.playerX = candX;
       }
-      if (isTileWalkable(state, state.location, Math.floor(state.playerX), Math.floor(candY))) {
+      if (canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(state.playerX), Math.floor(candY))) {
         state.playerY = candY;
       }
 
@@ -1494,6 +1714,10 @@ function tick(now: number): void {
       playerMoving: !activeModal && !activeDialogueNpcId && !fishing.active && (keys.size > 0 || Math.abs(joyX) > 0.05 || Math.abs(joyY) > 0.05),
       netSwingTimer,
       flash: flashIntensity,
+      playerH,
+      traverse: trav ? { kind: trav.plan.kind, p: Math.min(1, trav.t / trav.plan.dur) } : null,
+      toolTiers: ownedToolTiers(),
+      ownsLadder: (state.inventory.ladder ?? 0) > 0,
     };
     world.render(rc, vw, vh);
     if (started && !readyPublished) {
@@ -1547,8 +1771,28 @@ requestAnimationFrame(tick);
         }
       }
     }
+    if (q.has('tools')) {
+      // tools=vault,ladder,net1,net2,shovel0..2,axe0..2  (grants the owned items so tiers/buttons/meshes show)
+      const T: Record<string, string> = { vault: 'vaulting_pole', ladder: 'ladder', net1: 'salt_brass_net', net2: 'whisper_net', shovel0: 'driftwood_shovel', shovel1: 'brass_tooth_shovel', shovel2: 'grave_iron_shovel', axe0: 'driftwood_axe', axe1: 'whalebone_axe', axe2: 'void_edge_axe' };
+      for (const k of String(q.get('tools')).split(',')) if (T[k]) addItem(state, T[k], 1);
+    }
+    if (q.has('bp')) state.blueprints = BLUEPRINTS.map((b) => b.id);
+    if (q.has('tool')) { const tl = q.get('tool') as ToolId; if (['net', 'shovel', 'axe', 'rod', 'lantern'].includes(tl)) { refreshToolButtons(); selectTool(tl); } }
     lastSeason = getSeason(state);
     pickups = spawnPickups(state);
+    refreshToolButtons();
+    if (q.has('day')) state.day = Math.max(1, Number(q.get('day')) || 1);
+    {
+      // &trav=vault|ladder[&travp=0..1]: stage a traversal pose (vault from the east causeway, ladder up Gull Bluff)
+      const tr = q.get('trav');
+      if (tr === 'vault' || tr === 'ladder') {
+        state.playerX = tr === 'vault' ? 33.5 : 5.5; state.playerY = tr === 'vault' ? 14.5 : 16.5;
+        if (tr === 'vault') addItem(state, 'vaulting_pole', 1); else addItem(state, 'ladder', 1);
+        aimAngle = playerFacing = tr === 'vault' ? 0 : -Math.PI / 2;
+        const plan = planTraverse(state, aimAngle);
+        if (plan) { trav = { plan, t: (Number(q.get('travp')) || 0.5) * plan.dur, fx: 3, sfx: 0, freeze: q.has('travp') }; }
+      }
+    }
     refreshRodButton();
     const place = q.get('place');
     if (place && ITEMS[place]) { addItem(state, place, 1); startPlacement(place); if (q.has('rot')) placementRotation = (Number(q.get('rot')) % 4) as 0 | 1 | 2 | 3; }

@@ -3,6 +3,7 @@ import {
   INTERIOR_EXIT_POS,
   INTERIOR_H,
   INTERIOR_W,
+  PENINSULA_ELEV,
   PENINSULA_GRID,
   PENINSULA_H,
   PENINSULA_W,
@@ -10,6 +11,7 @@ import {
   TIDEPOOLS,
   TileKind,
 } from '../state/gameState';
+import { LANDMARKS, TERRACE_H } from '../data/worldMap';
 import { applyGcShader } from './gcShader';
 import { cliffTexture, cobbleTexture, flagstoneTexture, foamTexture, grassTexture, plankTexture, sandTexture, waterTexture } from './pixelTextures';
 
@@ -85,7 +87,7 @@ export interface PeninsulaTerrain {
   update(timeSec: number, tide: 'low' | 'rising' | 'high', dread01: number, waterTint?: THREE.Color): void;
 }
 
-const isLand = (t: TileKind | undefined): boolean => t !== undefined && t !== 'deep_water' && t !== 'shallow_water' && t !== 'bridge_gap';
+const isLand = (t: TileKind | undefined): boolean => t !== undefined && t !== 'deep_water' && t !== 'shallow_water' && t !== 'bridge_gap' && t !== 'channel';
 
 export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const group = new THREE.Group();
@@ -93,21 +95,44 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const bridgeB = new MeshBuilder();
   const seabed = new MeshBuilder();
   const shallow = new MeshBuilder();
+  const channel = new MeshBuilder();
   const foam = new MeshBuilder();
 
   const at = (x: number, y: number): TileKind | undefined => (x < 0 || y < 0 || x >= PENINSULA_W || y >= PENINSULA_H ? undefined : PENINSULA_GRID[y][x]);
+
+  // Wrecks, cairns and the grotto are solid but sit on ordinary ground (no stone pedestal under them); sea-stacks keep theirs
+  const FLAT_SOLID = new Set(LANDMARKS.filter((l) => l.solid && l.kind !== 'seaStack').map((l) => `${l.tx},${l.ty}`));
+  const elevAt = (x: number, y: number): number => PENINSULA_ELEV[y]?.[x] ?? 0;
+  /** Terrace faces: where a raised tile meets lower ground (or sea) draw a cliff-textured wall down to it. */
+  const terraceSides = (x: number, y: number, e: number): void => {
+    for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+      const n = at(x + dx, y + dz);
+      const ne = elevAt(x + dx, y + dz);
+      const water = n === undefined || n === 'deep_water' || n === 'shallow_water' || n === 'channel';
+      if (n === 'cliff' || (!water && ne >= e)) continue;
+      B.cliff.side(x, y, dx, dz, water ? -0.1 : ne * TERRACE_H, e * TERRACE_H, 0.8);
+    }
+  };
 
   for (let y = 0; y < PENINSULA_H; y++) {
     for (let x = 0; x < PENINSULA_W; x++) {
       const t = PENINSULA_GRID[y][x];
       const s = tint(x, y);
+      const e = elevAt(x, y);
+      const eh = e * TERRACE_H;
       switch (t) {
-        case 'grass': B.grass.top(x, y, 0, s); break;
-        case 'cobble': B.cobble.top(x, y, 0, s); break;
-        case 'sand': B.sand.top(x, y, 0, s); break;
+        case 'grass': B.grass.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); break;
+        case 'cobble': B.cobble.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); break;
+        case 'sand': B.sand.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); break;
+        case 'channel': seabed.top(x, y, -0.09, s); channel.top(x, y, 0, 1); break;
         case 'plank': B.plank.top(x, y, 0.12, 1); break;
         case 'incline_gap': B.plank.top(x, y, 0.12, 1); break;
         case 'cliff': {
+          if (FLAT_SOLID.has(`${x},${y}`)) {
+            (e > 0 ? B.grass : B.sand).top(x, y, eh, s);
+            if (e > 0) terraceSides(x, y, e);
+            break;
+          }
           B.cliff.top(x, y, CLIFF_HEIGHT, s);
           for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
             const n = at(x + dx, y + dz);
@@ -120,7 +145,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
         default: break;
       }
       // Shoreline foam on the water side of every land/water edge
-      if (t === 'shallow_water' || t === 'deep_water' || t === 'bridge_gap') {
+      if (t === 'shallow_water' || t === 'deep_water' || t === 'bridge_gap' || t === 'channel') {
         for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
           if (!isLand(at(x + dx, y + dz))) continue;
           const W = 0.34;
@@ -163,6 +188,12 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const shallowMesh = shGeo ? new THREE.Mesh(shGeo, shMat) : null;
   if (shallowMesh) { shallowMesh.renderOrder = 1; shallowMesh.name = 'shallow'; group.add(shallowMesh); }
 
+  // Tidal channels: turquoise shallows you can only cross with the Vaulting Pole
+  const chGeo = channel.build();
+  const chanMat = applyGcShader(new THREE.MeshLambertMaterial({ map: shTex, vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false, color: '#86e6d6' }), { oil: true });
+  const chanMesh = chGeo ? new THREE.Mesh(chGeo, chanMat) : null;
+  if (chanMesh) { chanMesh.renderOrder = 1; chanMesh.name = 'channel'; group.add(chanMesh); }
+
   // Foam strips
   const foamTex = foamTexture();
   const foamMat = applyGcShader(new THREE.MeshBasicMaterial({ map: foamTex, vertexColors: true, transparent: true, depthWrite: false, opacity: 0.8 }));
@@ -195,7 +226,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
     setUnlocks(bridgeOn: boolean) { if (bridge) bridge.visible = bridgeOn; },
     update(t, tide, dread01, waterTint) {
       const lift = tide === 'high' ? 0.11 : tide === 'rising' ? 0.05 : -0.01;
-      if (shallowMesh && tide !== lastTide) { shallowMesh.position.y = lift; lastTide = tide; }
+      if (tide !== lastTide) { if (shallowMesh) shallowMesh.position.y = lift; if (chanMesh) chanMesh.position.y = lift * 0.6; lastTide = tide; }
       deepTex.offset.set(t * 0.012, t * 0.008);
       shTex.offset.set(-t * 0.02, t * 0.015);
       foamMat.opacity = 0.55 + 0.35 * Math.sin(t * 1.7);

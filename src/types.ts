@@ -1,6 +1,6 @@
 export type TimePhase = 'dawn' | 'afternoon' | 'dusk' | 'witching';
 export type TideLevel = 'low' | 'rising' | 'high';
-export type ToolId = 'hand' | 'net' | 'rod' | 'lantern';
+export type ToolId = 'hand' | 'net' | 'rod' | 'lantern' | 'shovel' | 'axe';
 export type SceneLocation = 'peninsula' | 'sanctum' | 'reliquary';
 export type ItemCategory = 'forage' | 'fish' | 'bug' | 'relic' | 'crafted' | 'tool' | 'material';
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
@@ -23,6 +23,9 @@ export interface ItemDef {
   /** Species this trophy / specimen jar displays (a fish or critter id). */
   trophyOf?: string;
   trophyKind?: 'mount' | 'jar';
+  /** Tool family and tier (Pass 3). Owning the item is what grants the tier; vault / ladder are traversal tools. */
+  toolKind?: 'net' | 'shovel' | 'axe' | 'vault' | 'ladder';
+  toolTier?: 0 | 1 | 2;
   /** Fishing rod tier granted when this tool is equipped (0 driftwood, 1 barnacle-iron, 2 abyssal sinew). */
   rodTier?: 0 | 1 | 2;
   spriteKey?: string;
@@ -78,6 +81,8 @@ export type RecipeCategory = 'tools' | 'outdoor' | 'sanctum' | 'trophies';
 
 export interface RecipeDef {
   category?: RecipeCategory;
+  /** Blueprint (bought from an NPC, see data/toolCatalog.ts) needed before this recipe unlocks. */
+  blueprint?: string;
   /** Sanctum tier (bought with Teeth from Broker Malakor) needed before this recipe unlocks. */
   manorReq?: 0 | 1 | 2;
 
@@ -215,4 +220,10 @@ export interface SaveState {
   records: Record<string, { count: number; best: number }>;
   /** Recipe Book: ids of recipes the player has crafted at least once (v3). */
   craftedRecipes: string[];
+  /** v4: world nodes (dig spots / trees / brush) -> the day they were harvested; they regrow by themselves. */
+  nodeDay: Record<string, number>;
+  /** v4: blueprints bought or earned (Vaulting Pole, Ladder, Whisper Net ...). */
+  blueprints: string[];
+  /** v4: sector ids the player has set foot in. */
+  discovered: string[];
 }
