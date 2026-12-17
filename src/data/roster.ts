@@ -196,15 +196,24 @@ export const MALAKOR_BUY_REPLIES = [
 ];
 
 // ================================================================ Gideon: evening plaza set and songbook
-export interface Track { id: string; name: string; kind: 'shanty' | 'hymn'; notes: number[]; blurb: string }
+export interface Track { id: string; name: string; kind: 'shanty' | 'hymn'; notes: number[]; blurb: string; tempo: number; bass: number }
 const SC = [220, 261.63, 293.66, 329.63, 392, 440, 523.25];
+const LOW = [110, 130.81, 146.83, 164.81, 196, 220];
+/** Scale-degree shorthand: 0..6 into the main scale, -1.. into the low octave. */
+const deg = (...d: number[]): number[] => d.map((x) => (x < 0 ? LOW[-x - 1] : SC[x]));
 export const TRACKS: Track[] = [
-  { id: 'salt_eaten', name: 'The Salt-Eaten Shanty', kind: 'shanty', notes: [SC[0], SC[2], SC[3], SC[2], SC[4], SC[3], SC[2], SC[0]], blurb: 'A haul-away tune with one verse nobody will tell you.' },
-  { id: 'third_tide', name: 'Hymn of the Third Tide', kind: 'hymn', notes: [SC[3], SC[4], SC[5], SC[4], SC[3], SC[2], SC[3]], blurb: 'Sung at low tide to keep the water polite.' },
-  { id: 'lamp_lament', name: 'The Lighthouse Lament', kind: 'hymn', notes: [SC[5], SC[4], SC[3], SC[2], SC[3], SC[0]], blurb: 'For every keeper who forgot to come down.' },
-  { id: 'haul_under', name: 'Haul-Away, Haul-Away, Haul-Under', kind: 'shanty', notes: [SC[0], SC[0], SC[3], SC[3], SC[4], SC[3], SC[2], SC[0]], blurb: 'Gets faster every chorus. So do the ropes.' },
-  { id: 'drowned_waltz', name: 'The Drowned Waltz', kind: 'shanty', notes: [SC[2], SC[4], SC[5], SC[2], SC[4], SC[5], SC[6], SC[5]], blurb: 'In three-four time. The sea keeps the one.' },
-  { id: 'sleeper', name: 'Lullaby for the Sleeper Below', kind: 'hymn', notes: [SC[0], SC[1], SC[0], SC[2], SC[1], SC[0]], blurb: 'Quiet. Do not hum along. It hums back.' },
+  { id: 'salt_eaten', name: 'The Salt-Eaten Shanty', kind: 'shanty', notes: deg(0, 2, 3, 2, 4, 3, 2, 0), tempo: 0.26, bass: 110, blurb: 'A haul-away tune with one verse nobody will tell you.' },
+  { id: 'third_tide', name: 'Hymn of the Third Tide', kind: 'hymn', notes: deg(3, 4, 5, 4, 3, 2, 3), tempo: 0.42, bass: 164.81, blurb: 'Sung at low tide to keep the water polite.' },
+  { id: 'lamp_lament', name: 'The Lighthouse Lament', kind: 'hymn', notes: deg(5, 4, 3, 2, 3, 0), tempo: 0.42, bass: 110, blurb: 'For every keeper who forgot to come down.' },
+  { id: 'haul_under', name: 'Haul-Away, Haul-Away, Haul-Under', kind: 'shanty', notes: deg(0, 0, 3, 3, 4, 3, 2, 0), tempo: 0.24, bass: 110, blurb: 'Gets faster every chorus. So do the ropes.' },
+  { id: 'drowned_waltz', name: 'The Drowned Waltz', kind: 'shanty', notes: deg(2, 4, 5, 2, 4, 5, 6, 5), tempo: 0.3, bass: 146.83, blurb: 'In three-four time. The sea keeps the one.' },
+  { id: 'sleeper', name: 'Lullaby for the Sleeper Below', kind: 'hymn', notes: deg(0, 1, 0, 2, 1, 0), tempo: 0.5, bass: 110, blurb: 'Quiet. Do not hum along. It hums back.' },
+  { id: 'drift_reel', name: 'The Driftwood Reel', kind: 'shanty', notes: deg(0, 2, 4, 2, 5, 4, 2, 0, 2, 4, 5, 6, 5, 4, 2, 0), tempo: 0.17, bass: 110, blurb: 'A quick fiddler\'s reel. Nobody has ever finished it without a stitch in the side.' },
+  { id: 'widow_walk', name: 'Widow\'s Walk Hymn', kind: 'hymn', notes: deg(5, 4, 5, 3, 2, 3, 2, 0, -6, 0, 2, 3, 2, 0), tempo: 0.4, bass: 130.81, blurb: 'Sung from the rooftop gallery by whoever is left.' },
+  { id: 'gull_chorus', name: 'The Gull Chorus', kind: 'shanty', notes: deg(4, 4, 6, 4, 3, 4, 6, 6, 5, 4, 3, 2, 3, 4), tempo: 0.2, bass: 196, blurb: 'Call and response, led by whichever gull is the loudest.' },
+  { id: 'lamp_oil', name: 'Lamp-Oil and Salt', kind: 'hymn', notes: deg(0, 3, 4, 3, 5, 4, 3, 2, 3, 0, -5, 0), tempo: 0.34, bass: 110, blurb: 'A lamplighter\'s evensong. Each verse is a little dimmer than the last.' },
+  { id: 'anchor_dirge', name: 'Dirge for a Dropped Anchor', kind: 'hymn', notes: deg(-6, 0, -6, 2, 0, -6, -5, -6, 0, 2, 3, 2, 0), tempo: 0.52, bass: 110, blurb: 'Slow as a chain going down. The last note keeps going after the song ends.' },
+  { id: 'returning', name: 'The Returning Tide', kind: 'shanty', notes: deg(0, 4, 3, 2, 0, 3, 2, 1, 0, 4, 5, 6, 4, 3, 2, 0), tempo: 0.28, bass: 130.81, blurb: 'A homecoming shanty. The crew in the chorus is not the crew that left.' },
 ];
 export const trackOn = (day: number): Track => TRACKS[(day - 1) % TRACKS.length];
 export const PERFORM_FROM = 1140, PERFORM_TO = 1260; // 19:00 - 21:00
@@ -235,7 +244,7 @@ export type { Finish } from './finishes';
 export interface ShopEntry { key: string; itemId?: string; finishId?: string; price: number; pearls?: number; note?: string }
 const PIP_POOL: Array<[string, number]> = [
   ['bait_ragworm', 18], ['bait_lantern_grub', 30], ['bait_void_chum', 48], ['iron_brazier', 62], ['whalebone_bench', 44], ['apothecary_jar', 58], ['mossy_gravestone', 52], ['tide_gate', 74],
-  ['brine_tonic', 22], ['timber', 9], ['brass_scrap', 20], ['driftwood', 8], ['sea_glass', 12], ['oddity_tide_globe', 34], ['oddity_clock_gull', 38], ['oddity_bottled_fog', 52], ['rug_tide_woven', 36], ['rug_salt_braid', 28],
+  ['brine_tonic', 22], ['timber', 9], ['brass_scrap', 20], ['driftwood', 8], ['sea_glass', 12], ['oddity_tide_globe', 34], ['oddity_clock_gull', 38], ['oddity_bottled_fog', 52], ['rug_tide_woven', 36], ['rug_salt_braid', 28], ['gramophone', 120],
 ];
 /** Pip & Pym: six wares of the day, the oddity and bait picks rotate with the day. Wallpaper/floors show up on a rotation too. */
 export function pipStock(day: number): ShopEntry[] {

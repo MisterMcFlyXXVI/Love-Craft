@@ -267,9 +267,27 @@ class SoundEngine {
   }
 
   /** Pass 6: Gideon's songbook. Plays a short melody (Hz list) as plucked triangle notes with a soft sine octave. */
-  public playTune(notes: number[], tempo = 0.28): void {
+  public playTune(notes: number[], tempo = 0.28, opts?: { bass?: number; stomp?: boolean }): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t0 = this.ctx.currentTime;
+    // Pass 7: optional drone under every fourth note, and a soft boot-stomp on the beat for shanties
+    if (opts?.bass || opts?.stomp) {
+      for (let i = 0; i < notes.length; i++) {
+        const at = t0 + i * tempo;
+        if (opts.bass && i % 4 === 0) {
+          const o = this.ctx.createOscillator(); const g = this.ctx.createGain();
+          o.type = 'sine'; o.frequency.setValueAtTime(opts.bass, at);
+          g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.09, at + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, at + tempo * 4);
+          o.connect(g); g.connect(this.masterGain); o.start(at); o.stop(at + tempo * 4.1);
+        }
+        if (opts.stomp && i % 2 === 0) {
+          const o = this.ctx.createOscillator(); const g = this.ctx.createGain();
+          o.type = 'square'; o.frequency.setValueAtTime(70, at); o.frequency.exponentialRampToValueAtTime(40, at + 0.08);
+          g.gain.setValueAtTime(0.06, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.1);
+          o.connect(g); g.connect(this.masterGain); o.start(at); o.stop(at + 0.12);
+        }
+      }
+    }
     notes.forEach((f, i) => {
       if (!this.ctx || !this.masterGain) return;
       const at = t0 + i * tempo;

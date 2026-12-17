@@ -7,7 +7,7 @@ import { BUG_DEFS, FISH_DEFS } from '../data/fishCatalog';
 import { trophyId } from '../data/craftCatalog';
 import {
   BUY_RATE, celestialNight, commissionPrice, critterBuyPrice, curatorReaction, draperStock, FINISH_BY_ID, genuineOf, isForged, LESSONS, malakorNag, malakorPlan, MALAKOR_BUY_REPLIES, MOTE_SPOTS, ownedMarks, pieceSvg, pipStock,
-  performanceOn, rareStock, SELENE_LORE, SELENE_UNLOCKS, ShopEntry, stitchStock, syncWisp, TITHE_INSTALMENT, tangentFor, TRACKS, trackOn, wispNight, WISP_CHOICES, WISP_LINES, motesLeft,
+  performanceOn, rareStock, SELENE_LORE, SELENE_UNLOCKS, ShopEntry, stitchStock, syncWisp, TITHE_INSTALMENT, tangentFor, Track, TRACKS, trackOn, wispNight, WISP_CHOICES, WISP_LINES, motesLeft,
 } from '../data/roster';
 import { GARMENTS, PIECE_BY_ID, parsePieceItem, pieceItemId } from '../data/rosterItems';
 import { VISITOR_BY_ID } from '../data/visitors';
@@ -175,13 +175,15 @@ function vesperaChoices(mk: MkBtn, ui: Ui): void {
 let perfListen = 0;
 let perfTune = 0;
 /** Called every frame; while Gideon performs and you are within earshot, the set plays and the song is learned. */
+/** Pass 7: shanties stomp, hymns drone; every track has its own tempo and root. */
+export const playTrack = (t: Track): void => soundEngine.playTune(t.notes, t.tempo, { bass: t.bass, stomp: t.kind === 'shanty' });
 export function tickPerformance(dt: number, st: SaveState, gx: number, gz: number, ui: Ui): void {
   if (!performanceOn(st.minuteOfDay) || st.location !== 'peninsula') { perfListen = 0; perfTune = 0; return; }
   const d = Math.hypot(st.playerX - gx, st.playerY - gz);
   if (d > 7) return;
   const tr = trackOn(st.day);
   perfTune -= dt;
-  if (perfTune <= 0) { soundEngine.playTune(tr.notes, tr.kind === 'hymn' ? 0.42 : 0.26); perfTune = tr.notes.length * (tr.kind === 'hymn' ? 0.42 : 0.26) + 2.5; }
+  if (perfTune <= 0) { playTrack(tr); perfTune = tr.notes.length * tr.tempo + 2.5; }
   perfListen += dt;
   if (perfListen > 14 && st.roster.setDay !== st.day) {
     st.roster.setDay = st.day;
@@ -197,8 +199,9 @@ function gideonChoices(mk: MkBtn, ui: Ui): void {
   if (performanceOn(st.minuteOfDay)) mk(`Listen to tonight's set: "${tr.name}"`, () => ui.say('gideon', `He lifts both hands. "Come, stand a little closer to the plaza, darling. The finale is a little... tidal." (Stay within earshot for a few seconds to learn it.)`), true);
   for (const id of st.roster.tracks) {
     const t = TRACKS.find((x) => x.id === id);
-    if (t) mk(`Request: ${t.name}`, () => { soundEngine.playTune(t.notes, t.kind === 'hymn' ? 0.42 : 0.26); ui.say('gideon', `"${t.name}! ${t.blurb}" He plays it, delighted to be asked.`); });
+    if (t) mk(`Request: ${t.name}`, () => { playTrack(t); ui.say('gideon', `"${t.name}! ${t.blurb}" He plays it, delighted to be asked.`); });
   }
+  if ((st.inventory.gramophone ?? 0) < 1) mk('Buy a Sanctum gramophone (90 Teeth)', () => { if (st.teeth < 90) { ui.say('gideon', '"Ninety Teeth, darling. Music is cheap; brass is not."'); return; } st.teeth -= 90; addItem(st, 'gramophone', 1); saveState(st); ui.say('gideon', '"Place it in your Sanctum, wind it, and let it play me. A little." He weeps, and dabs with a silk handkerchief.'); });
   if (!st.roster.tracks.length) mk('Ask about the evening set', () => ui.say('gideon', 'Every evening from seven to nine I take the plaza, darling! Each night a different song: shanty or hymn. Stand near. Listen. It will teach itself.'));
 }
 
@@ -248,7 +251,7 @@ export function gatherMote(st: SaveState, ui: Ui): boolean {
 const dayStock = (st: SaveState, key: string): number => (st.roster.boughtDay === st.day ? st.roster.bought.filter((k) => k === key).length : 0);
 function stockOf(e: ShopEntry): number { const it = e.itemId ? ITEMS[e.itemId] : null; return it && (it.category === 'material' || it.bait) ? 3 : 1; }
 function shopTitle(id: string): string {
-  switch (id) { case 'quillon': return "Quillon's Rare Pieces"; case 'pip_pym': return "Pip & Pym's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Salt-Draper's Looms"; case 'vex': return "Vex's Chitin Tent"; case 'orin': return "Orin's Fish Dock"; case 'wardrobe': return 'Wardrobe'; default: return 'Stall'; }
+  switch (id) { case 'quillon': return "Quillon's Rare Pieces"; case 'pip_pym': return "Pip & Pym's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Salt-Draper's Looms"; case 'vex': return "Vex's Chitin Tent"; case 'orin': return "Orin's Fish Dock"; case 'wardrobe': return 'Wardrobe'; case 'gramophone': return 'Sanctum Gramophone'; default: return 'Stall'; }
 }
 export const hasShopHere = (id: string): boolean => !!VISITOR_BY_ID[id];
 
@@ -315,6 +318,15 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
     case 'pip_pym': {
       note('Pip: Today\'s wares! Pym: ...are as follows! Pip: Limited stock. Pym: Extremely limited! Pip: And the plank is made of stock.');
       for (const e of pipStock(st.day)) entryCard(e, 'Pip: Sold! Pym: ...to the very fine person! Pip: Please come again. Pym: Not tomorrow. Pip: We are not here tomorrow.');
+      break;
+    }
+    case 'gramophone': {
+      note(`The horn hums when you lean close. It plays any song you have learned from Gideon's evening sets (${st.roster.tracks.length}/${TRACKS.length}).`);
+      for (const t of TRACKS) {
+        const known = st.roster.tracks.includes(t.id);
+        const c = card(`<div><strong>${known ? t.name : '???'}</strong> <span class="dim">${known ? (t.kind === 'hymn' ? 'hymn' : 'shanty') : 'unlearned'}</span><div class="dim">${known ? t.blurb : 'Stand near Gideon on the plaza from 19:00 to 21:00 and listen.'}</div></div>`);
+        if (known) btn(c, 'Play', () => { playTrack(t); st.sanity = Math.min(100, st.sanity + 1); saveState(st); ui.toast(`Playing "${t.name}"...`); }, true);
+      }
       break;
     }
     case 'wardrobe': {

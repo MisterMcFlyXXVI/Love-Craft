@@ -702,6 +702,7 @@ function performContextAction(): void {
   // Placed props: sit on seats, otherwise stash with the Hand tool (E again)
   if (state.activeTool === 'hand') {
     const pr = nearbyProp();
+    if (pr && pr.itemId === 'gramophone') { setShop('gramophone'); openModal('shop'); return; }
     if (pr && ITEMS[pr.itemId]?.prop?.seat) { sitOn(pr); return; }
     if (pr) stashProp(pr);
   }
@@ -1935,7 +1936,7 @@ function updateHud(): void {
   const near = !placementItemId && !fishing.active && !activeModal ? nearbyProp() : null;
   if (seatedOn) prompt = 'Sitting: Sanity returns, Dread eases. E / move to stand';
   else if (!prompt && near && state.activeTool === 'hand') {
-    prompt = ITEMS[near.itemId]?.prop?.seat ? `E: Sit on ${ITEMS[near.itemId].name} (X: Stash)` : `E: Stash ${ITEMS[near.itemId]?.name ?? 'prop'} (X)`;
+    prompt = near.itemId === 'gramophone' ? 'E: Play the Gramophone (X: Stash)' : ITEMS[near.itemId]?.prop?.seat ? `E: Sit on ${ITEMS[near.itemId].name} (X: Stash)` : `E: Stash ${ITEMS[near.itemId]?.name ?? 'prop'} (X)`;
   }
   if (!prompt && !seatedOn && !placementItemId && !fishing.active && !activeModal && !activeDialogueNpcId) prompt = gatherPrompt();
   stashBtn.style.display = near && !seatedOn ? 'inline-block' : 'none';
@@ -2290,7 +2291,7 @@ requestAnimationFrame(tick);
     const demo = q.get('fishdemo');
     if (demo) runFishDemo(demo, q.get('fish'));
     const guide = q.get('guide');
-    if (guide === 'fish' || guide === 'bugs') { museumTab = guide; openModal('museum'); }
+    if (guide === 'fish' || guide === 'bugs' || guide === 'sea') { museumTab = guide; openModal('museum'); }
     if (guide === 'relics') { museumTab = 'relics'; openModal('museum'); }
     if (q.has('exhibit')) { museumTab = 'exhibits'; museumFocus = (['coastal', 'abyss', 'gallery'].includes(String(q.get('exhibit'))) ? q.get('exhibit') : null) as ExhibitId | null; openModal('museum'); }
   }
