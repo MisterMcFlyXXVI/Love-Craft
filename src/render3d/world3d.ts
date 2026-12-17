@@ -35,6 +35,7 @@ import * as P from './propModels';
 import { Kit, Tone } from './proceduralModels';
 import { SeasonFx } from './seasonFx';
 import { WeatherFx } from './weatherFx';
+import { AmbientFx } from './ambientFx';
 import { tideHeightAt, weatherAt } from '../data/weather';
 import { WorldDecor } from './landmarks';
 import { BurstKind, TraverseFx } from './traverseFx';
@@ -70,6 +71,8 @@ export interface RenderContext {
   /** Owned tool tiers (0..2) and traversal tools, for tool meshes and ladder visibility. */
   toolTiers?: { net: number; shovel: number; axe: number };
   ownsLadder?: boolean;
+  /** Pass 9: idle one-liners floating over villagers (npc id -> text). */
+  barks?: Record<string, string>;
 }
 
 type Loc = 'peninsula' | 'sanctum' | 'reliquary' | 'grotto';
@@ -155,7 +158,7 @@ class LabelLayer {
 }
 
 interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean }
-interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh }
+interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh; ring?: THREE.Mesh }
 
 export class World3D {
   readonly renderer: THREE.WebGLRenderer;
@@ -200,6 +203,7 @@ export class World3D {
   private fishFx = new FishFx();
   private seasonFx!: SeasonFx;
   private weatherFx = new WeatherFx();
+  private ambientFx = new AmbientFx();
   /** Pines take the foliage season (snow caps); roofs/towers take the roof season. Both stay vertex-coloured Lambert. */
   private matFoliage = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'foliage' });
   private matRoof = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'roof' });
@@ -227,6 +231,9 @@ export class World3D {
   private camDist = 20;
   private tmpV = new THREE.Vector3();
   private tmpCol = new THREE.Color();
+  /** Current fog/sky colour as hex, and how strongly the DOM horizon haze should show (peninsula only). Read by main.ts. */
+  skyHex = '#b9c8cc';
+  skyHaze = 0;
   private lastLoc: Loc = 'peninsula';
 
   static async create(canvas: HTMLCanvasElement, labelRoot: HTMLElement): Promise<World3D> {
@@ -366,6 +373,7 @@ export class World3D {
     this.seasonFx = new SeasonFx(treeSpots.filter((t) => t[2] === 0 && tileHeight(Math.floor(t[0]), Math.floor(t[1])) === 0).map((t) => [t[0], t[1]] as [number, number]));
     pen.add(this.seasonFx.group);
     pen.add(this.weatherFx.group);
+    pen.add(this.ambientFx.group);
 
     // Pass 3: sea-stacks, ruins, wrecks, ladder hooks, dig spots, brush, stumps
     pen.add(this.decor.group, this.travFx.group);
@@ -611,6 +619,8 @@ export class World3D {
     if (peninsulaOn && wl.blood > 0.01) sallow.lerp(this.tmpCol.set('#6a2622'), wl.blood * 0.45);
     if (rc.flash > 0) sallow.lerp(new THREE.Color('#ffffff'), Math.min(0.8, rc.flash));
     (this.scene.background as THREE.Color).copy(sallow);
+    this.skyHex = `#${sallow.getHexString()}`;
+    this.skyHaze = peninsulaOn ? 1 : 0;
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(sallow);
     fog.near = this.camDist * (peninsulaOn ? (1.1 - d01 * 0.25) * sl.fogNear * wl.fogMul : loc === 'grotto' ? 1.15 : 1.6);
@@ -691,6 +701,7 @@ export class World3D {
     this.seasonFx.update(t, dt, state.playerX, state.playerY, night, peninsulaOn);
     this.terrain.update(t, tideHeightAt(state.day, state.minuteOfDay), d01, sl.water, wl.rain, wl.chop, wl.blood, wl.lightMul);
     this.weatherFx.updateRain(dt, state.playerX, state.playerY, t);
+    this.ambientFx.update(t, state.playerX, state.playerY, peninsulaOn ? Math.max(0, 1 - night * 1.4) * Math.max(0, 1 - wl.grey * 1.5) * (1 - d01 * 0.4) : 0, wl.wind, peninsulaOn);
     this.terrain.setUnlocks(state.bridgeUnlocked, state.inclineUnlocked);
     this.barricade.visible = !state.inclineUnlocked;
     this.beam.rotation.y = t * 0.6;
@@ -827,9 +838,10 @@ export class World3D {
     const it = ITEMS[itemId]; const sid = it.trophyOf!; const g = new THREE.Group();
     const isFish = ITEMS[sid]?.category === 'fish' || isSea(sid);
     if (it.trophyKind === 'model') {
-      g.add(new Kit().cyl(0.3, 0.12, [0, 0.06, 0], 'timberDark', 8, 0.27).cyl(0.26, 0.04, [0, 0.14, 0], 'plank', 8, 0.24).build());
-      if (isFish) { const f = fishMesh(sid); const sea = isSea(sid); f.scale.setScalar(sea ? 0.62 : Math.min(0.72, fishDisplayLength(sid, false) * 1.45)); f.position.set(0, sea ? 0.16 : 0.4, 0); f.rotation.set(0, 0.6, sea ? 0 : 0.18); g.add(f); }
-      else { const rig = P.bugRig(sid, (ITEMS[sid]?.color ?? '#aaaaaa') as Tone); rig.group.scale.setScalar(2.5); rig.group.position.set(0, 0.16, 0); rig.group.rotation.y = 0.6; g.add(rig.group); }
+      // broader plinth with a brass plate, and a bigger species model: figurines must read at the game camera
+      g.add(new Kit().cyl(0.38, 0.14, [0, 0.07, 0], 'timberDark', 8, 0.34).cyl(0.33, 0.05, [0, 0.165, 0], 'plank', 8, 0.3).box([0.2, 0.06, 0.04], [0, 0.07, 0.33], 'trim').build());
+      if (isFish) { const f = fishMesh(sid); const sea = isSea(sid); f.scale.setScalar(sea ? 0.9 : Math.min(1.05, fishDisplayLength(sid, false) * 2.1)); f.position.set(0, sea ? 0.2 : 0.5, 0); f.rotation.set(0, 0.6, sea ? 0 : 0.18); f.userData.bob = 22; g.add(f); }
+      else { const rig = P.bugRig(sid, (ITEMS[sid]?.color ?? '#aaaaaa') as Tone); rig.group.scale.setScalar(3.5); rig.group.position.set(0, 0.2, 0); rig.group.rotation.y = 0.6; rig.group.userData.bob = 23; g.add(rig.group); }
       return g;
     }
     if (it.trophyKind === 'jar') {
@@ -901,13 +913,20 @@ export class World3D {
       if (!v) {
         const item = ITEMS[pk.itemId];
         let obj: THREE.Object3D, wings: THREE.Mesh[] = [];
-        if (pk.kind === 'bug' && isSea(pk.itemId)) { const m = seaMesh(pk.itemId, item?.color ?? '#aaaaaa'); m.scale.setScalar(0.34); const gg = new THREE.Group(); gg.add(m); obj = gg; wings = []; }
+        if (pk.kind === 'bug' && isSea(pk.itemId)) { const m = seaMesh(pk.itemId, item?.color ?? '#aaaaaa'); m.scale.setScalar(0.58); const gg = new THREE.Group(); gg.add(m); obj = gg; wings = []; }
         else if (pk.kind === 'bug') { const rig = P.bugRig(pk.itemId, (item?.color ?? '#aaaaaa') as Tone); obj = rig.group; wings = rig.wings; }
         else obj = P.pickupMesh(pk.itemId, (item?.color ?? '#aaaaaa') as Tone);
         obj.scale.setScalar(pk.kind === 'bug' ? 1.8 : 1.6);
         const shadow = makeBlobShadow(0.25, 0.3);
         this.pickupGroup.add(obj, shadow);
-        v = { obj, wings, seed: pk.bobSeed, baseY: pk.kind === 'bug' ? (isCrawler(pk.itemId) ? 0.03 : 0.5) : 0.05, kind: pk.kind, shadow };
+        let ring: THREE.Mesh | undefined;
+        if (pk.uid.startsWith('sea_') || pk.uid.startsWith('storm_')) {
+          // wash-ups: a pale shimmering ring on the wet sand so they read as "something for you" from the game camera
+          ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.44, 14), applyGcShader(new THREE.MeshBasicMaterial({ color: '#dff6ff', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide })));
+          ring.rotation.x = -Math.PI / 2; ring.renderOrder = 3;
+          this.pickupGroup.add(ring);
+        }
+        v = { obj, wings, seed: pk.bobSeed, baseY: pk.kind === 'bug' ? (isCrawler(pk.itemId) ? 0.03 : 0.5) : 0.05, kind: pk.kind, shadow, ring };
         this.pickups.set(pk.uid, v);
       }
       const bob = Math.sin(t * 2 + v.seed);
@@ -918,13 +937,15 @@ export class World3D {
         v.obj.rotation.y = t * 0.8 + v.seed;
         v.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * 28 + v.seed) * 0.8; });
         v.shadow.position.set(v.obj.position.x, gh + 0.014, v.obj.position.z);
+        if (v.ring) { v.ring.position.set(v.obj.position.x, gh + 0.04, v.obj.position.z); v.ring.scale.setScalar(1 + 0.15 * Math.sin(t * 3 + v.seed)); (v.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.3 * Math.sin(t * 3 + v.seed); }
       } else {
         v.obj.position.set(pk.tx + 0.5, gh + v.baseY + (pk.itemId === 'void_egg' ? 0.08 + bob * 0.04 : 0), pk.ty + 0.5);
         v.obj.rotation.y = t * 0.4 + v.seed;
         v.shadow.position.set(pk.tx + 0.5, gh + 0.014, pk.ty + 0.5);
+        if (v.ring) { v.ring.position.set(pk.tx + 0.5, gh + 0.04, pk.ty + 0.5); v.ring.scale.setScalar(1 + 0.15 * Math.sin(t * 3 + v.seed)); (v.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.3 * Math.sin(t * 3 + v.seed); }
       }
     }
-    for (const [uid, v] of this.pickups) if (!seen.has(uid)) { this.pickupGroup.remove(v.obj, v.shadow); this.pickups.delete(uid); }
+    for (const [uid, v] of this.pickups) if (!seen.has(uid)) { this.pickupGroup.remove(v.obj, v.shadow); if (v.ring) this.pickupGroup.remove(v.ring); this.pickups.delete(uid); }
   }
 
   private noteT = new Map<string, number>();
@@ -1112,7 +1133,8 @@ export class World3D {
       const rt = state.npcs[def.id];
       const kind = vis ? 'visitor' : spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay).kind;
       const perf = def.id === 'gideon' && performanceOn(state.minuteOfDay);
-      const sub = d < 2.0 ? '<i>E · Talk</i>' : vis ? `<em>${vis.role}</em>` : perf ? '<em>Performing ♪</em>' : kind !== 'idle' && kind !== 'visitor' ? `<em>${HOBBY_LABEL[kind]}</em>` : '';
+      const bark = rc.barks?.[def.id];
+      const sub = bark ? `<em class="bark">“${bark}”</em>` : d < 2.0 ? '<i>E · Talk</i>' : vis ? `<em>${vis.role}</em>` : perf ? '<em>Performing ♪</em>' : kind !== 'idle' && kind !== 'visitor' ? `<em>${HOBBY_LABEL[kind]}</em>` : '';
       this.labels.show(`npc-${def.id}`, `<b>${def.name}</b>${sub}`, d < 2.0 ? 'near' : '', s.x, s.y);
     }
     const spots: Array<{ key: string; text: string; x: number; z: number; r: number; y: number; show: boolean }> = [

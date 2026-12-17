@@ -636,3 +636,42 @@ button.eldritch-btn.primary {
   .curator-line, .catalogue, .shop-note { font-size: 0.7rem; padding: 4px 6px; margin: 3px 0; }
   .shop-purse { font-size: 0.7rem; padding: 2px 6px; }
 }
+
+
+/* ---- Pass 9: HUD declutter, Workbench search, ergonomics ---- */
+.hud-pill { display: flex; flex-direction: column; gap: 1px; }
+.hud-wallet { font-size: 0.68rem; color: #d9c48a; margin-top: 2px; white-space: nowrap; }
+.stat-meters { gap: 8px; }
+.stat-meters > div { font-size: 0.68rem; }
+.hud-actions { position: relative; max-width: 214px; }
+.hud-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; flex-direction: column; gap: 4px; padding: 6px; background: var(--panel-bg); border: 1px solid rgba(158, 134, 71, 0.65); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6); }
+.hud-menu .eldritch-btn { text-align: left; min-width: 96px; }
+.toast-banner { top: 124px; }
+.craft-tools { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px; }
+.craft-search { width: 100%; box-sizing: border-box; padding: 6px 9px; background: #0d0f11; color: var(--bone); border: 1px solid var(--ochre); font-family: inherit; font-size: 0.8rem; }
+.craft-search:focus { outline: 1px solid #ffd877; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.chip-btn { background: #1b1e20; color: var(--bone); border: 1px solid #474238; padding: 2px 9px; font-family: inherit; font-size: 0.7rem; cursor: pointer; border-radius: 10px; }
+.chip-btn.on { border-color: var(--ochre); background: #332c20; color: #fff6dc; }
+.craft-more { width: 100%; margin-top: 8px; }
+.modal-header { position: sticky; top: -16px; z-index: 5; background: #1a1816; }
+.guide-tabs, .craft-tabs { position: sticky; top: 28px; z-index: 4; background: rgba(26, 24, 22, 0.97); padding: 4px 0; }
+button.eldritch-btn:focus-visible, .chip-btn:focus-visible, .tool-btn:focus-visible { outline: 2px solid #ffd877; outline-offset: 1px; }
+@media (max-height: 400px) and (orientation: landscape) {
+  .hud-wallet { font-size: 0.52rem; margin-top: 0; }
+  .stat-meters > div { font-size: 0.52rem; }
+  .hud-actions { max-width: none; }
+  .hud-menu { padding: 3px; gap: 2px; }
+  .hud-menu .eldritch-btn { min-width: 70px; }
+  .toast-banner { top: 3px; }
+  .craft-search { padding: 3px 6px; font-size: 0.6rem; }
+  .chip-btn { padding: 1px 6px; font-size: 0.54rem; }
+  .guide-tabs, .craft-tabs { top: 20px; }
+}
+
+.gc-label em.bark { white-space: normal; max-width: 176px; font-style: italic; font-size: 0.62rem; line-height: 1.2; color: #fff1c8; margin-top: 1px; }
+@media (max-height: 400px) and (orientation: landscape) { .gc-label em.bark { max-width: 130px; font-size: 0.5rem; } }
+
+/* Pass 9: atmospheric depth: the far edge of the rolling-log world dissolves into the sky colour */
+.sky-haze { position: absolute; left: 0; right: 0; top: 0; height: 30%; pointer-events: none; z-index: 2; opacity: var(--haze, 0);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--sky, #b9c8cc) 85%, transparent) 0%, color-mix(in srgb, var(--sky, #b9c8cc) 45%, transparent) 40%, transparent 100%); transition: opacity 0.4s; }

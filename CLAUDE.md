@@ -176,3 +176,10 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   villager/visitor weather + tide small talk (`weatherRemark`/`tideRemark` in `openDialogue`), HUD (date, time, tide arrow, weather; tooltip has the next shift) and a Ledger "Tide & Weather" table with tide times and outlook.
 - Hooks: `&day=N&minute=M` offset the runtime-only clock (it keeps running from there), `&freeze=1` pins it (use for deterministic screenshots; `npm run verify:3d` now defaults to `minute=810&freeze=1`),
   `&weather=clear|fog|rain|storm`, `&tide=low|rising|high|falling` (forced, never saved). Without `minute`, an autostart game uses your real local time.
+
+## UI cleanup, character & ACNH polish (Pass 9)
+- **No new save version.** HUD is a compact pill + Bag/Craft/Ledger/Reliquary + a **Menu ☰** popover (`#btn-menu`: Sigil, Mute, Save, debug Season). Sticky `.modal-header`/`.guide-tabs`; landscape overrides in the Pass 9 block of `style.css`.
+- Workbench has search (`#craft-search`), chip filters (Type, Kind on Trophies) and a "Show more" pager (`CRAFT_PAGE = 24`) in `main.renderCraft`/`craftCard`.
+- Gramophone: "Now playing" card with **Stop / Skip**; `soundEngine.playTune` owns a `tuneBus`, `stopTune()` fades it.
+- Barks: `data/banter.ts` `barkFor` (archetype x phase x Dread, reuses weather/tide remarks); `main.updateBarks` shows ~6.5s speech under NPC labels (`RenderContext.barks`).
+- Graphics: `render3d/ambientFx.ts` (cloud shadows, water glints), wet-sand strip in `terrain.ts` (tide/rain driven), `.sky-haze` CSS gradient fed by `--sky/--haze`, pulsing rings under sea/storm wash-up pickups, 1.5x face wearables (eyepatch/spectacles/mask), larger figurines on a brass-plated plinth.
