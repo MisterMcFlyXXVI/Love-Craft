@@ -49,6 +49,9 @@ import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuid
 import { renderExhibits } from './ui/exhibits';
 import { EXHIBITS, EXHIBIT_BY_ID, exhibitOf, ExhibitId } from './data/museum';
 import { PortraitOverlay } from './ui/portraitCanvas';
+import { celestialNight, LESSONS, malakorGreeting, performanceOn, syncWisp, trackOn, FINISH_BY_ID, TRACKS, LESSONS_NAMES } from './data/roster';
+import { PIECE_BY_ID, pieceItemId } from './data/rosterItems';
+import { donationBanner, gatherMote, loadBait, malakorReply, nearMote, openInspectOwned, renderLedgerRoster, renderShop, rosterChoices, setShop, tickPerformance, toggleWear, Ui, visitorGreeting, curatorLineNow, setCuratorLine, forgeryCount } from './ui/rosterUi';
 
 const root = document.getElementById('app')!;
 
@@ -191,9 +194,10 @@ let stepAccum = 0;
 let lastSpawnCheck = 0;
 let placementItemId: string | null = null;
 let placementRotation: 0 | 1 | 2 | 3 = 0;
-let activeModal: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | null = null;
+let activeModal: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 'shop' | null = null;
 let giftTarget = '';
 let lastVisitors = '__init';
+let lastPerf = false;
 let lastSeason: Season | null = null;
 
 const history: Array<{ x: number; y: number; t: number; facing: number }> = [];
@@ -605,6 +609,8 @@ function performContextAction(): void {
     }
   }
 
+  if (state.location === 'peninsula' && !trav && nearMote(state) >= 0 && gatherMote(state, rosterUi)) return;
+
   // Pass 3: ladders, channel vaults, dig spots, trees, brush, the sealed grotto
   if (state.location === 'peninsula' && !trav) {
     const plan = planTraverse(state, aimAngle);
@@ -666,8 +672,9 @@ function performContextAction(): void {
       : isNearWater(state.playerX, state.playerY);
     if (!nearPool) {
       showToast(state.location === 'grotto' ? 'Stand at the edge of the deep pool to cast.' : 'Stand near dark water or the pier to cast your line.');
-    } else if (sim.cast(simEnv(), aimAngle)) {
+    } else if ((sim.baitBoost = state.roster.bait.casts > 0 ? state.roster.bait.boost : 1), sim.cast(simEnv(), aimAngle)) {
       soundEngine.playSfx('net');
+      if (state.roster.bait.casts > 0) { state.roster.bait.casts -= 1; if (state.roster.bait.casts === 0) { state.roster.bait.boost = 1; showToast('Your bait is spent.'); } saveState(state); }
     } else {
       showToast('No water that way. Aim toward the surf, the pier or a tidepool.');
     }
@@ -895,6 +902,7 @@ function gatherPrompt(): string {
     return ex ? `E: Read the plaques (${ex.name})` : '';
   }
   if (state.location !== 'peninsula' || trav) return '';
+  if (nearMote(state) >= 0) return 'E: Gather the Soul-Mote';
   const plan = planTraverse(state, aimAngle);
   if (plan) return plan.missing ?? plan.label;
   const node = pickNode();
@@ -1106,6 +1114,19 @@ function liveNpcs(): NpcDef[] { return [...NPCS, ...visitorsPresent(state, state
 
 function findNpc(id: string): NpcDef | undefined { return NPCS.find((n) => n.id === id) ?? VISITOR_BY_ID[id]; }
 
+/** Pass 6: the bridge the roster UI (src/ui/rosterUi.ts) uses to reach the game. */
+const LESSON_IDS = LESSONS.map((l) => l.id);
+const rosterUi: Ui = {
+  st: () => state,
+  toast: (m) => showToast(m),
+  say: (id, t) => openDialogue(id, t),
+  rerender: () => { if (activeModal === 'shop') { const k = modalContent.scrollTop; renderShop(modalContent, modalTitle, rosterUi); modalContent.scrollTop = k; } },
+  openShop: (id) => { closeDialogue(); setShop(id); openModal('shop'); },
+  openLedger: () => { closeDialogue(); openModal('ledger'); },
+  openMuseum: () => { closeDialogue(); museumTab = 'donate'; openModal('museum'); },
+  flash: (v) => { flashIntensity = v; },
+};
+
 function openDialogue(npcId: string, override?: string): void {
   const def = findNpc(npcId);
   if (!def) return;
@@ -1114,13 +1135,17 @@ function openDialogue(npcId: string, override?: string): void {
   const prof = PROFILES[npcId];
 
   if (override) dlgFullText = override;
+  else if (!prof && visitorGreeting(npcId, state)) dlgFullText = visitorGreeting(npcId, state)!;
   else if (!prof) {
     dlgFullText = npcId === 'marrow'
       ? (progressOf(state, 'marrow').step < MARROW_STEPS.length ? `${MARROW_STEPS[progressOf(state, 'marrow').step].title}: ${MARROW_STEPS[progressOf(state, 'marrow').step].ask}` : def.wantText)
       : def.wantText;
   } else {
     let t = greetingFor(state, npcId);
-    if (npcId === 'mordecai') t = `The Reliquary holds ${state.donations.length} preserved specimens. ${t}`;
+    if (npcId === 'mordecai') t = `The Reliquary holds ${state.donations.length} preserved specimens. ${t}${forgeryCount(state) ? ' (I can smell varnish on you. Show me what Quillon sold you.)' : ''}`;
+    if (npcId === 'malakor') t = malakorGreeting(state);
+    if (npcId === 'vespera' && celestialNight(state.day, state.minuteOfDay) >= 0) t += ' The stars are aligned tonight. Ask, if you dare.';
+    if (npcId === 'gideon' && performanceOn(state.minuteOfDay)) t = `Tonight's set is "${trackOn(state.day).name}"! ${t}`;
     const er = errandFor(state, npcId, (id) => ITEMS[id].name);
     if (!rt.fulfilledToday) t += ` ${def.wantText}`;
     if (er && state.errandDone[npcId] !== state.day) t += ` Request: ${er.text}`;
@@ -1279,6 +1304,7 @@ function renderLedger(): void {
     const c = card(body, done ? 'ready' : lock ? 'locked' : '');
     if (!done && !lock && st) btn(c, 'Contribute', () => contributeProject(pj.id), true, st.need.some(([it, q]) => (state.inventory[it] ?? 0) < q) || state.teeth < (st.teeth ?? 0));
   }
+  renderLedgerRoster(modalContent, state);
   modalContent.scrollTop = keep;
 }
 
@@ -1286,6 +1312,7 @@ function renderLedger(): void {
 function visitorChoices(npcId: string, mkBtn: (label: string, fn: () => void, primary?: boolean) => void): void {
   const prog = progressOf(state, npcId);
   const store = (): void => { state.visitors[npcId] = prog; saveState(state); };
+  rosterChoices(npcId, mkBtn, rosterUi);
   if (npcId === 'quillon') {
     for (const c of curioStock(state.day)) {
       mkBtn(`Buy ${ITEMS[c.id].name} (${c.price} Teeth)`, () => {
@@ -1338,6 +1365,14 @@ function visitorChoices(npcId: string, mkBtn: (label: string, fn: () => void, pr
       openDialogue(npcId, unsealed ? 'The mouth is open now. It will not stay patient. Bring more light than you think you need.' : 'It is a door, not a wound. Three offerings: sight, an egg, a name. The Ledger knows the order. Ask it when your tools are sharp.');
     });
   }
+}
+
+/** Which twin is speaking at this character? Lines read "Pip: ... Pym: ..." / "Maren: ... Selene: ...". */
+function twinVoice(text: string, idx: number): number {
+  const head = text.slice(0, idx);
+  const m = [...head.matchAll(/(Pip|Pym|Maren|Selene):/g)];
+  const last = m[m.length - 1];
+  return last ? (last[1] === 'Pym' || last[1] === 'Selene' ? 1 : 0) : 0;
 }
 
 function renderDialogueText(): void {
@@ -1414,7 +1449,7 @@ function renderDialogueChoices(npcId: string): void {
         soundEngine.playSfx('sigil');
         showToast(state.manorTier === 1 ? 'Sanctum upgraded to Salt-Timber Cottage!' : 'Sanctum expanded to Gothic Manor!');
         saveState(state);
-        openDialogue(npcId);
+        openDialogue(npcId, malakorReply(state));
       }, true);
     }
     if (!state.bridgeUnlocked) {
@@ -1428,7 +1463,7 @@ function renderDialogueChoices(npcId: string): void {
         soundEngine.playSfx('craft');
         showToast('North Chasm Bridge repaired! Eldritch Ridge unlocked.');
         saveState(state);
-        openDialogue(npcId);
+        openDialogue(npcId, malakorReply(state));
       });
     }
     if (!state.inclineUnlocked) {
@@ -1442,7 +1477,7 @@ function renderDialogueChoices(npcId: string): void {
         soundEngine.playSfx('craft');
         showToast('East Tidepool Incline carved!');
         saveState(state);
-        openDialogue(npcId);
+        openDialogue(npcId, malakorReply(state));
       });
     }
   } else if (npcId !== 'mordecai') {
@@ -1462,6 +1497,7 @@ function renderDialogueChoices(npcId: string): void {
     }
   }
 
+  if (npcId === 'mordecai' || npcId === 'malakor' || npcId === 'vespera' || npcId === 'gideon') rosterChoices(npcId, mkBtn, rosterUi);
   for (const bp of BLUEPRINTS.filter((b) => b.npc === npcId && !state.blueprints.includes(b.id))) {
     const cost = [bp.teeth ? `${bp.teeth} Teeth` : '', ...(bp.items ?? []).map(([id, q]) => `${q} ${ITEMS[id].name}`)].filter(Boolean).join(' + ');
     mkBtn(`Buy ${bp.name} (${cost})`, () => {
@@ -1486,11 +1522,12 @@ function closeDialogue(): void {
   dialogueBoxEl.style.display = 'none';
 }
 
-function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift'): void {
+function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 'shop'): void {
   activeModal = kind;
   modalBackdrop.style.display = 'flex';
   modalContent.innerHTML = '';
   if (kind === 'ledger') { renderLedger(); return; }
+  if (kind === 'shop') { renderShop(modalContent, modalTitle, rosterUi); return; }
   if (kind === 'gift') { renderGiftPicker(); return; }
 
   if (kind === 'inventory') {
@@ -1545,6 +1582,22 @@ function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift'): 
         });
         row.appendChild(ub);
       }
+      if (def.wear) {
+        const wb = document.createElement('button'); wb.className = 'eldritch-btn primary';
+        wb.textContent = state.roster.worn[def.wear.slot] === id ? 'Take off' : 'Wear';
+        wb.addEventListener('click', () => { toggleWear(state, id); saveState(state); openModal('inventory'); });
+        row.appendChild(wb);
+      }
+      if (def.bait) {
+        const bb = document.createElement('button'); bb.className = 'eldritch-btn primary'; bb.textContent = 'Load bait';
+        bb.addEventListener('click', () => { loadBait(state, id, rosterUi); openModal('inventory'); });
+        row.appendChild(bb);
+      }
+      if (/^piece_[a-z]+(_fake)?$/.test(id)) {
+        const ib = document.createElement('button'); ib.className = 'eldritch-btn'; ib.textContent = 'Inspect';
+        ib.addEventListener('click', () => { closeModalKeep(); openInspectOwned(id, rosterUi); openModal('shop'); });
+        row.appendChild(ib);
+      }
       if (def.category === 'tool') { card.appendChild(row); grid.appendChild(card); continue; }
       const sb = document.createElement('button');
       sb.className = 'eldritch-btn';
@@ -1587,7 +1640,7 @@ function recipeStatus(r: RecipeDef): { ok: boolean; lock: string; have: Array<{ 
   const dev = computeCompoundDevotion(state);
   const have = r.ingredients.map((i) => ({ name: ITEMS[i.itemId].name, have: state.inventory[i.itemId] ?? 0, qty: i.qty }));
   let lock = '';
-  if (r.blueprint && !state.blueprints.includes(r.blueprint)) lock = `Needs the ${BLUEPRINTS.find((b) => b.id === r.blueprint)?.name ?? 'blueprint'} (${BLUEPRINTS.find((b) => b.id === r.blueprint)?.npc ?? 'a villager'} has it)`;
+  if (r.blueprint && !state.blueprints.includes(r.blueprint)) lock = LESSONS_NAMES[r.blueprint] ? `Needs Vespera's ${LESSONS_NAMES[r.blueprint]} lesson (she teaches on celestial nights, every 7th night)` : `Needs the ${BLUEPRINTS.find((b) => b.id === r.blueprint)?.name ?? 'blueprint'} (${BLUEPRINTS.find((b) => b.id === r.blueprint)?.npc ?? 'a villager'} has it)`;
   else if ((r.manorReq ?? 0) > state.manorTier) lock = `Needs the ${MANOR_NAMES[r.manorReq!]} (Tithe Broker Malakor)`;
   else if (dev < r.devotionReq) lock = `Needs ${r.devotionReq} Devotion`;
   return { ok: !lock && have.every((h) => h.have >= h.qty), lock, have };
@@ -1722,11 +1775,21 @@ function renderMuseum(): void {
     state.donations.push(id);
     state.devotion += 10;
     state.pearls += 1;
+    const ban = donationBanner(id);
+    setCuratorLine(`${ban.rattled ? '😰' : '📚'} ${ban.line}`);
     if (!quiet) {
       soundEngine.playSfx('sigil');
       showToast(`Donated ${ITEMS[id].name} to the ${EXHIBIT_BY_ID[exhibitOf(id)].name}! (+10 Devotion, +1 Pearl)`);
     }
   };
+  if (curatorLineNow()) {
+    const cb = document.createElement('div');
+    cb.className = `curator-line${curatorLineNow().startsWith('😰') ? ' rattled' : ''}`;
+    cb.innerHTML = `<b>Mordecai:</b> ${curatorLineNow().slice(2).trim()}`;
+    section.appendChild(cb);
+  }
+  const forged = Object.keys(state.inventory).filter((id) => /^piece_[a-z]+_fake$/.test(id) && (state.inventory[id] ?? 0) > 0);
+  if (forged.length) { const fb = document.createElement('div'); fb.className = 'curator-line rattled'; fb.innerHTML = `<b>Mordecai:</b> I am afraid I cannot accept ${forged.map((id) => PIECE_BY_ID[id.replace(/^piece_|_fake$/g, '')]?.name ?? id).join(', ')}. Forgery. (Open "Appraise" in his dialogue and I will explain, at length.)`; section.appendChild(fb); }
   if (donatable.length > 0) {
     const all = document.createElement('button');
     all.className = 'eldritch-btn primary donate-all';
@@ -1768,6 +1831,8 @@ function renderMuseum(): void {
   }
   modalContent.appendChild(section);
 }
+
+function closeModalKeep(): void { activeModal = null; }
 
 function closeModal(): void {
   activeModal = null;
@@ -1966,6 +2031,15 @@ function tick(now: number): void {
         lastVisitors = here;
       }
     }
+    {
+      const gd = NPCS.find((n) => n.id === 'gideon');
+      if (gd && !activeModal) {
+        const gs = npcSpot(gd);
+        tickPerformance(dt, state, gs.x, gs.z, rosterUi);
+        const perf = performanceOn(state.minuteOfDay);
+        if (perf !== lastPerf) { lastPerf = perf; if (perf && lastVisitors !== '__init') showToast(`Gideon takes the plaza stage: "${trackOn(state.day).name}". Go and listen!`); }
+      }
+    }
     if (toolSig !== `${Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join()}`) { toolSig = Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join(); refreshToolButtons(); }
 
     // Movement
@@ -2034,7 +2108,9 @@ function tick(now: number): void {
           const ch = dlgFullText[dlgShownChars];
           dlgShownChars += 1;
           if (dlgShownChars % 2 === 1) {
-            soundEngine.playSyllable(def, ch, state.dread);
+            const tw = VISITOR_BY_ID[def.id]?.twin ? twinVoice(dlgFullText, dlgShownChars) : -1;
+            if (tw >= 0) soundEngine.playTwinSyllable(def, ch, state.dread, tw as 0 | 1);
+            else soundEngine.playSyllable(def, ch, state.dread);
           }
         }
         renderDialogueText();
@@ -2172,6 +2248,14 @@ requestAnimationFrame(tick);
     if (q.has('day')) state.day = Math.max(1, Number(q.get('day')) || 1);
     if (q.has('proj')) for (const id of String(q.get('proj')).split(',')) if (PROJECT_BY_ID[id]) state.projects[id] = PROJECT_BY_ID[id].steps.length;
     if (q.has('affinity')) for (const id of Object.keys(state.npcs)) state.npcs[id].affinity = Number(q.get('affinity')) || 1;
+    if (q.has('lessons')) { const n = Math.min(3, Number(q.get('lessons')) || 0); state.roster.lessons = n; for (let i = 0; i < n; i++) if (!state.blueprints.includes(LESSON_IDS[i])) state.blueprints.push(LESSON_IDS[i]); }
+    if (q.has('tracks')) state.roster.tracks = q.get('tracks') === 'all' ? TRACKS.map((t) => t.id) : String(q.get('tracks')).split(',').filter((id) => TRACKS.some((t) => t.id === id));
+    if (q.has('rapport')) state.roster.selene = Number(q.get('rapport')) || 0;
+    if (q.has('motes')) { const n = Number(q.get('motes')) || 0; syncWisp(state); state.roster.wisp.got = Array.from({ length: Math.min(5, n) }, (_, i) => i); }
+    if (q.has('wear')) for (const id of String(q.get('wear')).split(',')) if (ITEMS[id]?.wear) { addItem(state, id, 1); toggleWear(state, id); }
+    if (q.has('finish')) { const [f, w] = String(q.get('finish')).split(','); for (const id of [f, w]) { const fd = id ? FINISH_BY_ID[id] : undefined; if (fd) { state.roster.finishesOwned.push(id); state.roster.finish[fd.slot] = id; } } }
+    if (q.has('shop')) { const id = String(q.get('shop')); setShop(id, null); openModal('shop'); }
+    if (q.has('inspect')) { const [pid, fk] = String(q.get('inspect')).split(':'); const iid = pieceItemId(pid, fk === 'fake'); if (ITEMS[iid]) { addItem(state, iid, 1); openInspectOwned(iid, rosterUi); openModal('shop'); } }
     if (q.has('ledger')) openModal('ledger');
     if (q.has('talk')) { const id = String(q.get('talk')); const d = findNpc(id); if (d) { if (VISITOR_BY_ID[id]) { state.playerX = VISITOR_BY_ID[id].spot.x; state.playerY = VISITOR_BY_ID[id].spot.z + 1.2; } openDialogue(id); } }
     {

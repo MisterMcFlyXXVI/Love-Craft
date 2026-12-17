@@ -1,6 +1,7 @@
 import { ITEMS, NPCS } from '../data/catalog';
 import { carveSectors, NODES, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
 import { isGrottoWalkable } from '../data/grotto';
+import { defaultRoster, normalizeRoster } from '../data/roster';
 import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import {
   ChoreType,
@@ -16,7 +17,7 @@ import {
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
 /** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery. Older saves load fine: every new field has a default. */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 export type TileKind =
   | 'grass'
@@ -234,7 +235,7 @@ export function isTileWalkable(
     if (tx < 1 || tx >= INTERIOR_W - 1 || ty < 2 || ty >= INTERIOR_H) return false;
     if (ty === INTERIOR_H - 1 && tx !== INTERIOR_EXIT_POS.tx) return false;
     const blockedByProp = state.placedProps.some(
-      (p) => p.location === 'sanctum' && p.tx === tx && p.ty === ty
+      (p) => p.location === 'sanctum' && p.tx === tx && p.ty === ty && !ITEMS[p.itemId]?.prop?.rug
     );
     return !blockedByProp;
   }
@@ -265,7 +266,7 @@ export function isTileWalkable(
   if (tx === WORKBENCH_POS.tx && ty === WORKBENCH_POS.ty) return false;
 
   const blockedByProp = state.placedProps.some(
-    (p) => p.location === 'peninsula' && p.tx === tx && p.ty === ty
+    (p) => p.location === 'peninsula' && p.tx === tx && p.ty === ty && !ITEMS[p.itemId]?.prop?.rug
   );
   return !blockedByProp;
 }
@@ -370,6 +371,7 @@ export function createInitialState(): SaveState {
     visitors: {},
     projects: {},
     grottoVisits: 0,
+    roster: defaultRoster(),
   };
 }
 
@@ -401,6 +403,8 @@ export function loadState(): SaveState {
       visitors: parsed.visitors && typeof parsed.visitors === 'object' ? { ...parsed.visitors } : {},
       projects: parsed.projects && typeof parsed.projects === 'object' ? { ...parsed.projects } : {},
       grottoVisits: typeof parsed.grottoVisits === 'number' ? parsed.grottoVisits : 0,
+      // v6 -> v7 migration: the special-NPC roster block
+      roster: normalizeRoster(parsed.roster),
     };
   } catch {
     return createInitialState();

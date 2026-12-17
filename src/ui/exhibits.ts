@@ -1,5 +1,6 @@
 import { ITEMS } from '../data/catalog';
 import { BUG_DEFS, FISH_DEFS, SHADOW_LABEL } from '../data/fishCatalog';
+import { curatorNote } from '../data/roster';
 import { EXHIBITS, exhibitOf, ExhibitId, plaqueFor } from '../data/museum';
 import type { SaveState } from '../types';
 
@@ -48,7 +49,7 @@ export function renderExhibits(state: SaveState, focus: ExhibitId | null): HTMLE
       const card = document.createElement('div');
       card.className = `card-tile plaque${pl.rarity === 'eldritch' ? ' horror' : ''}${i >= ex.cap && ex.id !== 'gallery' ? ' stored' : ''}`;
       card.innerHTML = `<div class="plaque-top"><span class="plaque-no">No.${String(roster.indexOf(id) + 1).padStart(2, '0')}</span>${def ? `<span class="g-shadow ${def.shadow}">${SHADOW_LABEL[def.shadow]}</span>` : ''}<span class="g-status donated">${i >= ex.cap && ex.id !== 'gallery' ? 'In storage' : 'On display'}</span></div>
-        <strong>${pl.title}</strong>${pl.lines.map((l) => `<div class="g-desc">${l}</div>`).join('')}`;
+        <strong>${pl.title}</strong>${pl.lines.map((l) => `<div class="g-desc">${l}</div>`).join('')}<div class="g-desc curator">${curatorNote(id)}</div>`;
       grid.appendChild(card);
     });
     for (const id of roster.filter((r) => !state.donations.includes(r)).slice(0, Math.max(0, 6 - have.length))) {

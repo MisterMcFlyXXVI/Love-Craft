@@ -612,3 +612,21 @@ button.eldritch-btn.primary {
 .plaque.stored { opacity: 0.75; }
 .plaque-top { display: flex; gap: 6px; align-items: center; font-size: 0.66rem; margin-bottom: 2px; }
 .plaque-no { color: #9e8647; }
+
+/* ---- Pass 6: special NPC roster (shops, inspection, curator banners, plan) ---- */
+.curator-line { margin: 6px 0; padding: 8px 10px; border-left: 3px solid #d9a43d; background: rgba(217, 164, 61, 0.1); font-size: 0.82rem; line-height: 1.35; }
+.curator-line.rattled { border-left-color: #c4574a; background: rgba(196, 87, 74, 0.12); font-style: italic; }
+.g-desc.curator { font-style: italic; opacity: 0.85; border-top: 1px dashed rgba(217, 164, 61, 0.3); margin-top: 4px; padding-top: 4px; }
+.shop-purse { position: sticky; top: 0; z-index: 2; margin: 0 0 6px; padding: 4px 8px; background: rgba(20, 16, 10, 0.92); border: 1px solid rgba(217, 164, 61, 0.4); font-size: 0.78rem; color: #ffd877; }
+.shop-note { font-size: 0.78rem; margin: 4px 0 8px; line-height: 1.35; }
+.piece-row { display: flex; gap: 10px; align-items: flex-start; }
+.piece-row svg { flex: 0 0 auto; border: 2px solid #5a4a3a; background: #1c1814; image-rendering: pixelated; }
+.piece-row .mark { font-size: 0.78rem; margin: 2px 0; }
+.catalogue { margin: 8px 0; padding: 6px 8px; font-size: 0.74rem; border: 1px dashed #9e8647; background: rgba(158, 134, 71, 0.1); line-height: 1.35; }
+.swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 1px solid #000; vertical-align: -1px; }
+.plan > div { font-size: 0.8rem; margin: 2px 0; line-height: 1.3; }
+@media (max-height: 360px) {
+  .piece-row svg { width: 84px; height: auto; }
+  .curator-line, .catalogue, .shop-note { font-size: 0.7rem; padding: 4px 6px; margin: 3px 0; }
+  .shop-purse { font-size: 0.7rem; padding: 2px 6px; }
+}

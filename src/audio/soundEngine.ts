@@ -266,6 +266,32 @@ class SoundEngine {
     });
   }
 
+  /** Pass 6: Gideon's songbook. Plays a short melody (Hz list) as plucked triangle notes with a soft sine octave. */
+  public playTune(notes: number[], tempo = 0.28): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t0 = this.ctx.currentTime;
+    notes.forEach((f, i) => {
+      if (!this.ctx || !this.masterGain) return;
+      const at = t0 + i * tempo;
+      for (const [mul, vol, type] of [[1, 0.1, 'triangle'], [0.5, 0.05, 'sine']] as Array<[number, number, OscillatorType]>) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f * mul, at);
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.linearRampToValueAtTime(vol, at + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + tempo * 1.9);
+        osc.connect(g); g.connect(this.masterGain);
+        osc.start(at); osc.stop(at + tempo * 2);
+      }
+    });
+  }
+
+  /** Pass 6: twin voices speak together (a fifth apart) and trade the lead every few syllables. */
+  public playTwinSyllable(npc: NpcDef, char: string, dread: number, which: 0 | 1): void {
+    this.playSyllable({ ...npc, voicePitch: npc.voicePitch * (which === 0 ? 1 : 1.5) }, char, dread);
+  }
+
   public playStep(surface: 'cobble' | 'sand' | 'wood'): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;

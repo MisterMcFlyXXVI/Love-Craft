@@ -28,6 +28,10 @@ export interface ItemDef {
   toolTier?: 0 | 1 | 2;
   /** Fishing rod tier granted when this tool is equipped (0 driftwood, 1 barnacle-iron, 2 abyssal sinew). */
   rodTier?: 0 | 1 | 2;
+  /** Pass 6: wearable (Stitch-Sisters). One cloak and one hat can be worn at a time. */
+  wear?: { slot: 'cloak' | 'hat'; color: string; accent: string; style: string };
+  /** Pass 6: fishing bait. Use from the Bag: the next `casts` casts draw fish in `boost` times faster. */
+  bait?: { boost: number; casts: number };
   spriteKey?: string;
   animatedFrames?: number;
   devotionBonus?: number;
@@ -75,6 +79,8 @@ export interface PropBehavior {
   whisper?: { lines: string[]; range: number; dread: number };
   /** Uniform model scale override. */
   scale?: number;
+  /** Flat floor covering: walkable, drawn flat on the ground. */
+  rug?: { color: string; trim: string; kind: 'woven' | 'braid' | 'eye' | 'weeping' };
 }
 
 export type RecipeCategory = 'tools' | 'outdoor' | 'sanctum' | 'trophies';
@@ -234,4 +240,36 @@ export interface SaveState {
   projects: Record<string, number>;
   /** v6: Pass 5 - times you have descended into the Abyssal Grotto, and abyss catches/relics logged for the Reliquary plaques. */
   grottoVisits: number;
+  /** v7: Pass 6 - special NPC roster (curios, shops, wardrobe, songbook, lessons, Soul-Motes). */
+  roster: RosterSave;
+}
+
+export interface RosterSave {
+  /** Quillon pieces authenticated by Mordecai / ids of forgeries Mordecai has refused. */
+  appraised: string[];
+  refused: string[];
+  /** Gideon's collected songs and the last day you caught his evening set. */
+  tracks: string[];
+  setDay: number;
+  /** Vespera's celestial lessons learned (0..3) and the last special night one was taught. */
+  lessons: number;
+  lessonNight: number;
+  /** Stitch-Sisters: visits where Selene spoke to you, outfit worn, and Sanctum finishes owned / applied. */
+  selene: number;
+  seleneDay: number;
+  worn: { cloak: string; hat: string };
+  finishesOwned: string[];
+  finish: { floor: string; wall: string };
+  /** Pip & Pym / Vex / Orin: purchases made today (day -> shop stock keys bought). */
+  boughtDay: number;
+  bought: string[];
+  /** Species the player has commissioned mounts of. */
+  commissioned: string[];
+  /** Bait loaded: boost and casts left. */
+  bait: { boost: number; casts: number };
+  /** The Hollow Wisp: night number of the event, motes gathered (0..4), and the choice made. */
+  wisp: { night: number; got: number[]; choice: '' | 'new' | 'unsettling' };
+  /** Mordecai tangents heard (for the Ledger tally) and Malakor tithe instalments paid. */
+  tangents: number;
+  instalments: number;
 }

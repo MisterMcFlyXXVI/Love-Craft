@@ -132,3 +132,17 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - **Reliquary**: `data/museum.ts` (3 exhibits: Grand Coastal Tank, Abyssal Tank, North Gallery; `exhibitOf`, `plaqueFor`, `TANK_RECT`) + `render3d/museumExhibits.ts` (`MuseumExhibits`: big glass tanks, schooling/bottom/eel/horror animation,
   heartbeat + pulsing eyes + tendril chains, critter wall cases, relic pedestals; sours as horrors accumulate). UI: Museum modal tabs Donate / Exhibits (`ui/exhibits.ts`) / Fish / Critters / Relics. E beside an exhibit opens its plaques.
 - Saves are **v6** (`grottoVisits`; v1-v5 migrate). Hooks: `&loc=grotto` (auto-unseals) `&exhibit=coastal|abyss|gallery` `&guide=relics`, plus `&donate=` / `&give=` to stock tanks and bags.
+
+## Special NPC roster (Pass 6)
+- **Save v7**: new `roster` block (`RosterSave` in `types.ts`, defaults/migration in `data/roster.ts` `defaultRoster/normalizeRoster`; v1-v6 migrate, malformed fields fall back).
+- **Data**: `data/roster.ts` (pure logic: stock, forgeries, tangents, Malakor plan, Gideon tracks, Vespera nights, finishes, Wisp motes) and `data/rosterItems.ts` (items/recipes, no ITEMS dependency).
+  UI lives in `ui/rosterUi.ts` (shop modal `openModal('shop')`, dialogue extensions, Ledger sections); visuals in `render3d/rosterFx.ts` (stalls, Wisp, wearables, rugs, `SanctumFinishFx`, `MoteFx`).
+- **Rotating specialists** (`data/visitors.ts`, same `isVisitorHere` mechanism, `twin`/`stall` fields on `VisitorDef`): Pip & Pym (day%5==2, twin shop, `Pip:`/`Pym:` alternating voice blips),
+  Maren & Selene (day%7==4; Selene rapport grows per visit and unlocks custom vestments at 2/4/6), Salt-Draper (day%9==5; rugs, floors and walls incl. shifting-eye / weeping variants),
+  Vex (day%6==5, critters x1.5, jar commissions), Orin (day%6==0, fish x1.5, mount commissions), Hollow Wisp (night%7==6, 21:00-04:00, 5 Soul-Motes, "Something New" / "Something Unsettling").
+- **Deepened cast**: Mordecai (skippable tangents, rattled/enthusiastic donation banner, curator notes on plaques, appraises Quillon pieces and rejects forgeries), Malakor (milestone plan in the Ledger,
+  reactive Dread/Grotto greeting, tithe instalments), Quillon (2 rare pieces per visit, ~45% forgeries; inspect with the loupe: SVG + three marks vs Mordecai's catalogue), Vespera (celestial night every 7th night
+  teaches Astral Lantern / Void Orrery / Tidal Censer blueprints), Gideon (evening set 19:00-21:00 on the plaza, learn tracks by listening; request them in dialogue; `soundEngine.playTune`).
+- Finishes: `roster.finish.floor/wall` tint the Sanctum meshes (`sanctum-floor`/`sanctum-walls`); rugs are `prop.rug` (walkable). Bait: `FishSim.baitBoost`. Wearables: `ItemDef.wear`, `roster.worn`.
+- Hooks: `&day=N&minute=M` for schedules (Pip day 2, Maren 4, Draper 5, Vex 5, Orin 6, Wisp 6 @ 23:00, Vespera night day 7 @ 21:00, Gideon set minute 1200), `&talk=id`, `&shop=quillon|pip_pym|maren_selene|salt_draper|vex|orin`,
+  `&inspect=piece[:fake]`, `&wear=id,id`, `&finish=floorId,wallId`, `&rapport=N`, `&lessons=N`, `&tracks=all|id,id`, `&motes=N`. No Leif / Kicks yet.

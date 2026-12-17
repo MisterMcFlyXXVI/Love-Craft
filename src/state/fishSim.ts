@@ -149,6 +149,8 @@ export function newFishingState(): FishingState {
 }
 
 export class FishSim {
+  /** Pass 6: loaded bait multiplies how fast a shadow swims toward the float (1 = none). */
+  baitBoost = 1;
   shadows: FishShadow[] = [];
   readonly fishing: FishingState = newFishingState();
   private events: SimEvent[] = [];
@@ -425,7 +427,7 @@ export class FishSim {
         case 'approach': {
           if (!f.active || f.shadowId !== s.id) { s.mode = 'patrol'; break; }
           s.targetHeading = Math.atan2(f.bobY - s.y, f.bobX - s.x);
-          this.swim(s, dt, 1.5, true);
+          this.swim(s, dt, 1.5 * this.baitBoost, true);
           if (Math.hypot(f.bobX - s.x, f.bobY - s.y) < 0.4) {
             s.mode = 'nibble';
             f.phase = 'nibbling';
