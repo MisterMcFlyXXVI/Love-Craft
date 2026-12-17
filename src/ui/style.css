@@ -490,6 +490,11 @@ button.eldritch-btn.primary {
 /* Seasons HUD */
 #hud-season { font-size: 0.72rem; color: var(--bone); display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 #hud-season i { font-style: normal; opacity: 0.65; font-size: 0.64rem; }
+#hud-clock { font-size: 0.68rem; color: var(--bone); white-space: nowrap; opacity: 0.92; }
+#hud-wx { font-size: 0.68rem; color: #b9cbd0; white-space: nowrap; margin-bottom: 2px; }
+#hud-wx[data-wx='fog'] { color: #cfd6d2; }
+#hud-wx[data-wx='rain'] { color: #9fc3dc; }
+#hud-wx[data-wx='storm'] { color: #d98a7a; }
 .season-dot { width: 8px; height: 8px; border-radius: 50%; background: #9ccf7a; border: 1px solid #0d0f11; display: inline-block; }
 .fishing-hud.bite { border-color: #ffd877; background: rgba(70, 40, 18, 0.95); animation: bitepulse 0.28s steps(2) infinite; }
 @keyframes bitepulse { 50% { transform: translateX(-50%) translateY(-3px); } }
@@ -553,6 +558,7 @@ button.eldritch-btn.primary {
   .gc-label { font-size: 0.56rem; padding: 1px 5px 2px; }
   #hud-season { font-size: 0.54rem; gap: 3px; }
   #hud-season i { font-size: 0.5rem; }
+  #hud-clock, #hud-wx { font-size: 0.5rem; }
   .season-dot { width: 6px; height: 6px; }
   .fishing-hud { bottom: 30px; padding: 2px 8px; font-size: 0.56rem; width: min(50vw, 220px); }
   .fishing-track { height: 6px; margin: 2px 0; }

@@ -44,7 +44,9 @@ import {
   WORKBENCH_POS,
 } from './state/gameState';
 import { FishSim, SimEnv, SimEvent } from './state/fishSim';
-import { CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, ToolId, WorldPickup } from './types';
+import { dateLabel, freezeClock, gameNowMs, resumeClock, ResumeReport, setClockTo, stepClock } from './state/clock';
+import { fmtDuration, forceTide, tideInfo, tideName, tideRemark, tideTable, TideInfo, WeatherInfo, weatherAt, weatherDrift, weatherName, weatherOutlook, weatherRemark, wxDebug } from './data/weather';
+import { CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, TideLevel, ToolId, WeatherKind, WorldPickup } from './types';
 import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuide';
 import { renderExhibits } from './ui/exhibits';
 import { EXHIBITS, EXHIBIT_BY_ID, exhibitOf, ExhibitId } from './data/museum';
@@ -75,7 +77,8 @@ root.innerHTML = `
     <div class="hud-top" id="hud-top" style="display:none;">
       <div class="hud-pill">
         <div id="hud-season"><span class="season-dot" id="season-dot"></span><span id="val-season">Salt Fog Spring</span> · Day <b id="val-day">1</b> <i id="val-seasonday">(1/7)</i></div>
-        <div id="hud-clock">07:00 · Salt Dawn · Low Tide</div>
+        <div id="hud-clock">Thu 1 Jan · 07:00 · Salt Dawn</div>
+        <div id="hud-wx">Low Tide · Clear &amp; Crisp</div>
         <div class="stat-meters">
           <div>
             Sanity <span id="val-sanity">88</span>%
@@ -246,6 +249,50 @@ function showToast(msg: string): void {
   toastTimer = 3.2;
 }
 
+// ---- real-time clock, tide & weather ---------------------------------------
+let tideCache: { key: number; info: TideInfo } | null = null;
+let wxCache: { key: number; dread: number; info: WeatherInfo } | null = null;
+/** Tide right now (recomputed once per in-game minute). */
+function currentTide(): TideInfo {
+  const key = state.day * 1440 + Math.floor(state.minuteOfDay) + wxDebug.tideShiftMin * 7;
+  if (!tideCache || tideCache.key !== key) tideCache = { key, info: tideInfo(state.day, state.minuteOfDay) };
+  return tideCache.info;
+}
+function currentWeather(): WeatherInfo {
+  const key = state.day * 1440 + Math.floor(state.minuteOfDay);
+  const dr = Math.floor(state.dread / 5);
+  if (!wxCache || wxCache.key !== key || wxCache.dread !== dr || (wxDebug.weather !== null && wxCache.info.kind !== wxDebug.weather)) wxCache = { key, dread: dr, info: weatherAt(state.day, state.minuteOfDay, getSeason(state), state.dread) };
+  return wxCache.info;
+}
+let lastTideLevel: TideLevel | null = null;
+let lastWeatherKind: WeatherKind | null = null;
+/** A new calendar day (the real clock rolled past midnight). */
+function onDayTurn(days: number): void {
+  for (const id of Object.keys(state.npcs)) state.npcs[id].fulfilledToday = false;
+  pickups = spawnPickups(state);
+  checkSeasonTurn();
+  showToast(`A new day: ${dateLabel(gameNowMs())} (Day ${state.day}).${days > 1 ? ` ${days} days have passed.` : ''}`);
+}
+/** Returning to a save after a break: the world moved on in real time. Capped and gentle (see state/clock.ts). */
+function welcomeBack(rep: ResumeReport): void {
+  if (rep.kind === 'rollback') { showToast('The system clock moved backwards. The calendar holds its day.'); return; }
+  if (rep.kind !== 'away') return;
+  const hrs = rep.hoursAway;
+  state.dread = Math.max(Math.min(state.dread, 8), state.dread - Math.min(30, hrs * 2));
+  state.sanity = Math.min(100, state.sanity + Math.min(40, hrs * 4));
+  let goods = 0;
+  const shifts = Math.min(3, Math.max(rep.appliedDays, hrs >= 6 ? 1 : 0));
+  for (let i = 0; i < shifts; i++) for (const id of Object.keys(state.npcs)) if (state.npcs[id].chore !== 'none') { assignChoreEffect(state, state.npcs[id].chore); goods++; }
+  const away = rep.realDays >= 1 ? `${rep.appliedDays} day${rep.appliedDays === 1 ? '' : 's'}${rep.realDays > rep.appliedDays ? ` (of ${rep.realDays})` : ''}` : fmtDuration(hrs * 60);
+  showToast(`Welcome back. ${away} passed on the island. Dread eased${goods ? '; the cultists left goods' : ''}.`);
+}
+/** Pull day + time of day from the wall clock (once at load; every frame in tick). */
+function syncClock(): void {
+  const st = stepClock(state.clock, state.day);
+  state.minuteOfDay = st.minuteOfDay;
+  if (st.daysAdvanced > 0) { state.day = st.day; if (started) onDayTurn(st.daysAdvanced); }
+}
+
 function simEnv(): SimEnv {
   return {
     px: state.playerX,
@@ -256,6 +303,7 @@ function simEnv(): SimEnv {
     season: getSeason(state),
     phase: getTimePhase(state.minuteOfDay),
     tide: getTideLevel(state.day, state.minuteOfDay),
+    weather: currentWeather().kind,
     rodTier: state.rodTier,
     arena: state.location === 'peninsula' ? 'peninsula' : state.location === 'grotto' ? 'grotto' : null,
   };
@@ -269,6 +317,8 @@ function beginGame(reset: boolean): void {
   } else {
     state = loadState();
   }
+  const resumeRep = reset ? null : resumeClock(state.clock);
+  syncClock();
   soundEngine.setMuted(state.muted);
   pickups = spawnPickups(state);
   sim.cancel();
@@ -282,6 +332,8 @@ function beginGame(reset: boolean): void {
   hudBottom.style.display = 'flex';
   checkTouchMode();
   showToast('Welcome to Drowned Hollow, Groundskeeper.');
+  if (resumeRep) welcomeBack(resumeRep);
+  world?.snapWeather();
 }
 
 document.getElementById('btn-start-new')!.addEventListener('click', () => beginGame(true));
@@ -1008,23 +1060,23 @@ function updatePropEffects(dt: number): void {
 }
 
 function restInSanctum(): void {
-  // Past midnight the calendar already rolled over (see tick), so only count a new day when resting before it.
-  if (state.minuteOfDay >= 420) state.day += 1;
-  state.minuteOfDay = 420; // Next Salt Dawn
+  // The calendar follows the real clock now, so resting no longer skips time: it restores you, and the cultists'
+  // chores pay out once per (real) day.
   state.sanity = Math.min(100, state.sanity + 32);
   state.dread = Math.max(10, state.dread - 15);
-  for (const id of Object.keys(state.npcs)) {
-    const npc = state.npcs[id];
-    npc.fulfilledToday = false;
-    if (npc.chore !== 'none') {
-      assignChoreEffect(state, npc.chore);
+  let goods = false;
+  if (state.clock.restDay !== state.day) {
+    state.clock.restDay = state.day;
+    for (const id of Object.keys(state.npcs)) {
+      const npc = state.npcs[id];
+      npc.fulfilledToday = false;
+      if (npc.chore !== 'none') { assignChoreEffect(state, npc.chore); goods = true; }
     }
+    pickups = spawnPickups(state);
   }
-  pickups = spawnPickups(state);
   soundEngine.playSfx('sigil');
   saveState(state);
-  showToast(`Day ${state.day} dawns. Sanity restored & cultist chores yielded goods.`);
-  checkSeasonTurn();
+  showToast(goods ? 'You rest a while. Sanity restored & the cultists\' chores yielded goods.' : 'You rest a while. Sanity restored. (The cultists\' chores pay out once a day.)');
 }
 
 // ---- seasons ---------------------------------------------------------------
@@ -1143,7 +1195,10 @@ function openDialogue(npcId: string, override?: string): void {
   const prof = PROFILES[npcId];
 
   if (override) dlgFullText = override;
-  else if (!prof && visitorGreeting(npcId, state)) dlgFullText = visitorGreeting(npcId, state)!;
+  else if (!prof && visitorGreeting(npcId, state)) {
+    const vd = VISITOR_BY_ID[npcId];
+    dlgFullText = visitorGreeting(npcId, state)! + (vd && (npcId.length + state.day) % 2 === 0 ? ` (${weatherRemark(vd.archetype, currentWeather().kind)})` : '');
+  }
   else if (!prof) {
     dlgFullText = npcId === 'marrow'
       ? (progressOf(state, 'marrow').step < MARROW_STEPS.length ? `${MARROW_STEPS[progressOf(state, 'marrow').step].title}: ${MARROW_STEPS[progressOf(state, 'marrow').step].ask}` : def.wantText)
@@ -1154,6 +1209,13 @@ function openDialogue(npcId: string, override?: string): void {
     if (npcId === 'malakor') t = malakorGreeting(state);
     if (npcId === 'vespera' && celestialNight(state.day, state.minuteOfDay) >= 0) t += ' The stars are aligned tonight. Ask, if you dare.';
     if (npcId === 'gideon' && performanceOn(state.minuteOfDay)) t = `Tonight's set is "${trackOn(state.day).name}"! ${t}`;
+    {
+      // weather / tide small talk: stable for a given villager and weather block so it does not flicker between visits
+      const wxi = currentWeather();
+      const pick = (npcId.length * 7 + state.day * 3 + Math.floor(state.minuteOfDay / 360)) % 3;
+      if (pick === 0) t += ` "${weatherRemark(prof.archetype, wxi.kind)}"`;
+      else if (pick === 1 && state.location === 'peninsula') t += ` ${tideRemark(currentTide().level)}`;
+    }
     const er = errandFor(state, npcId, (id) => ITEMS[id].name);
     if (!rt.fulfilledToday) t += ` ${def.wantText}`;
     if (er && state.errandDone[npcId] !== state.day) t += ` Request: ${er.text}`;
@@ -1275,6 +1337,14 @@ function renderLedger(): void {
     const b = document.createElement('button'); b.className = `eldritch-btn${primary ? ' primary' : ''}`; b.textContent = label; b.disabled = disabled; b.addEventListener('click', fn); parent.appendChild(b);
   };
   const itemTags = (need: Array<[string, number]>): string => need.map(([id, q]) => { const have = state.inventory[id] ?? 0; return `<span class="ing${have >= q ? " ok" : " short"}">${ITEMS[id].name} ${Math.min(have, q)}/${q}</span>`; }).join(' ');
+
+  h('Tide & Weather');
+  {
+    const ti = currentTide(), wxi = currentWeather();
+    const next = tideTable(state.day, state.minuteOfDay, 4).map((e) => `${tideName(e.level)} in ${fmtDuration(e.inMin)}`).join(' · ');
+    const outlook = weatherOutlook(state.day, state.minuteOfDay, (d) => getSeason({ day: d, seasonShift: state.seasonShift }), state.dread, 4).map((o) => `${weatherName(o.kind, state.dread)} in ${fmtDuration(o.inMin)}`).join(' · ');
+    card(`<div><strong>${dateLabel(gameNowMs())}</strong> <span class="dim">Island time is your real clock. Day ${state.day}.</span><div><b>${tideName(ti.level)} tide</b> <span class="dim">${Math.round(ti.height * 100)}% · ${ti.incoming ? 'flooding' : 'ebbing'} · ${tideName(ti.next)} in ${fmtDuration(ti.minsToChange)}</span></div><div class="dim">Tide table: ${next}</div><div>Weather: <b>${weatherName(wxi.kind, state.dread)}</b></div><div class="dim">Outlook: ${outlook}</div></div>`);
+  }
 
   h(`Today's Requests (Day ${state.day})`);
   for (const def of NPCS) {
@@ -1892,11 +1962,21 @@ function updateLurkers(dt: number): void {
 
 function updateHud(): void {
   const phase = getTimePhase(state.minuteOfDay);
-  const tide = getTideLevel(state.day, state.minuteOfDay);
+  const ti = currentTide();
+  const wxi = currentWeather();
   const hh = Math.floor(state.minuteOfDay / 60) % 24;
   const mm = Math.floor(state.minuteOfDay % 60);
   const timeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-  document.getElementById('hud-clock')!.textContent = `${timeStr} · ${getPhaseLabel(phase)} · ${tide.toUpperCase()} Tide`;
+  const clockEl = document.getElementById('hud-clock')!;
+  const clockTxt = `${dateLabel(gameNowMs())} · ${timeStr} · ${getPhaseLabel(phase)}`;
+  if (clockEl.textContent !== clockTxt) clockEl.textContent = clockTxt;
+  const wxEl = document.getElementById('hud-wx')!;
+  const wxTxt = `${tideName(ti.level)} Tide ${ti.incoming ? '▲' : '▼'} · ${weatherName(wxi.kind, state.dread)}`;
+  if (wxEl.textContent !== wxTxt) {
+    wxEl.textContent = wxTxt;
+    wxEl.title = `${tideName(ti.next)} tide in ${fmtDuration(ti.minsToChange)}. Weather may shift in ${fmtDuration(wxi.minsToShift)} (next: ${weatherName(wxi.next, state.dread)}).`;
+    wxEl.dataset.wx = wxi.kind;
+  }
   const seasonNow = getSeason(state);
   document.getElementById('val-season')!.textContent = SEASON_INFO[seasonNow].name;
   document.getElementById('val-day')!.textContent = String(state.day);
@@ -1930,7 +2010,7 @@ function updateHud(): void {
     state.location === 'sanctum' &&
     Math.hypot(state.playerX - (SANCTUM_REST_POS.tx + 0.5), state.playerY - (SANCTUM_REST_POS.ty + 0.5)) < 1.8
   ) {
-    prompt = 'Press E / Click to Rest until Dawn (+Sanity)';
+    prompt = 'Press E / Click to Rest a while (+Sanity)';
   }
   const stashBtn = document.getElementById('btn-stash') as HTMLElement;
   const near = !placementItemId && !fishing.active && !activeModal ? nearbyProp() : null;
@@ -1997,23 +2077,34 @@ function tick(now: number): void {
   }
 
   if (started) {
-    // Advance clock (1 game hour = ~18 real seconds)
-    const prevMinute = state.minuteOfDay;
-    state.minuteOfDay = (state.minuteOfDay + dt * 3.33) % 1440;
-    if (state.minuteOfDay < prevMinute) {
-      // midnight: the calendar turns over (seasons advance every DAYS_PER_SEASON days)
-      state.day += 1;
-      for (const id of Object.keys(state.npcs)) state.npcs[id].fulfilledToday = false;
-      pickups = spawnPickups(state);
-      checkSeasonTurn();
+    // The clock IS the real local clock (ACNH style): a new day is a real midnight
+    syncClock();
+    {
+      const tideNow = currentTide().level;
+      const wx = currentWeather();
+      if (lastTideLevel !== null && tideNow !== lastTideLevel) {
+        pickups = spawnPickups(state); // the strand gives back different things on every turn of the tide
+        if (state.location === 'peninsula') showToast(`The tide turns: ${tideName(tideNow)}. ${tideRemark(tideNow)}`);
+      }
+      lastTideLevel = tideNow;
+      if (lastWeatherKind !== null && wx.kind !== lastWeatherKind) {
+        pickups = spawnPickups(state);
+        if (state.location === 'peninsula') showToast(`The weather turns: ${weatherName(wx.kind, state.dread)}.`);
+      }
+      lastWeatherKind = wx.kind;
     }
     const phase = getTimePhase(state.minuteOfDay);
 
     // Passive Dread & Sanity drift
-    if (phase === 'witching' && state.location === 'peninsula') {
-      state.dread = Math.min(100, state.dread + dt * 0.45);
-      state.sanity = Math.max(0, state.sanity - dt * 0.25);
-    } else if (state.location === 'sanctum') {
+    const wxk = currentWeather().kind;
+    if (state.location === 'peninsula') {
+      // the real night lasts hours now, so Witching Hour only drifts Dread up to a ceiling instead of pinning it
+      if (phase === 'witching' && state.dread < 55) { state.dread = Math.min(55, state.dread + dt * 0.12); state.sanity = Math.max(0, state.sanity - dt * 0.04); }
+      const wd = weatherDrift(wxk, state.dread, phase === 'dawn' || phase === 'afternoon');
+      state.dread = Math.max(8, Math.min(100, state.dread + dt * wd.dread));
+      state.sanity = Math.max(0, Math.min(100, state.sanity - dt * wd.sanity));
+    }
+    if (state.location === 'sanctum') {
       state.dread = Math.max(8, state.dread - dt * 0.35);
     } else if (state.location === 'grotto' && !activeModal) {
       // the weight of the water: Dread creeps up the longer you stay, and eases at the foot of the stairs
@@ -2026,6 +2117,9 @@ function tick(now: number): void {
     // Periodic lightning flash in Witching Hour at high Dread
     if (phase === 'witching' && state.dread > 60 && Math.random() < dt * 0.03) {
       flashIntensity = 0.85;
+      soundEngine.playSfx('thunder');
+    } else if (wxk === 'storm' && state.location === 'peninsula' && Math.random() < dt * 0.045) {
+      flashIntensity = 0.7;
       soundEngine.playSfx('thunder');
     }
 
@@ -2142,6 +2236,7 @@ function tick(now: number): void {
 
     updateLurkers(dt);
     soundEngine.updateAmbience(state.dread, timeSec);
+    soundEngine.updateWeather(state.location === 'peninsula' ? currentWeather().kind : 'clear', state.location === 'peninsula' ? currentTide().height : 0.4);
     updateHud();
 
     autoSaveTimer += dt;
@@ -2214,7 +2309,18 @@ requestAnimationFrame(tick);
     const num = (k: string): number | null => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null);
     const dread = num('dread'), minute = num('minute'), px = num('x'), py = num('y');
     if (dread !== null) state.dread = Math.max(0, Math.min(100, dread));
-    if (minute !== null) state.minuteOfDay = minute;
+    {
+      // Real-time clock hooks: &day=N&minute=M offset the (runtime-only) clock, &freeze=1 pins it, &weather= / &tide= force the sea
+      const dayQ = num('day');
+      if (dayQ !== null || minute !== null) setClockTo(state.clock, { day: dayQ ?? undefined, minute: minute ?? undefined });
+      if (q.has('freeze')) freezeClock(true);
+      { const was = started; started = false; syncClock(); started = was; } // no new-day toast for a hook jump
+      const wq = q.get('weather');
+      if (wq === 'clear' || wq === 'fog' || wq === 'rain' || wq === 'storm') wxDebug.weather = wq;
+      const tq = q.get('tide');
+      if (tq === 'low' || tq === 'rising' || tq === 'high' || tq === 'falling') forceTide(tq, state.day, state.minuteOfDay);
+      (world as World3D | null)?.snapWeather();
+    }
     if (px !== null) state.playerX = px;
     if (py !== null) state.playerY = py;
     const loc = q.get('loc');
@@ -2258,7 +2364,6 @@ requestAnimationFrame(tick);
     lastSeason = getSeason(state);
     pickups = spawnPickups(state);
     refreshToolButtons();
-    if (q.has('day')) state.day = Math.max(1, Number(q.get('day')) || 1);
     if (q.has('proj')) for (const id of String(q.get('proj')).split(',')) if (PROJECT_BY_ID[id]) state.projects[id] = PROJECT_BY_ID[id].steps.length;
     if (q.has('affinity')) for (const id of Object.keys(state.npcs)) state.npcs[id].affinity = Number(q.get('affinity')) || 1;
     if (q.has('lessons')) { const n = Math.min(3, Number(q.get('lessons')) || 0); state.roster.lessons = n; for (let i = 0; i < n; i++) if (!state.blueprints.includes(LESSON_IDS[i])) state.blueprints.push(LESSON_IDS[i]); }

@@ -4,6 +4,10 @@ import { BUG_DEFS, FISH_DEFS, PHASE_NAME, SEASON_INFO, SEASON_ORDER, SHADOW_LABE
 import { SEA_SHORE_DEFS as SEA_SHORE } from '../data/contentFauna';
 import { eligibleFish } from '../state/fishSim';
 import { SaveState, Season, TideLevel, TimePhase } from '../types';
+import { tideIn } from '../data/weather';
+
+/** Catalog tides were authored low / rising / high; "rising" means mid-tide, so it reads Rising or Falling. */
+const tideWords = (list: TideLevel[]): string => list.map((t) => (t === 'rising' ? 'Rising or Falling' : t[0].toUpperCase() + t.slice(1))).join(' / ');
 
 /**
  * Critterpedia-style Field Guide: one card per fish / critter with its shadow size, seasons, time of day,
@@ -77,7 +81,7 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
         ${known ? `
           <div class="g-row"><span class="g-k">Season</span>${chips(SEASON_ORDER, def.seasons, (s) => SEASON_INFO[s].short.slice(0, 2), env.season)}</div>
           <div class="g-row"><span class="g-k">Time</span>${chips(['dawn', 'afternoon', 'dusk', 'witching'] as TimePhase[], def.phases, (p) => PH_SHORT[p], env.phase)}</div>
-          ${def.tides ? `<div class="g-row"><span class="g-k">Tide</span>${def.tides.map((t) => t[0].toUpperCase() + t.slice(1)).join(' / ')}</div>` : ''}
+          ${def.tides ? `<div class="g-row"><span class="g-k">Tide</span>${tideWords(def.tides)}</div>` : ''}
           ${def.minDread ? `<div class="g-row"><span class="g-k">Dread</span>${def.minDread}%+</div>` : ''}
           ${def.rodMin ? `<div class="g-note">${rodNames[def.rodMin]}</div>` : ''}
           <div class="g-desc">${item.description}</div>
@@ -88,7 +92,7 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
     } else if (tab === 'sea') {
       const deep = SEA_DEEP_IDS.includes(id);
       const sdef = BUG_DEFS.find((d) => d.id === id) ?? SEA_SHORE.find((d) => d.id === id);
-      const now = sdef ? sdef.seasons.includes(env.season) && sdef.phases.includes(env.phase) && (!sdef.tides || sdef.tides.includes(env.tide)) : false;
+      const now = sdef ? sdef.seasons.includes(env.season) && sdef.phases.includes(env.phase) && tideIn(sdef.tides, env.tide) : false;
       card.innerHTML = `
         <div class="g-top"><span class="g-no">No.${no}</span><span class="g-shadow ${deep ? 'large' : 'small'}">${deep ? 'Deep find' : 'Wash-up'}</span>${status}</div>
         <strong>${known ? item.name : '???'}</strong>
@@ -96,7 +100,7 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
         ${known ? `
           ${sdef ? `<div class="g-row"><span class="g-k">Season</span>${chips(SEASON_ORDER, sdef.seasons, (s) => SEASON_INFO[s].short.slice(0, 2), env.season)}</div>
           <div class="g-row"><span class="g-k">Time</span>${chips(['dawn', 'afternoon', 'dusk', 'witching'] as TimePhase[], sdef.phases, (p) => PH_SHORT[p], env.phase)}</div>
-          ${sdef.tides ? `<div class="g-row"><span class="g-k">Tide</span>${sdef.tides.map((t) => t[0].toUpperCase() + t.slice(1)).join(' / ')}</div>` : ''}` : '<div class="g-row"><span class="g-k">Found</span>Harvest nodes in the Abyssal Grotto</div>'}
+          ${sdef.tides ? `<div class="g-row"><span class="g-k">Tide</span>${tideWords(sdef.tides)}</div>` : ''}` : '<div class="g-row"><span class="g-k">Found</span>Harvest nodes in the Abyssal Grotto</div>'}
           <div class="g-desc">${item.description}</div>
           <div class="g-rec">${rec ? `Found ${rec.count}` : 'In the satchel'} · ${item.valueTeeth}T</div>
           ${now ? '<div class="g-now">Out now</div>' : ''}
@@ -110,14 +114,14 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
       `;
     } else {
       const def = BUG_DEFS.find((d) => d.id === id)!;
-      const now = def.seasons.includes(env.season) && def.phases.includes(env.phase) && (!def.tides || def.tides.includes(env.tide));
+      const now = def.seasons.includes(env.season) && def.phases.includes(env.phase) && tideIn(def.tides, env.tide);
       card.innerHTML = `
         <div class="g-top"><span class="g-no">No.${no}</span><span class="g-shadow tiny">Net critter</span>${status}</div>
         <strong>${known ? item.name : '???'}</strong>
         ${known ? `
           <div class="g-row"><span class="g-k">Season</span>${chips(SEASON_ORDER, def.seasons, (s) => SEASON_INFO[s].short.slice(0, 2), env.season)}</div>
           <div class="g-row"><span class="g-k">Time</span>${chips(['dawn', 'afternoon', 'dusk', 'witching'] as TimePhase[], def.phases, (p) => PH_SHORT[p], env.phase)}</div>
-          ${def.tides ? `<div class="g-row"><span class="g-k">Tide</span>${def.tides.map((t) => t[0].toUpperCase() + t.slice(1)).join(' / ')}</div>` : ''}
+          ${def.tides ? `<div class="g-row"><span class="g-k">Tide</span>${tideWords(def.tides)}</div>` : ''}
           <div class="g-desc">${item.description}</div>
           <div class="g-rec">${rec ? `Netted ${rec.count}` : 'In the satchel'} · ${item.valueTeeth}T</div>
           ${now ? '<div class="g-now">Out now</div>' : ''}

@@ -1,5 +1,6 @@
 export type TimePhase = 'dawn' | 'afternoon' | 'dusk' | 'witching';
-export type TideLevel = 'low' | 'rising' | 'high';
+export type TideLevel = 'low' | 'rising' | 'high' | 'falling';
+export type WeatherKind = 'clear' | 'fog' | 'rain' | 'storm';
 export type ToolId = 'hand' | 'net' | 'rod' | 'lantern' | 'shovel' | 'axe';
 export type SceneLocation = 'peninsula' | 'sanctum' | 'reliquary' | 'grotto';
 export type ItemCategory = 'forage' | 'fish' | 'bug' | 'relic' | 'crafted' | 'tool' | 'material';
@@ -244,6 +245,22 @@ export interface SaveState {
   grottoVisits: number;
   /** v7: Pass 6 - special NPC roster (curios, shops, wardrobe, songbook, lessons, Soul-Motes). */
   roster: RosterSave;
+  /** v8: real-time clock anchor (see state/clock.ts). */
+  clock: ClockSave;
+}
+
+/** v8: the in-game calendar follows the real wall clock. These anchors keep `day` continuous across breaks. */
+export interface ClockSave {
+  /** Game day number that was current on real calendar date `anchorDate`. */
+  anchorDay: number;
+  /** Local calendar date index (days since 1970-01-01, local time) matching `anchorDay`. */
+  anchorDate: number;
+  /** Real wall-clock ms when the game was last saved / left. */
+  lastSeenAt: number;
+  /** Game day at that moment. */
+  lastSeenDay: number;
+  /** Last game day the player rested in the Sanctum (cultist chores pay out once per day). */
+  restDay: number;
 }
 
 export interface RosterSave {

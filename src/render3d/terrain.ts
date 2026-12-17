@@ -84,7 +84,8 @@ export interface PeninsulaTerrain {
   puddles: PuddleDef[];
   puddleMeshes: THREE.Mesh[];
   setUnlocks(bridge: boolean, incline: boolean): void;
-  update(timeSec: number, tide: 'low' | 'rising' | 'high', dread01: number, waterTint?: THREE.Color): void;
+  /** `tide01`: 0 dead low .. 1 full high. `rain01` wets the plaza puddles; `chop01` livens the foam. `blood01` stains the sea. */
+  update(timeSec: number, tide01: number, dread01: number, waterTint?: THREE.Color, rain01?: number, chop01?: number, blood01?: number, light01?: number): void;
 }
 
 const isLand = (t: TileKind | undefined): boolean => t !== undefined && t !== 'deep_water' && t !== 'shallow_water' && t !== 'bridge_gap' && t !== 'channel';
@@ -219,20 +220,26 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
     return m;
   });
 
-  let lastTide = '';
+  let lastTide = -1;
   return {
     group, puddles, puddleMeshes,
     setUnlocks(bridgeOn: boolean) { if (bridge) bridge.visible = bridgeOn; },
-    update(t, tide, dread01, waterTint) {
-      const lift = tide === 'high' ? 0.11 : tide === 'rising' ? 0.05 : -0.01;
-      if (tide !== lastTide) { if (shallowMesh) shallowMesh.position.y = lift; if (chanMesh) chanMesh.position.y = lift * 0.6; lastTide = tide; }
+    update(t, tide01, dread01, waterTint, rain01 = 0, chop01 = 0.1, blood01 = 0, light01 = 1) {
+      foamMat.color.setScalar(0.5 + 0.5 * Math.min(1, light01)); // unlit foam must not glow against an overcast sea
+      // the waterline follows the real tide continuously: the shallows lie thin at dead low, deep and opaque at full high
+      const lift = -0.02 + tide01 * 0.15;
+      const key = Math.round(tide01 * 200);
+      if (key !== lastTide) { if (shallowMesh) shallowMesh.position.y = lift; if (chanMesh) chanMesh.position.y = lift * 0.6; shMat.opacity = 0.4 + tide01 * 0.32; chanMat.opacity = 0.55 + tide01 * 0.2; lastTide = key; }
+      for (const m of puddleMeshes) (m.material as THREE.MeshBasicMaterial).opacity = Math.min(1, 0.9 + rain01 * 0.1);
+      puddleMeshes.forEach((m, i) => { if (puddles[i].oil) m.scale.setScalar(1 + tide01 * 0.28); else m.scale.setScalar(1 + rain01 * 0.45); });
       deepTex.offset.set(t * 0.012, t * 0.008);
       shTex.offset.set(-t * 0.02, t * 0.015);
-      foamMat.opacity = 0.55 + 0.35 * Math.sin(t * 1.7);
+      foamMat.opacity = Math.min(0.88, 0.5 + chop01 * 0.12 + (0.3 + chop01 * 0.1) * Math.sin(t * (1.7 + chop01 * 1.6)));
       foamTex.offset.set(Math.sin(t * 0.9) * 0.04, Math.cos(t * 0.7) * 0.04);
       oceanMat.color.set('#cfe4ee');
       if (waterTint) oceanMat.color.lerp(waterTint, 0.8);
       oceanMat.color.lerp(new THREE.Color('#bda96a'), Math.min(1, dread01));
+      if (blood01 > 0) oceanMat.color.lerp(new THREE.Color('#a8403a'), blood01 * 0.7);
     },
   };
 }

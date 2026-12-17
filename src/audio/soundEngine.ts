@@ -10,6 +10,10 @@ class SoundEngine {
   private droneOsc2: OscillatorNode | null = null;
   private surfGain: GainNode | null = null;
   private surfFilter: BiquadFilterNode | null = null;
+  private rainGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private surfTide = 1;
   private muted = false;
   private started = false;
   private lastCreakAt = 0;
@@ -106,6 +110,53 @@ class SoundEngine {
     this.droneOsc2.start();
   }
 
+  /** Weather ambience: rain hiss, wind howl and a tide-driven surf level. Called every frame; all moves are eased. */
+  public updateWeather(kind: 'clear' | 'fog' | 'rain' | 'storm', tideHeight: number): void {
+    if (!this.ctx || this.muted) return;
+    this.ensureWeatherBed();
+    if (!this.rainGain || !this.windGain || !this.windFilter || !this.surfGain) return;
+    const now = this.ctx.currentTime;
+    const rain = kind === 'rain' ? 0.075 : kind === 'storm' ? 0.15 : 0;
+    const wind = kind === 'storm' ? 0.2 : kind === 'rain' ? 0.08 : kind === 'fog' ? 0.045 : 0.02;
+    this.rainGain.gain.setTargetAtTime(rain, now, 1.2);
+    this.windGain.gain.setTargetAtTime(wind, now, 1.5);
+    this.windFilter.frequency.setTargetAtTime(kind === 'storm' ? 520 : 300, now, 1.5);
+    // surf: louder as the tide comes in, roughest in a storm
+    this.surfTide = 0.8 + tideHeight * 0.55 + (kind === 'storm' ? 0.6 : kind === 'rain' ? 0.2 : 0);
+  }
+
+  private ensureWeatherBed(): void {
+    if (!this.ctx || !this.masterGain || this.rainGain) return;
+    const len = this.ctx.sampleRate * 2;
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const mk = (): AudioBufferSourceNode => { const src = this.ctx!.createBufferSource(); src.buffer = buf; src.loop = true; return src; };
+    const rainSrc = mk();
+    const rainHP = this.ctx.createBiquadFilter();
+    rainHP.type = 'highpass';
+    rainHP.frequency.value = 1500;
+    this.rainGain = this.ctx.createGain();
+    this.rainGain.gain.value = 0;
+    rainSrc.connect(rainHP); rainHP.connect(this.rainGain); this.rainGain.connect(this.masterGain);
+    rainSrc.start();
+    const windSrc = mk();
+    this.windFilter = this.ctx.createBiquadFilter();
+    this.windFilter.type = 'bandpass';
+    this.windFilter.frequency.value = 300;
+    this.windFilter.Q.value = 0.9;
+    const gust = this.ctx.createOscillator();
+    gust.frequency.value = 0.11;
+    const gustG = this.ctx.createGain();
+    gustG.gain.value = 140;
+    gust.connect(gustG); gustG.connect(this.windFilter.frequency);
+    gust.start();
+    this.windGain = this.ctx.createGain();
+    this.windGain.gain.value = 0;
+    windSrc.connect(this.windFilter); this.windFilter.connect(this.windGain); this.windGain.connect(this.masterGain);
+    windSrc.start();
+  }
+
   public updateAmbience(dread: number, nowSec: number): void {
     if (!this.ctx || !this.droneGain || !this.surfGain || this.muted) return;
     const dNorm = Math.max(0, Math.min(1, dread / 100));
@@ -113,7 +164,7 @@ class SoundEngine {
     if (this.droneOsc2) {
       this.droneOsc2.frequency.setTargetAtTime(42.5 + dNorm * 3.2, this.ctx.currentTime, 0.4);
     }
-    this.surfGain.gain.setTargetAtTime(0.11 + dNorm * 0.08, this.ctx.currentTime, 0.4);
+    this.surfGain.gain.setTargetAtTime((0.11 + dNorm * 0.08) * this.surfTide, this.ctx.currentTime, 0.4);
 
     // Occasional distant foghorn & timber creak
     if (nowSec - this.lastFoghornAt > 26 + Math.random() * 14) {
