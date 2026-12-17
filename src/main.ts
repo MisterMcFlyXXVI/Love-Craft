@@ -260,6 +260,11 @@ const portraitCanvas = document.getElementById('portrait-canvas') as HTMLCanvasE
 const modalBackdrop = document.getElementById('modal-backdrop')!;
 const modalTitle = document.getElementById('modal-title')!;
 const modalContent = document.getElementById('modal-content')!;
+{ // sticky tab rows dock right under the (sticky) modal header, whose ribbon title may wrap to two lines on a phone
+  const hdr = modalTitle.parentElement!, panel = hdr.parentElement!;
+  const dock = (): void => { panel.style.setProperty('--tabs-top', `${Math.max(0, hdr.offsetHeight - parseFloat(getComputedStyle(panel).paddingTop || '0'))}px`); };
+  new ResizeObserver(dock).observe(hdr);
+}
 const touchControlsEl = document.getElementById('touch-controls')!;
 
 if (localStorage.getItem(SAVE_KEY)) {
@@ -2160,7 +2165,7 @@ function craftCard(r: RecipeDef): HTMLDivElement {
 /** The Reliquary: donate specimens (one by one or all new), and read the Field Guide tabs. */
 function renderMuseum(): void {
   modalContent.innerHTML = '';
-  modalTitle.textContent = `The Reliquary (${state.donations.length} Specimens Preserved)`;
+  modalTitle.textContent = `Reliquary · ${state.donations.length} preserved`;
   const counts = guideCounts(state);
   const tabs = document.createElement('div');
   tabs.className = 'btn-row guide-tabs';
@@ -2697,6 +2702,8 @@ requestAnimationFrame(tick);
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
     (window as unknown as { __GC_STATE__?: SaveState }).__GC_STATE__ = state; // debug hooks only (autostart): lets the screenshot gate read positions
+    (window as unknown as { __GC_PICKUPS__?: () => WorldPickup[] }).__GC_PICKUPS__ = () => pickups; // debug: find wash-ups for close-ups
+    if (q.has('zoom')) (window as unknown as { __GC_ZOOM?: number }).__GC_ZOOM = Math.max(3, Number(q.get('zoom')) || 5);
     if (q.has('overview')) { (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW = Number(q.get('overview')) || 70; document.body.classList.add('no-hud'); }
     if (q.has('bag')) window.setTimeout(() => openModal('inventory'), 400);
     if (q.has('wheel')) window.setTimeout(() => toolWheel?.toggle(), 400);

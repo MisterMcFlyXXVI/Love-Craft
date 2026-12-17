@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "scripts/bpy/**"
+      - "src/render3d/recipes/**"
       - ".github/workflows/bake-models.yml"
   workflow_dispatch:
 
@@ -28,7 +29,7 @@ jobs:
           blender --version
 
       # Builds every model in MODELS (cottage / reliquary / villager / pine_tree / altar / dock / totem / brazier /
-      # bench / gravestone / specimen_jar / archway) as faceted,
+      # bench / gravestone / specimen_jar / archway + the decoration-pass heroes from recipes/heroes.json) as faceted,
       # vertex-coloured, AO-baked low-poly GLBs and validates each one (COLOR_0 present,
       # no UVs/textures, triangle budget). Any failure exits non-zero and fails the job.
       - name: Bake low-poly vertex-coloured GLBs
@@ -37,7 +38,7 @@ jobs:
       - name: List baked models
         run: |
           ls -l public/models/*.glb
-          for m in totem brazier bench gravestone specimen_jar archway; do test -s public/models/$m.glb || { echo "missing $m.glb"; exit 1; }; done
+          for m in totem brazier bench gravestone specimen_jar archway lighthouse workbench sea_stack ruin_arch cairn wreck pole_rack trophy_plinth gramophone; do test -s public/models/$m.glb || { echo "missing $m.glb"; exit 1; }; done
 
       - name: Commit and push baked models
         run: |

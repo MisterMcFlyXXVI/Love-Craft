@@ -4,44 +4,11 @@ import { nodeUp, tileHeight } from '../state/gameState';
 import type { SaveState } from '../types';
 import { applyGcShader } from './gcShader';
 import { makeBlobShadow } from './gcMaterial';
-import { Kit, Tone } from './proceduralModels';
+import { Kit, PROCEDURAL_MODELS, Tone, type ModelName } from './proceduralModels';
 
 /** Pass 3 scenery: sea-stacks, ruins, wrecks, the sealed grotto, ladder hooks / signposts, dig spots, brush and tree stumps. */
 const eyeMat = (): THREE.MeshBasicMaterial => applyGcShader(new THREE.MeshBasicMaterial({ color: '#f4efc6' })) as THREE.MeshBasicMaterial;
 
-function seaStack(): THREE.Object3D {
-  const k = new Kit();
-  k.blob(0.62, [0, 0.55, 0], 'stoneDark', [1, 1.3, 1], 1).blob(0.5, [0.05, 1.35, 0.02], 'stone', [0.9, 1.5, 0.9], 1)
-    .blob(0.36, [-0.04, 2.15, 0], 'stone', [0.85, 1.4, 0.85], 1).blob(0.2, [0, 2.8, 0], 'stoneDark', [0.8, 1.5, 0.8], 0)
-    .blob(0.22, [0.1, 2.52, 0.06], 'bone', [1.1, 0.5, 1.1], 0).blob(0.3, [0.2, 0.2, 0.3], '#5f7a5a', [1.4, 0.5, 1.2], 0);
-  return k.build();
-}
-function ruinArch(): THREE.Object3D {
-  const k = new Kit();
-  k.box([0.34, 1.35, 0.34], [-0.62, 0.68, 0], 'stone').box([0.34, 0.9, 0.34], [0.62, 0.45, 0.02], 'stoneDark')
-    .box([0.44, 0.14, 0.44], [-0.62, 1.4, 0], 'stoneDark').box([1.0, 0.24, 0.3], [-0.12, 1.5, 0], 'stone', [0, 0, 0.1])
-    .box([0.2, 0.16, 0.2], [0.55, 1.0, 0.1], 'stone', [0.4, 0.5, 0.2]).blob(0.18, [0.1, 0.1, 0.3], '#5f7a5a', [1.5, 0.5, 1.2], 0)
-    .box([0.1, 0.1, 0.02], [-0.62, 0.9, 0.18], '#e8c35a');
-  return k.build();
-}
-function cairn(): THREE.Object3D {
-  const k = new Kit();
-  k.blob(0.42, [0, 0.2, 0], 'stoneDark', [1.2, 0.6, 1.2], 0).blob(0.32, [0.02, 0.6, 0], 'stone', [1.1, 0.6, 1.1], 0)
-    .blob(0.24, [-0.02, 0.98, 0], 'stoneDark', [1.1, 0.6, 1.1], 0).blob(0.16, [0, 1.28, 0], 'stone', [1, 0.7, 1], 0)
-    .box([0.04, 0.5, 0.04], [0.4, 0.3, 0.3], 'timber');
-  return k.build();
-}
-function wreck(): THREE.Object3D {
-  const k = new Kit();
-  k.box([0.5, 0.12, 2.2], [0, 0.12, 0], 'timberDark');
-  for (let i = -4; i <= 4; i++) {
-    const h = 0.55 + Math.cos(i * 0.4) * 0.5;
-    for (const s of [-1, 1]) k.box([0.07, h, 0.1], [s * (0.3 + 0.1 * Math.cos(i * 0.36)), 0.12 + h / 2, i * 0.24], i % 2 ? 'timber' : 'timberDark', [0, 0, -s * 0.28]);
-  }
-  k.cyl(0.05, 1.5, [0.1, 0.8, -0.6], 'timberDark', 5, 0.04, [0.1, 0, 0.35]).box([0.5, 0.3, 0.02], [0.1, 1.2, -0.62], '#b8a98a', [0, 0.2, 0.3])
-    .blob(0.2, [0, 0.18, 0.9], '#5f7a5a', [1.4, 0.5, 1.2], 0);
-  return k.build();
-}
 function grotto(): THREE.Object3D {
   const k = new Kit();
   k.blob(0.95, [0, 0.55, 0], 'stoneDark', [1.25, 1.0, 0.9], 1).box([1.5, 0.14, 0.26], [0, 1.18, 0.55], 'stone')
@@ -64,16 +31,12 @@ function signPost(color: Tone, tall: number, vault: boolean): THREE.Object3D {
   }
   return k.build();
 }
-/** Pass 15: the weathered rack in Area 2 that holds the Vaulting Pole until it is taken. */
-function poleRack(): { rack: THREE.Object3D; pole: THREE.Object3D } {
-  const k = new Kit();
-  k.box([0.1, 0.9, 0.1], [-0.42, 0.45, 0], 'timberDark').box([0.1, 0.9, 0.1], [0.42, 0.45, 0], 'timberDark')
-    .box([0.96, 0.08, 0.12], [0, 0.82, 0], 'timber').box([0.96, 0.08, 0.12], [0, 0.42, 0], 'timber')
-    .box([0.24, 0.05, 0.3], [0, 0.03, 0], 'stoneDark').box([0.3, 0.18, 0.04], [0, 0.62, 0.08], '#34c7b0');
+/** Pass 15: the Vaulting Pole that hangs on the Area 2 rack until it is taken (the rack itself is the baked `pole_rack`). */
+function rackPole(): THREE.Object3D {
   const p = new Kit();
-  p.cyl(0.035, 2.0, [0, 0, 0], 'timber', 6, 0.03, [0, 0, Math.PI / 2]).box([0.12, 0.16, 0.02], [0.92, 0.07, 0], '#34c7b0');
-  const pole = p.build(); pole.position.set(0, 0.92, 0.04);
-  return { rack: k.build(), pole };
+  p.cyl(0.04, 2.0, [0, 0, 0], 'timber', 6, 0.034, [0, 0, Math.PI / 2]).box([0.14, 0.2, 0.025], [0.92, 0.09, 0], '#34c7b0').box([0.06, 0.06, 0.06], [-0.98, 0, 0], 'rope');
+  const pole = p.build(); pole.position.set(0, 0.9, 0.16);
+  return pole;
 }
 function ladderMesh(h: number): THREE.Object3D {
   const k = new Kit();
@@ -130,6 +93,22 @@ export class WorldDecor {
     for (const n of NODES) this.addNode(n);
   }
 
+  /** Hero landmarks start as their procedural twin and swap to the baked GLB once World3D has loaded it (`upgrade`). */
+  private slots: Array<{ g: THREE.Group; name: ModelName }> = [];
+  private slot(name: ModelName): THREE.Group {
+    const g = new THREE.Group(); g.name = `hero-${name}`;
+    const m = PROCEDURAL_MODELS[name](); m.userData.heroBody = true; g.add(m);
+    this.slots.push({ g, name });
+    return g;
+  }
+  upgrade(models: Partial<Record<ModelName, THREE.Object3D>>): void {
+    for (const { g, name } of this.slots) {
+      const src = models[name]; if (!src) continue;
+      const old = g.children.find((c) => c.userData.heroBody); if (old) g.remove(old);
+      const m = src.clone(true); m.userData.heroBody = true; g.add(m);
+    }
+  }
+
   private put(o: THREE.Object3D, tx: number, ty: number, rot = 0, scale = 1, shadowR = 0, dx = 0, dz = 0): void {
     const y = tileHeight(tx, ty);
     o.position.set(tx + 0.5 + dx, y, ty + 0.5 + dz);
@@ -146,16 +125,16 @@ export class WorldDecor {
   private addLandmark(l: Landmark): void {
     const rot = (l.rot ?? 0) * (Math.PI / 2), sc = l.scale ?? 1;
     switch (l.kind) {
-      case 'seaStack': { const o = seaStack(); this.put(o, l.tx, l.ty, rot, sc, 0.85); this.eyeTargets.push(o); break; }
-      case 'ruinArch': { const o = ruinArch(); this.put(o, l.tx, l.ty, rot, sc, 0.7); this.eyeTargets.push(o); break; }
+      case 'seaStack': { const o = this.slot('sea_stack'); this.put(o, l.tx, l.ty, rot, sc, 0.85); this.eyeTargets.push(o); break; }
+      case 'ruinArch': { const o = this.slot('ruin_arch'); this.put(o, l.tx, l.ty, rot, sc, 0.7); this.eyeTargets.push(o); break; }
       case 'cairn': {
-        const o = cairn(); this.put(o, l.tx, l.ty, rot, sc, 0.6);
+        const o = this.slot('cairn'); this.put(o, l.tx, l.ty, rot, sc, 0.6);
         const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), eyeMat());
-        eye.position.set(l.tx + 0.5, tileHeight(l.tx, l.ty) + 1.0 * sc, l.ty + 0.5 + 0.2 * sc); eye.scale.set(1, 0.7, 0.5);
+        eye.position.set(l.tx + 0.5, tileHeight(l.tx, l.ty) + 0.78 * sc, l.ty + 0.5 + 0.31 * sc); eye.scale.set(1, 0.7, 0.5);
         this.group.add(eye); this.pulses.push({ m: eye, seed: l.tx });
         break;
       }
-      case 'wreck': { this.put(wreck(), l.tx, l.ty, rot, 1.15, 1.1); break; }
+      case 'wreck': { this.put(this.slot('wreck'), l.tx, l.ty, rot, 1.15, 1.1); break; }
       case 'grotto': {
         this.put(grotto(), l.tx, l.ty, 0, 1.15, 1.1);
         for (const sx of [-1, 1]) {
@@ -174,7 +153,7 @@ export class WorldDecor {
       case 'signLadderHigh': this.put(signPost('#e8c35a', 1.05, false), l.tx, l.ty, 0, 1, 0.3); break;
       case 'signVault': this.put(signPost('#34c7b0', 1.0, true), l.tx, l.ty, 0, 1, 0.3); break;
       case 'signStairs': this.put(signPost('#d6c9a8', 0.9, false), l.tx, l.ty, 0, 1, 0.3); break;
-      case 'poleRack': { const r = poleRack(); r.rack.add(r.pole); this.rackPole = r.pole; this.put(r.rack, l.tx, l.ty, rot, 1, 0.55); break; }
+      case 'poleRack': { const r = this.slot('pole_rack'); const pole = rackPole(); r.add(pole); this.rackPole = pole; this.put(r, l.tx, l.ty, rot, 1, 0.55); break; }
     }
   }
 

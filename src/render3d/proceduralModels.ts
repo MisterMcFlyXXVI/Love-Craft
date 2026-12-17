@@ -4,6 +4,7 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { gcVertexMaterial } from './gcMaterial';
 import villagerRecipe from './recipes/villager.json';
 import pineRecipe from './recipes/pine_tree.json';
+import heroRecipes from './recipes/heroes.json';
 
 /**
  * Procedural low-poly fallbacks for every baked .glb in public/models/.
@@ -284,7 +285,14 @@ function archway(): THREE.Mesh {
   return k.build();
 }
 
-export const PROCEDURAL_MODELS = { cottage, reliquary, villager, pine_tree: pineTree, altar, dock, totem, brazier, bench, gravestone, specimen_jar: specimenJar, archway } as const;
+/** Decoration pass: hero landmarks and decorations from recipes/heroes.json (scripts/recipes/heroes.mjs), baked by Blender from the same JSON. */
+const hero = (name: keyof typeof heroRecipes) => (): THREE.Mesh => playRecipe(new Kit(false), heroRecipes[name].ops as RecipeOp[]).build();
+
+export const PROCEDURAL_MODELS = {
+  cottage, reliquary, villager, pine_tree: pineTree, altar, dock, totem, brazier, bench, gravestone, specimen_jar: specimenJar, archway,
+  lighthouse: hero('lighthouse'), workbench: hero('workbench'), sea_stack: hero('sea_stack'), ruin_arch: hero('ruin_arch'), cairn: hero('cairn'),
+  wreck: hero('wreck'), pole_rack: hero('pole_rack'), trophy_plinth: hero('trophy_plinth'), gramophone: hero('gramophone'),
+} as const;
 export type ModelName = keyof typeof PROCEDURAL_MODELS;
 export const MODEL_NAMES = Object.keys(PROCEDURAL_MODELS) as ModelName[];
 
@@ -292,12 +300,18 @@ export const MODEL_NAMES = Object.keys(PROCEDURAL_MODELS) as ModelName[];
 export type RecipeOp =
   | { o: 'tube'; pts: Array<[number, number, number, number]>; c: string; s: number }
   | { o: 'loft'; rings: Array<[number, number, number, number, number]>; c: string; s: number; fold: [number, number]; ph: number }
-  | { o: 'lump'; r: number; p: [number, number, number]; c: string; seed: number; sc: [number, number, number]; amp: number; d: number };
+  | { o: 'lump'; r: number; p: [number, number, number]; c: string; seed: number; sc: [number, number, number]; amp: number; d: number }
+  | { o: 'box'; s: [number, number, number]; p: [number, number, number]; c: string; r: [number, number, number] }
+  | { o: 'cyl'; r: number; h: number; p: [number, number, number]; c: string; s: number; t: number; rot: [number, number, number] }
+  | { o: 'blob'; r: number; p: [number, number, number]; c: string; sc: [number, number, number]; d: number };
 export function playRecipe(k: Kit, ops: RecipeOp[]): Kit {
   for (const op of ops) {
     if (op.o === 'tube') k.tube(op.pts, op.c as Tone, op.s);
     else if (op.o === 'loft') k.loft(op.rings, op.c as Tone, op.s, op.fold, op.ph);
-    else k.lump(op.r, op.p, op.c as Tone, op.seed, op.sc, op.amp, op.d);
+    else if (op.o === 'lump') k.lump(op.r, op.p, op.c as Tone, op.seed, op.sc, op.amp, op.d);
+    else if (op.o === 'box') k.box(op.s, op.p, op.c as Tone, op.r);
+    else if (op.o === 'cyl') k.cyl(op.r, op.h, op.p, op.c as Tone, op.s, op.t, op.rot);
+    else k.blob(op.r, op.p, op.c as Tone, op.sc, op.d);
   }
   return k;
 }

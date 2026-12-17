@@ -85,8 +85,15 @@ export function buildHat(w: WearDef): THREE.Object3D {
     case 'cultist': k.cyl(0.46, 0.82, [0, 1.36, -0.04], w.color as Tone, 6, 0.05).cyl(0.44, 0.14, [0, 1.02, -0.07], w.color as Tone, 6, 0.4).box([0.34, 0.06, 0.05], [0, 1.02, 0.35], '#0e0c12').box([0.04, 0.4, 0.04], [0, 1.38, 0.28], w.accent as Tone); break;
     default: k.cyl(0.43, 0.15, [0, 1.26, -0.04], w.color as Tone, 7, 0.3); break;
   }
-  return k.build();
+  // Hats were authored for the old chibi head; the sculpted head's hair crest reaches y ~1.5 and poked through every crown.
+  // Scale about the head centre and lift so each hat sits ON the hair and reads as a bigger silhouette at the game camera.
+  const g = new THREE.Group();
+  g.add(k.build());
+  g.scale.set(HAT_S, HAT_S, HAT_S * 0.94);
+  g.position.set(0, 1.1 * (1 - HAT_S) + 0.1, 0);
+  return g;
 }
+const HAT_S = 1.2;
 export function buildTop(w: WearDef): THREE.Object3D {
   const k = new Kit(); const c = w.color as Tone, a = w.accent as Tone;
   switch (w.style) {
@@ -115,10 +122,10 @@ export function buildAccessory(w: WearDef): THREE.Object3D {
   if (w.style === 'eyepatch' || w.style === 'spectacles' || w.style === 'mask') {
     // face pieces are tiny at the game camera: scale them up about the face so they read at 390x844 and 480x320
     const g = new THREE.Group();
-    const s = 1.5;
+    const s = w.style === 'mask' ? 1.55 : 1.7;
     g.add(built);
     g.scale.setScalar(s);
-    g.position.set(0, 1.05 * (1 - s) + 0.07, 0.37 * (1 - s));
+    g.position.set(0, 1.05 * (1 - s) + 0.07, 0.37 * (1 - s) + 0.07); // +z: the sculpted face (eyes to z ~0.45) sits further forward than the old chibi
     return g;
   }
   return built;
