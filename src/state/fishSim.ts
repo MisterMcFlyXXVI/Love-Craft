@@ -59,7 +59,7 @@ const DESPAWN = 17;
 const isWaterTile = (tx: number, ty: number): boolean => {
   if (tx < 0 || ty < 0 || tx >= PENINSULA_W || ty >= PENINSULA_H) return false;
   const t = PENINSULA_GRID[ty][tx];
-  return t === 'deep_water' || t === 'shallow_water';
+  return t === 'deep_water' || t === 'shallow_water' || t === 'channel';
 };
 
 /** Tile distance from every water tile to the nearest land (BFS), so shadows stay near the shore. */

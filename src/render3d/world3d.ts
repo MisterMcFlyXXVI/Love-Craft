@@ -14,8 +14,10 @@ import {
   SANCTUM_MIRROR_POS,
   SANCTUM_REST_POS,
   SUNKEN_BOAT_POS,
+  tileHeight,
   WORKBENCH_POS,
 } from '../state/gameState';
+import { NODES } from '../data/worldMap';
 import { FishSim, SimEvent } from '../state/fishSim';
 import { FishingState, LurkerEntity, NpcDef, SaveState, WorldPickup } from '../types';
 import { DreadFx, veinStrand } from './dreadFx';
@@ -27,6 +29,8 @@ import { loadModel, MODEL_NAMES, ModelName } from './models';
 import * as P from './propModels';
 import { Kit, Tone } from './proceduralModels';
 import { SeasonFx } from './seasonFx';
+import { WorldDecor } from './landmarks';
+import { BurstKind, TraverseFx } from './traverseFx';
 import { buildInterior, buildPeninsulaTerrain, CLIFF_HEIGHT, PeninsulaTerrain } from './terrain';
 
 export interface RenderContext {
@@ -46,6 +50,13 @@ export interface RenderContext {
   seated?: boolean;
   netSwingTimer: number;
   flash: number;
+  /** Player height above the sea (terrace level + traversal arc). */
+  playerH?: number;
+  /** Active traversal (pole vault / ladder climb), p = 0..1. */
+  traverse?: { kind: 'vault' | 'ladder'; p: number } | null;
+  /** Owned tool tiers (0..2) and traversal tools, for tool meshes and ladder visibility. */
+  toolTiers?: { net: number; shovel: number; axe: number };
+  ownsLadder?: boolean;
 }
 
 type Loc = 'peninsula' | 'sanctum' | 'reliquary';
@@ -153,6 +164,13 @@ export class World3D {
   private lantern!: THREE.Group;
   private toolRod = new THREE.Group();
   private toolNet = new THREE.Group();
+  private toolShovel = new THREE.Group();
+  private toolAxe = new THREE.Group();
+  private toolTierSig = '';
+  readonly decor = new WorldDecor();
+  readonly travFx = new TraverseFx();
+  /** Chunky particle burst (splash/dust/dirt/chip) for traversal and gathering feedback. */
+  burst(kind: BurstKind, x: number, y: number, z: number, n = 10, power = 1): void { this.travFx.burst(kind, x, y, z, n, power); }
   private fishFx = new FishFx();
   private seasonFx!: SeasonFx;
   /** Pines take the foliage season (snow caps); roofs/towers take the roof season. Both stay vertex-coloured Lambert. */
@@ -311,6 +329,8 @@ export class World3D {
       [3, 2, CLIFF_HEIGHT], [4.5, 4, CLIFF_HEIGHT], [2.8, 5, CLIFF_HEIGHT], [31, 2, CLIFF_HEIGHT], [32.2, 4.2, CLIFF_HEIGHT], [30.5, 5.1, CLIFF_HEIGHT],
       [8, 2, 0], [27, 2, 0], [6.5, 4.5, 0], [29, 4.5, 0], [9.2, 5, 0], [26, 5, 0],
     ];
+    const baseTrees = treeSpots.length;
+    for (const n of NODES) if (n.kind === 'tree' && !treeSpots.some((t) => Math.floor(t[0]) === n.tx && Math.floor(t[1]) === n.ty)) treeSpots.push([n.tx, n.ty, tileHeight(n.tx, n.ty)]);
     treeSpots.forEach(([tx, ty, y], i) => {
       const t = this.reskin(this.inst('pine_tree'), this.matFoliage);
       const sc = 0.95 + ((i * 37) % 10) / 40;
@@ -318,14 +338,21 @@ export class World3D {
       t.rotation.z = (((i * 13) % 7) - 3) * 0.018;
       pen.add(t);
       this.blob(pen, tx + 0.5, ty + 0.5, 0.95 * sc, y, 0.4);
+      const node = NODES.find((n) => n.kind === 'tree' && n.tx === Math.floor(tx) && n.ty === Math.floor(ty));
+      if (node) this.decor.registerTree(node.id, t);
+      if (i >= baseTrees && i % 2 === 0) this.fx.addEye(t, [0, 0.4, 0.2], 0.1, 55 + (i % 5) * 7);
       if (i < 8) {
         this.fx.addEye(t, [0, 0.42, 0.2], 0.1, 38 + (i % 4) * 9);
         this.fx.addTendrils(t, [0, 0.05, 0], 3, 0.26, 0.9, 42 + i * 3);
       } else if (i % 3 === 0) this.fx.addEye(t, [0, 0.4, 0.2], 0.1, 60 + (i % 5) * 7);
     });
 
-    this.seasonFx = new SeasonFx(treeSpots.filter((t) => t[2] === 0).map((t) => [t[0], t[1]] as [number, number]));
+    this.seasonFx = new SeasonFx(treeSpots.filter((t) => t[2] === 0 && tileHeight(Math.floor(t[0]), Math.floor(t[1])) === 0).map((t) => [t[0], t[1]] as [number, number]));
     pen.add(this.seasonFx.group);
+
+    // Pass 3: sea-stacks, ruins, wrecks, ladder hooks, dig spots, brush, stumps
+    pen.add(this.decor.group, this.travFx.group);
+    this.decor.eyeTargets.forEach((o, i) => this.fx.addEye(o, [0, 0.9 + (i % 3) * 0.3, 0.25], 0.12, 48 + (i % 5) * 8));
 
     // Rubble barricade over the unrepaired Tidepool Incline
     const rk = new Kit();
@@ -470,7 +497,9 @@ export class World3D {
     hoop.position.y = 1.15; hoop.rotation.x = Math.PI / 2;
     this.toolNet.add(hoop);
     this.toolNet.position.set(0.4, 0.3, 0.3);
-    visual.add(this.toolRod, this.toolNet);
+    this.toolShovel.position.set(0.4, 0.25, 0.3);
+    this.toolAxe.position.set(0.4, 0.25, 0.3);
+    visual.add(this.toolRod, this.toolNet, this.toolShovel, this.toolAxe, this.travFx.pole);
     group.add(visual);
     this.playerVisual = visual;
     this.scene.add(group);
@@ -501,7 +530,7 @@ export class World3D {
     let best = Infinity, bx = 0, by = 0;
     const v = new THREE.Vector3();
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      projectBent(v.set(x + 0.5, 0, y + 0.5), this.camera, v);
+      projectBent(v.set(x + 0.5, loc === 'peninsula' ? tileHeight(x, y) : 0, y + 0.5), this.camera, v);
       const d = (v.x - nx) * (v.x - nx) * (this.vw / this.vh) + (v.y - ny) * (v.y - ny);
       if (d < best) { best = d; bx = x + 0.5; by = y + 0.5; }
     }
@@ -559,7 +588,8 @@ export class World3D {
 
     // --- player actor
     const p = this.player;
-    p.group.position.set(state.playerX, 0, state.playerY);
+    const ph = loc === 'peninsula' ? (rc.playerH ?? tileHeight(state.playerX, state.playerY)) : 0;
+    p.group.position.set(state.playerX, ph, state.playerY);
     const targetHeading = rc.playerFacing;
     p.heading = lerpAngle(p.heading, targetHeading, 1 - Math.exp(-dt * 14));
     p.body.rotation.y = faceY(p.heading);
@@ -569,7 +599,7 @@ export class World3D {
     p.body.rotation.z = moving ? Math.sin(walkPhase) * 0.05 : 0;
     p.body.scale.set(1, moving ? 1 + Math.sin(walkPhase * 2) * 0.025 : 1, 1);
     if (rc.seated) { p.body.position.y = -0.2 + Math.sin(t * 1.6) * 0.008; p.body.scale.set(1, 0.9, 1); }
-    p.shadow.position.set(state.playerX, 0.014, state.playerY);
+    p.shadow.position.set(state.playerX, (loc === 'peninsula' ? tileHeight(state.playerX, state.playerY) : 0) + 0.014, state.playerY);
     p.shadow.scale.setScalar(1 - (moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0));
     this.lantern.rotation.z = moving ? Math.sin(walkPhase) * 0.18 : Math.sin(t * 1.4) * 0.03;
     const flick = 0.88 + Math.sin(t * 13.1) * 0.05 + Math.sin(t * 7.3 + 1.3) * 0.05 + Math.sin(t * 31) * 0.02;
@@ -580,13 +610,32 @@ export class World3D {
     this.playerLight.distance = lanternTool ? 12 : 9;
     this.toolRod.visible = state.activeTool === 'rod';
     this.toolNet.visible = state.activeTool === 'net';
+    this.toolShovel.visible = state.activeTool === 'shovel';
+    this.toolAxe.visible = state.activeTool === 'axe';
+    this.syncToolMeshes(rc.toolTiers);
+    const swing01 = rc.netSwingTimer > 0 ? (0.25 - rc.netSwingTimer) * 4 : 0;
+    this.toolShovel.rotation.x = -0.4 + Math.sin(swing01 * Math.PI) * 1.5;
+    this.toolAxe.rotation.x = -0.6 + Math.sin(swing01 * Math.PI) * 1.9;
+    // traversal poses: vault pole planted ahead, ladder climb bob
+    const tv = rc.traverse;
+    this.travFx.pole.visible = !!tv && tv.kind === 'vault';
+    if (tv && tv.kind === 'vault') {
+      this.travFx.pole.position.set(0.34, 0, 0.55 - tv.p * 1.1);
+      this.travFx.pole.rotation.set(-0.5 + tv.p * 1.0, 0, 0);
+      p.body.rotation.x = -0.25 + tv.p * 0.5;
+    } else p.body.rotation.x = tv && tv.kind === 'ladder' ? -0.12 : 0;
+    if (tv && tv.kind === 'ladder') p.body.position.y += Math.abs(Math.sin(tv.p * 14)) * 0.05;
+    this.decor.setLadderOwned(!!rc.ownsLadder);
+    this.decor.sync(state);
+    this.decor.update(t, d01);
+    this.travFx.update(dt);
     if (this.toolNet.visible) {
       const swing = rc.netSwingTimer > 0 ? (0.25 - rc.netSwingTimer) * 5 : 0;
       this.toolNet.rotation.x = -0.35 + Math.sin(swing * 3.2) * 1.1;
     }
 
     // --- camera rig: fixed yaw, ~50deg pitch, crest of the rolling log at the player
-    const want = this.tmpV.set(state.playerX, 0.35, state.playerY);
+    const want = this.tmpV.set(state.playerX, 0.35 + ph, state.playerY);
     if (!this.camInit) { this.camTarget.copy(want); this.camInit = true; } else this.camTarget.lerp(want, 1 - Math.exp(-dt * 7));
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * this.camDist, this.camTarget.z + Math.cos(PITCH) * this.camDist);
     const shake = this.fishFx.shake;
@@ -627,6 +676,21 @@ export class World3D {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Tool heads recolour with tier: driftwood/reed -> brass -> void-edge. */
+  private syncToolMeshes(tiers?: { net: number; shovel: number; axe: number }): void {
+    const t = tiers ?? { net: 0, shovel: 0, axe: 0 };
+    const sig = `${t.net}${t.shovel}${t.axe}`;
+    if (sig === this.toolTierSig) return;
+    this.toolTierSig = sig;
+    const head = (tier: number): Tone => (['#a07a4a', '#d9b64a', '#9ad8d0'][tier] ?? '#a07a4a') as Tone;
+    this.toolShovel.clear(); this.toolAxe.clear();
+    this.toolShovel.add(new Kit().cyl(0.025, 1.0, [0, 0.5, 0], '#8c6a3d', 4, 0.025).box([0.22, 0.3, 0.04], [0, 1.1, 0], head(t.shovel)).box([0.04, 0.05, 0.04], [0, 0.97, 0], head(t.shovel)).build());
+    this.toolAxe.add(new Kit().cyl(0.025, 0.95, [0, 0.47, 0], '#8c6a3d', 4, 0.025).box([0.3, 0.2, 0.05], [0.14, 0.98, 0], head(t.axe)).box([0.06, 0.28, 0.07], [0, 0.98, 0], '#3b2a18').build());
+    const hoop = this.toolNet.children.find((c) => (c as THREE.Mesh).isMesh && (c as THREE.Mesh).geometry.type === 'TorusGeometry') as THREE.Mesh | undefined;
+    if (hoop) (hoop.material as THREE.MeshBasicMaterial).color.set(['#efe4c4', '#e0c060', '#bff0e6'][t.net] ?? '#efe4c4');
+    this.toolNet.scale.setScalar(1 + t.net * 0.22);
+  }
+
   private updateManor(tier: number): void {
     if (tier === this.manorTier) return;
     this.manorTier = tier;
@@ -655,7 +719,7 @@ export class World3D {
       const obj = this.propFor(pr.itemId);
       const g = new THREE.Group();
       g.add(obj);
-      g.position.set(pr.tx + 0.5, 0, pr.ty + 0.5);
+      g.position.set(pr.tx + 0.5, pr.location === 'peninsula' ? tileHeight(pr.tx, pr.ty) : 0, pr.ty + 0.5);
       g.rotation.y = -pr.rotation * (Math.PI / 2);
       g.userData.loc = pr.location;
       const sh = makeBlobShadow(0.55, 0.38);
@@ -863,16 +927,17 @@ export class World3D {
         this.pickups.set(pk.uid, v);
       }
       const bob = Math.sin(t * 2 + v.seed);
+      const gh = tileHeight(pk.tx, pk.ty);
       if (v.kind === 'bug') {
         const crawl = isCrawler(pk.itemId);
-        v.obj.position.set(pk.tx + 0.5 + Math.cos(t * 0.8 + v.seed) * 0.35, v.baseY + bob * (crawl ? 0.006 : 0.12), pk.ty + 0.5 + Math.sin(t * 1.1 + v.seed) * 0.35);
+        v.obj.position.set(pk.tx + 0.5 + Math.cos(t * 0.8 + v.seed) * 0.35, gh + v.baseY + bob * (crawl ? 0.006 : 0.12), pk.ty + 0.5 + Math.sin(t * 1.1 + v.seed) * 0.35);
         v.obj.rotation.y = t * 0.8 + v.seed;
         v.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * 28 + v.seed) * 0.8; });
-        v.shadow.position.set(v.obj.position.x, 0.014, v.obj.position.z);
+        v.shadow.position.set(v.obj.position.x, gh + 0.014, v.obj.position.z);
       } else {
-        v.obj.position.set(pk.tx + 0.5, v.baseY + (pk.itemId === 'void_egg' ? 0.08 + bob * 0.04 : 0), pk.ty + 0.5);
+        v.obj.position.set(pk.tx + 0.5, gh + v.baseY + (pk.itemId === 'void_egg' ? 0.08 + bob * 0.04 : 0), pk.ty + 0.5);
         v.obj.rotation.y = t * 0.4 + v.seed;
-        v.shadow.position.set(pk.tx + 0.5, 0.014, pk.ty + 0.5);
+        v.shadow.position.set(pk.tx + 0.5, gh + 0.014, pk.ty + 0.5);
       }
     }
     for (const [uid, v] of this.pickups) if (!seen.has(uid)) { this.pickupGroup.remove(v.obj, v.shadow); this.pickups.delete(uid); }
@@ -956,7 +1021,7 @@ export class World3D {
     }
     const g = this.ghost.obj;
     g.visible = pv.tx >= 0;
-    g.position.set(pv.tx + 0.5, 0, pv.ty + 0.5);
+    g.position.set(pv.tx + 0.5, rc.state.location === 'peninsula' ? tileHeight(pv.tx, pv.ty) : 0, pv.ty + 0.5);
     g.rotation.y = -pv.rotation * (Math.PI / 2);
     const pulse = 0.5 + 0.5 * Math.sin(rc.timeSec * 6);
     const ok = pv.valid;

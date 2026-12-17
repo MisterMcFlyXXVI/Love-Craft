@@ -93,3 +93,19 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - Placement: `canPlaceProp()` (never on water/piers/doors/NPCs/player), ghost with facing arrow in `world3d.updateGhost`, `R` rotates, `X` or `E` (Hand tool) stashes,
   `E` on a `prop.seat` sits. `prop.light` adds a flickering pool + point light, `prop.whisper` nudges Dread.
 - Hooks: `&give=id:n,...` `&props=id@tx.ty.rot;...` `&place=id&rot=n` `&craft=tools|outdoor|sanctum|trophies[&craftnow=1]` `&sit=1`.
+
+## Tools & land expansion (Pass 3)
+- World is **64x46** (`src/data/worldMap.ts`: `WORLD_W/H`, sectors, landmarks, ladder spots, harvest `NODES`, `carveSectors`). The original island keeps its coordinates
+  (x0..35,y0..27); new land lies east/south. New tile kind `channel` (tidal gap, never walkable, fishable water). Terraces use `PENINSULA_ELEV` / `tileElev` / `tileHeight`
+  (`TERRACE_H = 1`); **walking between elevations is blocked** (`canStep`), only the Ladder at a `LADDER_SPOTS` entry changes level. `canPlaceProp` requires the player's elevation.
+- Traversal (`src/state/traversal.ts` `planTraverse`, animated in `main.ts` `updateTraverse`, drawn via `RenderContext.playerH/traverse`): **Vaulting Pole** crosses 1-3 channel tiles
+  (teal pennant signs), **Portable Ladder** climbs bracketed terrace faces (brass hooks always drawn, ladder mesh appears once owned). Both are passive inventory tools: E/Space/ACT
+  when facing a valid crossing; the HUD context prompt tells you what is missing. Particles: `traverseFx.ts` (`world.burst(kind,...)`).
+- Tool tiers are **derived from owned items** (`data/toolCatalog.ts`, `toolTier()`): Net (Woven Reed free -> Salt-Brass -> Whisper; reach/catch count), Shovel (Driftwood Spade -> Brass-Tooth -> Grave-Iron;
+  dig depth 0/1/2 needs tier 0/1/2) and Axe (Driftwood Hatchet -> Whalebone -> Void-Edge; 4/3/2 swings, brush needs tier >= II). Shovel/Axe hotbar buttons (keys 5/6) appear when owned.
+  E near a dig spot / pine / brush auto-uses the matching tool when Hand or that tool is equipped. Harvested nodes live in `save.nodeDay` and regrow (dig 1 day, tree 3, brush 6).
+- Blueprints (`save.blueprints`, `BLUEPRINTS` table): Vaulting Pole (Malakor 40 Teeth), Ladder (Barnaby: 3 driftwood + 1 relic), Whisper Net (Malakor 60, manor I), Grave-Iron (Mordecai: 2 ancient coins),
+  Void-Edge (Malakor 90, manor I). `RecipeDef.blueprint` gates a recipe with a lock line. Sector discovery toasts use `save.discovered`. The sealed **Grotto** (43,29) is the hook to the future Abyssal Grotto.
+- Saves are **v4** (v1-v3 migrate; new fields `nodeDay`, `blueprints`, `discovered`).
+- Hooks: `&tools=vault,ladder,net1,net2,shovel0..2,axe0..2` `&bp=1` (all blueprints) `&tool=net|shovel|axe` `&day=N` `&trav=vault|ladder[&travp=0..1]` (stages/freeze a traversal pose).
+- Sea-stacks keep a stone pedestal tile; wrecks/cairn/grotto are solid but sit on normal ground (see `FLAT_SOLID` in `terrain.ts`).

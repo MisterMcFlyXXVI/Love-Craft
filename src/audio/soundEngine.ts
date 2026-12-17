@@ -1,6 +1,6 @@
 import { NpcDef } from '../types';
 
-export type SfxKind = 'pickup' | 'splash' | 'bite' | 'craft' | 'place' | 'sigil' | 'thunder' | 'net' | 'plop' | 'bigsplash' | 'scare' | 'fanfare' | 'choir';
+export type SfxKind = 'pickup' | 'splash' | 'bite' | 'craft' | 'place' | 'sigil' | 'thunder' | 'net' | 'plop' | 'bigsplash' | 'scare' | 'fanfare' | 'choir' | 'vault' | 'land' | 'climb' | 'dig' | 'chop' | 'thud';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -283,12 +283,41 @@ class SoundEngine {
     osc.stop(t + 0.06);
   }
 
+  /** Pass 3 tool feedback: chunky GameCube-ish blips (oscillator sweeps, no samples). */
+  private playToolSfx(kind: 'vault' | 'land' | 'climb' | 'dig' | 'chop' | 'thud', t: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const blip = (type: OscillatorType, f0: number, f1: number, dur: number, vol: number, at = 0): void => {
+      if (!this.ctx || !this.masterGain) return;
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t + at);
+      o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + at + dur);
+      g.gain.setValueAtTime(0.0001, t + at);
+      g.gain.linearRampToValueAtTime(vol, t + at + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+      o.connect(g); g.connect(this.masterGain);
+      o.start(t + at); o.stop(t + at + dur + 0.05);
+    };
+    switch (kind) {
+      case 'vault': blip('triangle', 180, 560, 0.4, 0.16); blip('sawtooth', 90, 260, 0.35, 0.05, 0.03); break;
+      case 'land': blip('sine', 130, 48, 0.22, 0.2); blip('square', 320, 120, 0.06, 0.05); break;
+      case 'climb': blip('square', 320, 260, 0.07, 0.07); blip('square', 250, 200, 0.07, 0.06, 0.13); break;
+      case 'dig': blip('sawtooth', 110, 60, 0.16, 0.12); blip('square', 480, 200, 0.04, 0.05, 0.02); break;
+      case 'chop': blip('square', 240, 70, 0.1, 0.16); blip('triangle', 700, 300, 0.05, 0.06); break;
+      case 'thud': blip('sine', 90, 28, 0.55, 0.26); blip('sawtooth', 160, 50, 0.3, 0.08, 0.05); break;
+    }
+  }
+
   public playSfx(kind: SfxKind): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
 
     if (kind === 'plop' || kind === 'bigsplash' || kind === 'scare') {
       this.playWater(kind, t);
+      return;
+    }
+    if (kind === 'vault' || kind === 'land' || kind === 'climb' || kind === 'dig' || kind === 'chop' || kind === 'thud') {
+      this.playToolSfx(kind, t);
       return;
     }
     if (kind === 'fanfare' || kind === 'choir') {
