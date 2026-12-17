@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LADDER_SPOTS, LANDMARKS, Landmark, NODES, WorldNode } from '../data/worldMap';
+import { ladderKey, LADDER_SPOTS, LANDMARKS, Landmark, NODES, WorldNode } from '../data/worldMap';
 import { nodeUp, tileHeight } from '../state/gameState';
 import type { SaveState } from '../types';
 import { applyGcShader } from './gcShader';
@@ -64,6 +64,17 @@ function signPost(color: Tone, tall: number, vault: boolean): THREE.Object3D {
   }
   return k.build();
 }
+/** Pass 15: the weathered rack in Area 2 that holds the Vaulting Pole until it is taken. */
+function poleRack(): { rack: THREE.Object3D; pole: THREE.Object3D } {
+  const k = new Kit();
+  k.box([0.1, 0.9, 0.1], [-0.42, 0.45, 0], 'timberDark').box([0.1, 0.9, 0.1], [0.42, 0.45, 0], 'timberDark')
+    .box([0.96, 0.08, 0.12], [0, 0.82, 0], 'timber').box([0.96, 0.08, 0.12], [0, 0.42, 0], 'timber')
+    .box([0.24, 0.05, 0.3], [0, 0.03, 0], 'stoneDark').box([0.3, 0.18, 0.04], [0, 0.62, 0.08], '#34c7b0');
+  const p = new Kit();
+  p.cyl(0.035, 2.0, [0, 0, 0], 'timber', 6, 0.03, [0, 0, Math.PI / 2]).box([0.12, 0.16, 0.02], [0.92, 0.07, 0], '#34c7b0');
+  const pole = p.build(); pole.position.set(0, 0.92, 0.04);
+  return { rack: k.build(), pole };
+}
 function ladderMesh(h: number): THREE.Object3D {
   const k = new Kit();
   for (const s of [-1, 1]) k.box([0.07, h, 0.07], [s * 0.24, h / 2, 0], 'timber');
@@ -110,6 +121,7 @@ export class WorldDecor {
   private grottoGlow: THREE.Mesh | null = null;
   private grottoEyes: THREE.Mesh[] = [];
   private grottoOpen = false;
+  private rackPole: THREE.Object3D | null = null;
 
   constructor() {
     this.group.name = 'world-decor';
@@ -161,6 +173,8 @@ export class WorldDecor {
       case 'signLadder': this.put(signPost('#d9b64a', 0.95, false), l.tx, l.ty, 0, 1, 0.3); break;
       case 'signLadderHigh': this.put(signPost('#e8c35a', 1.05, false), l.tx, l.ty, 0, 1, 0.3); break;
       case 'signVault': this.put(signPost('#34c7b0', 1.0, true), l.tx, l.ty, 0, 1, 0.3); break;
+      case 'signStairs': this.put(signPost('#d6c9a8', 0.9, false), l.tx, l.ty, 0, 1, 0.3); break;
+      case 'poleRack': { const r = poleRack(); r.rack.add(r.pole); this.rackPole = r.pole; this.put(r.rack, l.tx, l.ty, rot, 1, 0.55); break; }
     }
   }
 
@@ -205,8 +219,15 @@ export class WorldDecor {
     this.grottoEyes.forEach((e) => e.scale.set(open ? 1.6 : 1, open ? 2.2 : 1.4, 0.5));
   }
 
-  /** Show the Ladder on its terrace faces once the player owns one. */
-  setLadderOwned(owned: boolean): void { for (const l of this.ladders) l.visible = owned; }
+  /**
+   * No ladder stands on a cliff by default (only the brass brackets). An installed Fixed Ladder stays for good;
+   * the Portable Ladder only appears at the spot being climbed, for the length of the climb.
+   */
+  setLadders(installed: readonly string[], climbing: string | null): void {
+    LADDER_SPOTS.forEach((s, i) => { const k = ladderKey(s); const l = this.ladders[i]; if (l) l.visible = installed.includes(k) || climbing === k; });
+  }
+  /** The pole leaves its rack once the player has it. */
+  setPoleTaken(taken: boolean): void { if (this.rackPole) this.rackPole.visible = !taken; }
 
   sync(state: SaveState): void {
     const sig = `${state.day}|${Object.entries(state.nodeDay).map(([k, v]) => `${k}:${v}`).join(',')}`;

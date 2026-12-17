@@ -171,8 +171,8 @@ export function malakorPlan(s: SaveState): Milestone[] {
   return [
     { id: 'm1', label: 'Sanctum: Salt-Timber Cottage', done: s.manorTier >= 1, hint: `${fmtT(COSTS.cottage)} Teeth. A modest upgrade. A very, very modest one.` },
     { id: 'm2', label: 'Sanctum: Gothic Manor', done: s.manorTier >= 2, hint: `${fmtT(COSTS.manor)} Teeth. Think of the ceilings.` },
-    { id: 'm3', label: 'North Bridge repaired', done: s.bridgeUnlocked, hint: '2 Pearls. The cheapest bridge in the county!' },
-    { id: 'm4', label: 'Tidepool Incline carved', done: s.inclineUnlocked, hint: `${fmtT(COSTS.incline)} Teeth. The east shore awaits.` },
+    { id: 'm3', label: 'Broken Bridge to Area 2 repaired', done: s.bridgeUnlocked, hint: '2 Pearls. The cheapest bridge in the county!' },
+    { id: 'm4', label: 'Portable Ladder built', done: (s.inventory.ladder ?? 0) > 0, hint: 'Hardwood from Area 4. The cliffs are, regrettably, free.' },
     { id: 'm5', label: 'Causeway Lamps lit', done: projectDone(s, 'causeway_lamps'), hint: 'Ledger project. Light is an investment.' },
     { id: 'm6', label: "Tidewatcher's Obelisk raised", done: projectDone(s, 'tidewatch_obelisk'), hint: 'Ledger project. Prestige, long-term.' },
     { id: 'm7', label: 'Tier-III Net, Shovel and Axe', done: toolsAll, hint: 'Whisper Net, Grave-Iron, Void-Edge. Tools are capital.' },
@@ -298,7 +298,7 @@ export const commissionPrice = (speciesId: string): number => nice((ITEMS[specie
 
 // ================================================================ Hollow Wisp: Soul-Motes
 export const MOTE_SPOTS: Array<{ x: number; z: number }> = [
-  { x: 10.5, z: 9.5 }, { x: 18.5, z: 8.5 }, { x: 27.5, z: 12.5 }, { x: 30.5, z: 20.5 }, { x: 9.5, z: 20.5 },
+  { x: 7.5, z: 43.5 }, { x: 21.5, z: 45.5 }, { x: 28.5, z: 56.5 }, { x: 12.5, z: 55.5 }, { x: 40.5, z: 47.5 },
 ];
 /** Night number if the Wisp event window is open (every 7th night, 21:00 - 04:00), else -1. */
 export function wispNight(day: number, minute: number): number {

@@ -10,8 +10,9 @@ import {
   PUDDLES,
   TIDEPOOLS,
   TileKind,
+  cornerCuts,
 } from '../state/gameState';
-import { LANDMARKS, TERRACE_H } from '../data/worldMap';
+import { LANDMARKS, RAMPS, rampAt, rampHeight, TERRACE_H } from '../data/worldMap';
 import { applyGcShader } from './gcShader';
 import { cliffTexture, cobbleTexture, flagstoneTexture, foamTexture, grassTexture, plankTexture, sandTexture, waterTexture } from './pixelTextures';
 
@@ -56,6 +57,31 @@ export class MeshBuilder {
       new THREE.Vector3(dx, 0, dz), shade);
   }
 
+  /** Flat convex polygon at height y (fan from its centroid), world-aligned UVs. */
+  poly(pts: Array<[number, number]>, y: number, shade = 1): void {
+    if (pts.length < 3) return;
+    const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cz = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    const base = this.pos.length / 3;
+    this.pos.push(cx, y, cz); this.uv.push(cx * UV_PER_TILE, cz * UV_PER_TILE); this.col.push(shade, shade, shade);
+    for (const [x, z] of pts) { this.pos.push(x, y, z); this.uv.push(x * UV_PER_TILE, z * UV_PER_TILE); this.col.push(shade, shade, shade); }
+    for (let i = 0; i < pts.length; i++) {
+      const a = base + 1 + i, b = base + 1 + ((i + 1) % pts.length);
+      // wind so the face points up (+y): (a - c) x (b - c) must have a negative cross z-term in xz
+      const ax = pts[i][0] - cx, az = pts[i][1] - cz, bx = pts[(i + 1) % pts.length][0] - cx, bz = pts[(i + 1) % pts.length][1] - cz;
+      if (ax * bz - az * bx < 0) this.idx.push(base, a, b); else this.idx.push(base, b, a);
+    }
+  }
+
+  /** Vertical wall along the segment a->b from y0 up to y1, facing `outward` (x, z). */
+  wall(ax: number, az: number, bx: number, bz: number, y0: number, y1: number, ox: number, oz: number, shade = 0.78): void {
+    if (y1 - y0 < 0.001) return;
+    const len = Math.hypot(bx - ax, bz - az);
+    const along = (Math.abs(bx - ax) >= Math.abs(bz - az) ? Math.min(ax, bx) : Math.min(az, bz)) * UV_PER_TILE;
+    this.quad([new THREE.Vector3(ax, y0, az), new THREE.Vector3(bx, y0, bz), new THREE.Vector3(bx, y1, bz), new THREE.Vector3(ax, y1, az)],
+      [[along, y0 * UV_PER_TILE], [along + len * UV_PER_TILE, y0 * UV_PER_TILE], [along + len * UV_PER_TILE, y1 * UV_PER_TILE], [along, y1 * UV_PER_TILE]],
+      new THREE.Vector3(ox, 0, oz), shade);
+  }
+
   build(): THREE.BufferGeometry | null {
     if (!this.pos.length) return null;
     const g = new THREE.BufferGeometry();
@@ -89,6 +115,7 @@ export interface PeninsulaTerrain {
 }
 
 const isLand = (t: TileKind | undefined): boolean => t !== undefined && t !== 'deep_water' && t !== 'shallow_water' && t !== 'bridge_gap' && t !== 'channel';
+const isWaterT = (t: TileKind | undefined): boolean => t === undefined || t === 'deep_water' || t === 'shallow_water' || t === 'channel' || t === 'bridge_gap';
 
 export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const group = new THREE.Group();
@@ -101,40 +128,123 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const wet = new MeshBuilder();
 
   const at = (x: number, y: number): TileKind | undefined => (x < 0 || y < 0 || x >= PENINSULA_W || y >= PENINSULA_H ? undefined : PENINSULA_GRID[y][x]);
+  const fresh = new MeshBuilder();          // ponds and the upper rivers (tier 1-3): never tidal
+  const brokenB = new MeshBuilder();
 
   // Wrecks, cairns and the grotto are solid but sit on ordinary ground (no stone pedestal under them); sea-stacks keep theirs
   const FLAT_SOLID = new Set(LANDMARKS.filter((l) => l.solid && l.kind !== 'seaStack').map((l) => `${l.tx},${l.ty}`));
   const elevAt = (x: number, y: number): number => PENINSULA_ELEV[y]?.[x] ?? 0;
-  /** Terrace faces: where a raised tile meets lower ground (or sea) draw a cliff-textured wall down to it. */
-  const terraceSides = (x: number, y: number, e: number): void => {
-    for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
-      const n = at(x + dx, y + dz);
-      const ne = elevAt(x + dx, y + dz);
-      const water = n === undefined || n === 'deep_water' || n === 'shallow_water' || n === 'channel';
-      if (n === 'cliff' || (!water && ne >= e)) continue;
-      B.cliff.side(x, y, dx, dz, water ? -0.1 : ne * TERRACE_H, e * TERRACE_H, 0.8);
-    }
+  const H = TERRACE_H;
+  /** What a tile is for shaping: land (with its top height), water (with its surface level) or 'x' (piers, bridges, stairs, rock: never reshaped). */
+  type Cls = { c: 'land' | 'water' | 'x'; h: number; t: TileKind | undefined };
+  const cls = (x: number, y: number): Cls => {
+    const t = at(x, y);
+    if (t === undefined || t === 'deep_water' || t === 'shallow_water') return { c: 'water', h: 0, t };
+    if (t === 'channel') return { c: 'water', h: elevAt(x, y) * H, t };
+    if (rampAt(x, y) || t === 'plank' || t === 'bridge_gap' || t === 'incline_gap') return { c: 'x', h: elevAt(x, y) * H, t };
+    if (t === 'cliff' && !FLAT_SOLID.has(`${x},${y}`)) return { c: 'x', h: CLIFF_HEIGHT, t };
+    return { c: 'land', h: elevAt(x, y) * H, t };
   };
+  /** Comparison height: water sits a hair below the land at the same tier, so beaches and banks get rounded too. */
+  const ch = (c: Cls): number => (c.c === 'water' ? c.h - 0.05 : c.h);
+  const sameLow = (a: Cls, b: Cls): boolean => a.c === b.c && a.c !== 'x' && Math.abs(a.h - b.h) < 0.01 && (a.c === 'land' || a.t === b.t);
+  const builderFor = (t: TileKind | undefined): MeshBuilder => (t === 'sand' ? B.sand : t === 'cobble' ? B.cobble : B.grass);
+  /** Water fill for a cut corner over water of the given kind. */
+  const waterTri = (c: Cls, pts: Array<[number, number]>): void => {
+    if (c.t === 'shallow_water') { seabed.poly(pts, -0.07); shallow.poly(pts, 0); }
+    else if (c.t === 'channel' && c.h <= 0) { seabed.poly(pts, -0.09); channel.poly(pts, 0); }
+    else if (c.t === 'channel') { seabed.poly(pts, c.h - 0.3); fresh.poly(pts, c.h - 0.06); }
+  };
+  // corners: [name, corner offset, the two orthogonal neighbours, the diagonal]
+  const CORNERS: Array<{ cx: number; cz: number; a: [number, number]; b: [number, number]; d: [number, number] }> = [
+    { cx: 0, cz: 0, a: [0, -1], b: [-1, 0], d: [-1, -1] }, // NW
+    { cx: 1, cz: 0, a: [0, -1], b: [1, 0], d: [1, -1] },   // NE
+    { cx: 1, cz: 1, a: [0, 1], b: [1, 0], d: [1, 1] },     // SE
+    { cx: 0, cz: 1, a: [0, 1], b: [-1, 0], d: [-1, 1] },   // SW
+  ];
+  const lowerBase = (n: Cls): number => (n.c === 'water' ? n.h - 0.12 : n.h);
 
   for (let y = 0; y < PENINSULA_H; y++) {
     for (let x = 0; x < PENINSULA_W; x++) {
       const t = PENINSULA_GRID[y][x];
       const s = tint(x, y);
+      const me = cls(x, y);
       const e = elevAt(x, y);
-      const eh = e * TERRACE_H;
+      const eh = e * H;
+      if (me.c === 'land') {
+        // --- convex corners: round off any corner whose three outer neighbours all sit lower (and agree on what is there)
+        const mask = cornerCuts(x, y); // shared with the movement code, so what is drawn as water can never be stood on
+        const cut = [0, 1, 2, 3].map((i) => (mask & (1 << i)) !== 0);
+        const pts: Array<[number, number]> = [];
+        CORNERS.forEach((k, i) => {
+          const px = x + k.cx, pz = y + k.cz;
+          if (!cut[i]) { pts.push([px, pz]); return; }
+          // the two half-edge points around this corner, in perimeter order (NW, NE, SE, SW clockwise in x/z)
+          const prev = CORNERS[(i + 3) % 4], next = CORNERS[(i + 1) % 4];
+          pts.push([px + (x + prev.cx - px) * 0.5, pz + (y + prev.cz - pz) * 0.5]);
+          pts.push([px + (x + next.cx - px) * 0.5, pz + (y + next.cz - pz) * 0.5]);
+        });
+        const top = t === 'cliff' ? (e > 0 ? B.grass : B.sand) : builderFor(t);
+        top.poly(pts, eh, s);
+        if (t === 'sand' && e === 0 && [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dz]) => { const n = at(x + dx, y + dz); return n === 'shallow_water' || n === 'deep_water' || n === 'channel'; })) wet.poly(pts, 0.022, 1);
+        // walls on the four edges (trimmed where a corner was cut), down to whatever is lower beyond
+        const EDGES: Array<{ dx: number; dz: number; c0: number; c1: number }> = [
+          { dx: 0, dz: -1, c0: 0, c1: 1 }, { dx: 1, dz: 0, c0: 1, c1: 2 }, { dx: 0, dz: 1, c0: 2, c1: 3 }, { dx: -1, dz: 0, c0: 3, c1: 0 },
+        ];
+        for (const ed of EDGES) {
+          const n = cls(x + ed.dx, y + ed.dz);
+          if (n.c === 'x' && n.t === 'cliff') continue;
+          if (ch(n) >= me.h - 0.001 && !(n.c === 'x' && n.h < me.h - 0.01)) continue;
+          const base = n.c === 'x' ? n.h : lowerBase(n);
+          if (base >= eh) continue;
+          const p0 = CORNERS[ed.c0], p1 = CORNERS[ed.c1];
+          let ax = x + p0.cx, az = y + p0.cz, bx = x + p1.cx, bz = y + p1.cz;
+          if (cut[ed.c0]) { ax = (ax + bx) / 2; az = (az + bz) / 2; }
+          if (cut[ed.c1]) { bx = (x + p0.cx + bx) / 2; bz = (y + p0.cz + bz) / 2; }
+          if (Math.hypot(bx - ax, bz - az) < 0.01) continue;
+          B.cliff.wall(ax, az, bx, bz, base, eh, ed.dx, ed.dz, 0.8);
+        }
+        // the diagonal face and the lower floor of each cut corner
+        CORNERS.forEach((k, i) => {
+          if (!cut[i]) return;
+          const A = cls(x + k.a[0], y + k.a[1]);
+          const px = x + k.cx, pz = y + k.cz;
+          const prev = CORNERS[(i + 3) % 4], next = CORNERS[(i + 1) % 4];
+          const q1: [number, number] = [px + (x + prev.cx - px) * 0.5, pz + (y + prev.cz - pz) * 0.5];
+          const q2: [number, number] = [px + (x + next.cx - px) * 0.5, pz + (y + next.cz - pz) * 0.5];
+          const ox = px - (x + 0.5), oz = pz - (y + 0.5);
+          B.cliff.wall(q1[0], q1[1], q2[0], q2[1], lowerBase(A), eh, ox, oz, 0.8);
+          const tri: Array<[number, number]> = [q1, [px, pz], q2];
+          if (A.c === 'land') builderFor(A.t).poly(tri, A.h, s); else waterTri(A, tri);
+        });
+      } else if (me.c === 'water') {
+        // --- concave corners: where three neighbours stand higher, fill the inside corner so the cliff line runs diagonally
+        CORNERS.forEach((k) => {
+          const A = cls(x + k.a[0], y + k.a[1]), Bn = cls(x + k.b[0], y + k.b[1]), D = cls(x + k.d[0], y + k.d[1]);
+          if (A.c !== 'land' || !sameLow(A, Bn) || !sameLow(A, D) || A.h <= ch(me) + 0.001) return;
+          const px = x + k.cx, pz = y + k.cz;
+          const q1: [number, number] = [px + (k.cx ? -0.5 : 0.5), pz], q2: [number, number] = [px, pz + (k.cz ? -0.5 : 0.5)];
+          builderFor(A.t).poly([q1, [px, pz], q2], A.h, s);
+          B.cliff.wall(q1[0], q1[1], q2[0], q2[1], lowerBase(me), A.h, (x + 0.5) - px, (y + 0.5) - pz, 0.8);
+        });
+      }
       switch (t) {
-        case 'grass': B.grass.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); break;
-        case 'cobble': B.cobble.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); break;
-        case 'sand': B.sand.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); if (e === 0 && [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dz]) => { const n = at(x + dx, y + dz); return n === 'shallow_water' || n === 'deep_water' || n === 'channel'; })) wet.top(x, y, 0.022, 1); break;
-        case 'channel': seabed.top(x, y, -0.09, s); channel.top(x, y, 0, 1); break;
+        case 'channel': {
+          if (e > 0) {
+            seabed.top(x, y, eh - 0.3, s); fresh.top(x, y, eh - 0.06, 1);
+            // rock under the lip wherever the ground or water beyond is lower (behind the waterfall sheets)
+            for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+              const n = cls(x + dx, y + dz);
+              const nb = n.c === 'water' ? n.h - 0.12 : n.h;
+              if (nb < eh - 0.3) B.cliff.side(x, y, dx, dz, nb, eh - 0.06, 0.72);
+            }
+          } else { seabed.top(x, y, -0.09, s); channel.top(x, y, 0, 1); }
+          break;
+        }
         case 'plank': B.plank.top(x, y, 0.12, 1); break;
         case 'incline_gap': B.plank.top(x, y, 0.12, 1); break;
         case 'cliff': {
-          if (FLAT_SOLID.has(`${x},${y}`)) {
-            (e > 0 ? B.grass : B.sand).top(x, y, eh, s);
-            if (e > 0) terraceSides(x, y, e);
-            break;
-          }
+          if (FLAT_SOLID.has(`${x},${y}`)) break; // drawn as land above
           B.cliff.top(x, y, CLIFF_HEIGHT, s);
           for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
             const n = at(x + dx, y + dz);
@@ -142,20 +252,87 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
           }
           break;
         }
-        case 'shallow_water': seabed.top(x, y, -0.07, s); shallow.top(x, y, 0, 1); break;
-        case 'bridge_gap': bridgeB.top(x, y, 0.1, 1); break;
+        case 'shallow_water': {
+          // round the shallow rim against open sea the same way as the land: cut convex corners, fill concave ones
+          const deep = (xx: number, yy: number): boolean => { const n = at(xx, yy); return n === undefined || n === 'deep_water'; };
+          const pts: Array<[number, number]> = [];
+          CORNERS.forEach((k, i) => {
+            const px = x + k.cx, pz = y + k.cz;
+            if (!(deep(x + k.a[0], y + k.a[1]) && deep(x + k.b[0], y + k.b[1]) && deep(x + k.d[0], y + k.d[1]))) { pts.push([px, pz]); return; }
+            const prev = CORNERS[(i + 3) % 4], next = CORNERS[(i + 1) % 4];
+            pts.push([px + (x + prev.cx - px) * 0.5, pz + (y + prev.cz - pz) * 0.5]);
+            pts.push([px + (x + next.cx - px) * 0.5, pz + (y + next.cz - pz) * 0.5]);
+          });
+          seabed.poly(pts, -0.07, s); shallow.poly(pts, 0, 1);
+          break;
+        }
+        case 'deep_water': {
+          CORNERS.forEach((k) => {
+            const sh = (xx: number, yy: number): boolean => at(xx, yy) === 'shallow_water';
+            if (!(sh(x + k.a[0], y + k.a[1]) && sh(x + k.b[0], y + k.b[1]) && sh(x + k.d[0], y + k.d[1]))) return;
+            const px = x + k.cx, pz = y + k.cz;
+            const tri: Array<[number, number]> = [[px + (k.cx ? -0.5 : 0.5), pz], [px, pz], [px, pz + (k.cz ? -0.5 : 0.5)]];
+            seabed.poly(tri, -0.07, s); shallow.poly(tri, 0, 1);
+          });
+          break;
+        }
+        case 'bridge_gap': {
+          // the river runs on under the bridge; the bridge itself is planks + rails (repaired) or splintered stubs (broken)
+          seabed.top(x, y, -0.09, s); channel.top(x, y, 0, 1);
+          bridgeB.top(x, y, 0.16, 1);
+          const edgeRow = at(x, y - 1) !== 'bridge_gap';
+          bridgeB.side(x, y, 0, edgeRow ? -1 : 1, -0.05, 0.16, 0.7);
+          const stub = at(x - 1, y) !== 'bridge_gap' || at(x + 1, y) !== 'bridge_gap';
+          if (stub) { brokenB.top(x, y, 0.16, 0.9, 1, 1); brokenB.side(x, y, 0, edgeRow ? -1 : 1, -0.05, 0.16, 0.7); }
+          break;
+        }
         default: break;
       }
-      // Shoreline foam on the water side of every land/water edge
+      // Shoreline foam on the water side of every land/water edge, at that water's own level
       if (t === 'shallow_water' || t === 'deep_water' || t === 'bridge_gap' || t === 'channel') {
+        const fy = (t === 'channel' && e > 0 ? eh - 0.03 : 0.03);
         for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
-          if (!isLand(at(x + dx, y + dz))) continue;
+          const nt = at(x + dx, y + dz);
+          if (!isLand(nt) || elevAt(x + dx, y + dz) * H < fy - 0.1) continue;
           const W = 0.34;
           const fx = dx === -1 ? x : dx === 1 ? x + 1 - W : x, fz = dz === -1 ? y : dz === 1 ? y + 1 - W : y;
-          foam.top(fx, fz, 0.03, 1, dx !== 0 ? W : 1, dz !== 0 ? W : 1);
+          foam.top(fx, fz, fy, 1, dx !== 0 ? W : 1, dz !== 0 ? W : 1);
         }
       }
     }
+  }
+  void isWaterT;
+
+  // Stairs / Ramp: stone steps (four per tile) climbing along the ramp's direction, with stepped side walls
+  for (const r of RAMPS) {
+    const len = (r.dx !== 0 ? r.x1 - r.x0 : r.y1 - r.y0) + 1;
+    const steps = len * 4;
+    for (let i = 0; i < steps; i++) {
+      const u0 = i / steps * len, u1 = (i + 1) / steps * len;
+      const hStep = (r.lo + (r.hi - r.lo) * (i + 1) / steps) * H;
+      const hPrev = (r.lo + (r.hi - r.lo) * i / steps) * H;
+      // map (u along the rise, v across) to world
+      const toW = (u: number, v: number): [number, number] => {
+        if (r.dx > 0) return [r.x0 + u, r.y0 + v];
+        if (r.dx < 0) return [r.x1 + 1 - u, r.y0 + v];
+        if (r.dy > 0) return [r.x0 + v, r.y0 + u];
+        return [r.x0 + v, r.y1 + 1 - u];
+      };
+      const wid = r.dx !== 0 ? r.y1 - r.y0 + 1 : r.x1 - r.x0 + 1;
+      const c = [toW(u0, 0), toW(u1, 0), toW(u1, wid), toW(u0, wid)];
+      B.cobble.poly(c, hStep, i % 2 ? 0.95 : 1.02);
+      const [rx0, rz0] = toW(u0, 0), [rx1, rz1] = toW(u0, wid);
+      B.cliff.wall(rx0, rz0, rx1, rz1, hPrev, hStep, -r.dx, -r.dy, 0.86);   // riser
+      for (const v of [0, wid]) {                                         // side walls down to the ground beside the stairs
+        const [ax, az] = toW(u0, v), [bx, bz] = toW(u1, v);
+        const sx = r.dx !== 0 ? 0 : (v === 0 ? -1 : 1), sz = r.dx !== 0 ? (v === 0 ? -1 : 1) : 0;
+        const nx = Math.floor((ax + bx) / 2 + sx * 0.5), nz = Math.floor((az + bz) / 2 + sz * 0.5);
+        const nb = cls(nx, nz);
+        const floor = nb.c === 'water' ? nb.h - 0.12 : nb.h;
+        if (floor < hStep) B.cliff.wall(ax, az, bx, bz, floor, hStep, sx, sz, 0.74);
+      }
+    }
+    void rampHeight;
   }
 
   // Terrain meshes (all share the rolling-log shader via texturedMesh)
@@ -195,6 +372,14 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const chanMat = applyGcShader(new THREE.MeshLambertMaterial({ map: shTex, vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false, color: '#86e6d6' }), { oil: true });
   const chanMesh = chGeo ? new THREE.Mesh(chGeo, chanMat) : null;
   if (chanMesh) { chanMesh.renderOrder = 1; chanMesh.name = 'channel'; group.add(chanMesh); }
+
+  // Ponds and upper rivers: clear fresh water, a little bluer than the tidal channels, and never lifted by the tide
+  const frGeo = fresh.build();
+  const freshTex = waterTexture(false);
+  const freshMat = applyGcShader(new THREE.MeshLambertMaterial({ map: freshTex, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, color: '#7fcfe6' }), { oil: true });
+  if (frGeo) { const fm = new THREE.Mesh(frGeo, freshMat); fm.renderOrder = 1; fm.name = 'fresh-water'; group.add(fm); }
+  const broken = texturedMesh(brokenB.build(), tex.plank, 'bridge-broken');
+  if (broken) { (broken.material as THREE.MeshLambertMaterial).color.set('#8a7a66'); group.add(broken); }
 
   // Foam strips
   const foamTex = foamTexture();
@@ -251,7 +436,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   let lastTide = -1;
   return {
     group, puddles, puddleMeshes,
-    setUnlocks(bridgeOn: boolean) { if (bridge) bridge.visible = bridgeOn; },
+    setUnlocks(bridgeOn: boolean) { if (bridge) bridge.visible = bridgeOn; if (broken) broken.visible = !bridgeOn; },
     update(t, tide01, dread01, waterTint, rain01 = 0, chop01 = 0.1, blood01 = 0, light01 = 1) {
       wetMat.opacity = 0.14 + tide01 * 0.3 + rain01 * 0.08;
       foamMat.color.setScalar(0.5 + 0.5 * Math.min(1, light01)); // unlit foam must not glow against an overcast sea
@@ -263,6 +448,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
       puddleMeshes.forEach((m, i) => { if (puddles[i].oil) m.scale.setScalar(1 + tide01 * 0.28); else m.scale.setScalar(1 + rain01 * 0.45); });
       deepTex.offset.set(t * 0.012, t * 0.008);
       shTex.offset.set(-t * 0.02, t * 0.015);
+      freshTex.offset.set(t * 0.03, t * 0.05);
       foamMat.opacity = Math.min(0.88, 0.5 + chop01 * 0.12 + (0.3 + chop01 * 0.1) * Math.sin(t * (1.7 + chop01 * 1.6)));
       foamTex.offset.set(Math.sin(t * 0.9) * 0.04, Math.cos(t * 0.7) * 0.04);
       oceanMat.color.set('#cfe4ee');

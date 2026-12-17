@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CLUTTER_KINDS, NODES, PLOT_SITES, PlotSite, SCENERY, Scenery, WATERFALL } from '../data/worldMap';
+import { CLUTTER_KINDS, NODES, PLOT_SITES, PlotSite, SCENERY, Scenery, FALLS, TERRACE_H } from '../data/worldMap';
+import { gcTexture } from './gcMaterial';
 import { nodeUp, tileHeight } from '../state/gameState';
 import { plotBuilt } from '../data/unlocks';
 import { makeBlobShadow } from './gcMaterial';
@@ -101,18 +102,58 @@ export class FrontierLayer {
     this.plots.set(p.id, { ruin, built });
   }
 
+  /** Pass 15: one merged curtain of falling water for every edge where a river drops to lower water (FALLS), with a scrolling streak texture and foam at the foot. */
+  private fallTex: THREE.CanvasTexture | null = null;
   private addWaterfall(): void {
-    const w = 3.0, h = WATERFALL.topH + 0.15;
-    for (let i = 0; i < 3; i++) {
-      const g = new THREE.BoxGeometry(w * (0.34 - i * 0.02), h, 0.06);
-      const m = applyGcShader(new THREE.MeshLambertMaterial({ color: i % 2 ? '#a6e4f6' : '#5fc0e0', transparent: true, opacity: 0.88 }), { oil: true });
-      const mesh = new THREE.Mesh(g, m);
-      mesh.position.set(WATERFALL.x - w * 0.33 + i * w * 0.33, h / 2 - 0.1, WATERFALL.y + 0.04 + i * 0.015);
-      mesh.name = 'waterfall';
-      this.group.add(mesh); this.fall.push(mesh);
+    if (!FALLS.length) return;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g2 = c.getContext('2d')!;
+    g2.fillStyle = '#6cc8e4'; g2.fillRect(0, 0, 64, 64);
+    for (let x = 0; x < 64; x += 2) {
+      const seed = (x * 37) % 23;
+      for (let y = 0; y < 64; y++) {
+        const v = (y + seed * 3) % 23;
+        if (v < 7) { g2.fillStyle = v < 2 ? '#f2fbff' : '#b6e8f6'; g2.fillRect(x, y, 2, 1); }
+        else if (v > 18) { g2.fillStyle = '#4aa6c8'; g2.fillRect(x, y, 2, 1); }
+      }
     }
-    const foam = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, 0.08, 0.55), applyGcShader(new THREE.MeshLambertMaterial({ color: '#f4fbff', transparent: true, opacity: 0.8 }), {}));
-    foam.position.set(WATERFALL.x, 0.04, WATERFALL.y + 0.35);
+    const tex = gcTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; this.fallTex = tex;
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    const foamPos: number[] = [], foamIdx: number[] = [];
+    const H = TERRACE_H;
+    for (const f of FALLS) {
+      const top = f.top * H - 0.04, bot = f.bottom * H - 0.02;
+      // the edge shared by the two tiles, pushed a hair out over the lower water
+      const ex = f.tx + 0.5 + f.dx * 0.52, ez = f.ty + 0.5 + f.dy * 0.52;
+      const px = -f.dy * 0.5, pz = f.dx * 0.5;          // half-width along the edge
+      const base = pos.length / 3;
+      // two rows: lip bulge (slightly outward) then the drop
+      const rows: Array<[number, number, number]> = [[top, 0, 0], [top - 0.12, 0.08, 0.1], [bot, 0.2, 1]];
+      for (const [y, out, v] of rows) {
+        for (const s of [-1, 1]) {
+          pos.push(ex + s * px + f.dx * out, y, ez + s * pz + f.dy * out);
+          uv.push((s < 0 ? 0 : 1) + (f.tx + f.ty) * 0.37, v * (top - bot) * 1.4);
+        }
+      }
+      for (let r = 0; r < 2; r++) { const a = base + r * 2; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+      // foam pad at the foot
+      const fb = foamPos.length / 3;
+      const fx = f.tx + 0.5 + f.dx * 0.9, fz = f.ty + 0.5 + f.dy * 0.9;
+      for (const [s, o] of [[-1, -0.35], [1, -0.35], [1, 0.35], [-1, 0.35]]) foamPos.push(fx + s * px * 1.1 + f.dx * o, bot + 0.04, fz + s * pz * 1.1 + f.dy * o);
+      foamIdx.push(fb, fb + 1, fb + 2, fb, fb + 2, fb + 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    const m = applyGcShader(new THREE.MeshLambertMaterial({ map: tex, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false }), { oil: true });
+    const mesh = new THREE.Mesh(g, m); mesh.name = 'waterfall'; mesh.renderOrder = 2;
+    this.group.add(mesh);
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(foamPos, 3));
+    fg.setIndex(foamIdx); fg.computeVertexNormals();
+    const foam = new THREE.Mesh(fg, applyGcShader(new THREE.MeshLambertMaterial({ color: '#f4fbff', transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }), {}));
+    foam.name = 'waterfall-foam'; foam.renderOrder = 2;
     this.group.add(foam); this.fall.push(foam);
   }
 
@@ -141,6 +182,7 @@ export class FrontierLayer {
   }
 
   update(t: number): void {
-    this.fall.forEach((m, i) => { if (m.name === 'waterfall') { m.scale.y = 1 + 0.025 * Math.sin(t * 6 + i * 2); (m.material as THREE.Material).opacity = 0.7 + 0.12 * Math.sin(t * 4 + i); } else m.scale.x = 1 + 0.04 * Math.sin(t * 3); });
+    if (this.fallTex) this.fallTex.offset.y = -t * 1.6;
+    this.fall.forEach((m) => { (m.material as THREE.MeshLambertMaterial).opacity = 0.62 + 0.14 * Math.sin(t * 5); });
   }
 }

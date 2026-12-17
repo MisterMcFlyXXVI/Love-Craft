@@ -18,7 +18,7 @@ export const PROJECTS: ProjectDef[] = [
   {
     id: 'causeway_lamps', name: 'Lamps for the Causeway',
     blurb: 'Light the sandbars so the shoals stop drinking footsteps.',
-    reward: 'Five permanent lantern posts along the east causeway and shoals, and +15 Devotion.',
+    reward: 'Five permanent lantern posts along the Broken Bridge approaches into Area 2, and +15 Devotion.',
     steps: [
       { label: 'Raise the posts', need: [['timber', 4], ['driftwood', 3]] },
       { label: 'Cast the lanterns', need: [['brass_scrap', 3], ['sea_glass', 3]] },
@@ -39,8 +39,8 @@ export const PROJECTS: ProjectDef[] = [
   },
   {
     id: 'abyssal_seal', name: 'Unseal the Abyssal Grotto',
-    blurb: 'The sealed grotto on Grotto Shoal breathes with the tide. It can be asked to open.',
-    reward: 'The seal breaks: descend into the Abyssal Grotto from Grotto Shoal (deep-pool fishing, abyssal relics and crystals). +50 Devotion.',
+    blurb: 'The sealed grotto under the High Meadow cliff breathes with the tide. It can be asked to open.',
+    reward: 'The seal breaks: descend into the Abyssal Grotto from its mouth in Area 2 (deep-pool fishing, abyssal relics and crystals). +50 Devotion.',
     steps: [
       { label: 'Offer sight', need: [['ocular_lens', 3], ['pearl_oyster', 3]] },
       { label: 'Offer the egg', need: [['void_egg', 2], ['blight_sap', 3]] },
@@ -57,5 +57,5 @@ export const PROJECT_BY_ID: Record<string, ProjectDef> = Object.fromEntries(PROJ
 export const projectDone = (s: Pick<SaveState, 'projects'>, id: string): boolean => (s.projects[id] ?? 0) >= (PROJECT_BY_ID[id]?.steps.length ?? 99);
 
 /** Where the Causeway Lamps stand once built (tile coordinates, all walkable decor spots). */
-export const CAUSEWAY_LAMP_TILES: Array<[number, number]> = [[30, 13], [32, 15], [37, 13], [40, 13], [38, 21]];
-export const OBELISK_TILE: [number, number] = [23, 14];
+export const CAUSEWAY_LAMP_TILES: Array<[number, number]> = [[29, 49], [30, 52], [37, 49], [37, 52], [44, 50]];
+export const OBELISK_TILE: [number, number] = [27, 44];

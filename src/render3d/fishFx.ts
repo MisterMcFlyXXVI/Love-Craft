@@ -81,6 +81,9 @@ export class FishFx {
   /** Camera shake amount read by World3D (0..1). */
   shake = 0;
 
+  /** Water surface height under a point (raised ponds and rivers); world3d sets it per scene. */
+  levelAt: (x: number, z: number) => number = () => 0;
+
   constructor() {
     (['fish', 'long', 'flat', 'anomaly'] as FishShape[]).forEach((s) => { this.tex[s] = paintShadow(s); });
 
@@ -130,7 +133,7 @@ export class FishFx {
     const r = this.ripples.find((q) => q.age >= q.life);
     if (!r) return;
     r.age = -delay; r.life = life; r.max = max;
-    r.mesh.position.set(x, 0.045, y);
+    r.mesh.position.set(x, 0.045 + this.levelAt(x, y), y);
   }
   private splash(x: number, y: number, n: number, power = 1): void {
     for (let i = 0; i < n; i++) {
@@ -139,7 +142,7 @@ export class FishFx {
       const a = Math.random() * Math.PI * 2, v = (0.4 + Math.random() * 0.9) * power;
       s.vx = Math.cos(a) * v; s.vz = Math.sin(a) * v; s.vy = (1.8 + Math.random() * 1.6) * power;
       s.age = 0; s.life = 0.55 + Math.random() * 0.25;
-      s.mesh.position.set(x, 0.05, y);
+      s.mesh.position.set(x, 0.05 + this.levelAt(x, y), y);
       s.mesh.visible = true;
     }
   }
@@ -189,7 +192,7 @@ export class FishFx {
       const v = this.shadowVis(s);
       const swim = Math.sin(t * (5 + s.speed * 4) + s.seed);
       const pulse = s.size === 'anomaly' ? 1 + Math.sin(t * 2.6 + s.seed) * 0.07 : 1;
-      v.group.position.set(s.x, WATER_Y, s.y);
+      v.group.position.set(s.x, WATER_Y + this.levelAt(s.x, s.y), s.y);
       v.group.rotation.y = -s.heading + swim * (s.mode === 'flee' ? 0.22 : 0.07);
       const len = s.len * pulse;
       v.mesh.scale.set(len * 1.4, 1, len * 1.4);
@@ -215,7 +218,7 @@ export class FishFx {
       s.vy -= 9.5 * dt;
       s.mesh.position.x += s.vx * dt; s.mesh.position.z += s.vz * dt; s.mesh.position.y += s.vy * dt;
       s.mesh.scale.setScalar(Math.max(0.1, 1 - s.age / s.life));
-      if (s.mesh.position.y < 0 && s.age > 0.1) s.age = s.life;
+      if (s.mesh.position.y < this.levelAt(s.mesh.position.x, s.mesh.position.z) && s.age > 0.1) s.age = s.life;
     }
 
     // ---- bobber & line
@@ -240,6 +243,7 @@ export class FishFx {
         if (f.phase === 'bite') { by = -0.1 + Math.sin(t * 38) * 0.03; bx += Math.sin(t * 31) * 0.03; }
         if (this.plunge > 0.5) by -= (this.plunge - 0.5) * 0.12;
       }
+      by += this.levelAt(f.bobX, f.bobY) * (f.phase === 'casting' ? f.castT : 1);
       this.bobber.position.set(bx, by, bz);
       const pos = this.line.geometry.attributes.position as THREE.BufferAttribute;
       const slack = f.phase === 'casting' ? 0.15 : f.phase === 'bite' ? 0.04 : 0.32;

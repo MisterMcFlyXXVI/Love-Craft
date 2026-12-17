@@ -255,6 +255,8 @@ export interface SaveState {
   nodeDay: Record<string, number>;
   /** v4: blueprints bought or earned (Vaulting Pole, Ladder, Whisper Net ...). */
   blueprints: string[];
+  /** Pass 15: ladder spots (`ladderKey`) where a permanent Fixed Ladder has been installed: climbable without the Portable Ladder. */
+  installedLadders: string[];
   /** v4: sector ids the player has set foot in. */
   discovered: string[];
   /** v5: Pass 4 - villager gifts / errands / friendship milestones, rotating visitors, community projects. */
