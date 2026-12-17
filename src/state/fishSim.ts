@@ -1,5 +1,6 @@
 import { FISH_BY_ID, FISH_DEFS, ROD_STATS } from '../data/fishCatalog';
 import { CatchResult, FishDef, FishingState, FishShape, FishZone, Season, ShadowSize, TideLevel, TimePhase } from '../types';
+import { GROTTO_H, GROTTO_W, isGrottoWater } from '../data/grotto';
 import { PENINSULA_GRID, PENINSULA_H, PENINSULA_W, TIDEPOOLS } from './gameState';
 
 /**
@@ -44,7 +45,8 @@ export interface SimEnv {
   phase: TimePhase;
   tide: TideLevel;
   rodTier: 0 | 1 | 2;
-  onPeninsula: boolean;
+  /** Which water map the player is fishing in, or null when the scene has none (interiors). */
+  arena: 'peninsula' | 'grotto' | null;
 }
 
 const SIZE_SPEED: Record<ShadowSize, number> = { tiny: 1.0, small: 0.85, medium: 0.7, large: 0.6, huge: 0.5, anomaly: 0.42 };
@@ -55,57 +57,77 @@ const SPAWN_MIN = 2.5;
 const SPAWN_MAX = 13;
 const DESPAWN = 17;
 
-// ---------------------------------------------------------------- water map
-const isWaterTile = (tx: number, ty: number): boolean => {
-  if (tx < 0 || ty < 0 || tx >= PENINSULA_W || ty >= PENINSULA_H) return false;
-  const t = PENINSULA_GRID[ty][tx];
-  return t === 'deep_water' || t === 'shallow_water' || t === 'channel';
-};
+// ---------------------------------------------------------------- water maps (one per fishable scene)
+interface Spot { x: number; y: number; zone: FishZone; pool: number }
+interface Arena {
+  w: number; h: number;
+  isWater: (tx: number, ty: number) => boolean;
+  landDist: number[][];
+  spots: Spot[];
+  zoneAt: (x: number, y: number) => FishZone;
+  tidepools: boolean;
+}
 
 /** Tile distance from every water tile to the nearest land (BFS), so shadows stay near the shore. */
-const LAND_DIST: number[][] = (() => {
-  const d: number[][] = Array.from({ length: PENINSULA_H }, () => Array.from({ length: PENINSULA_W }, () => 99));
+function landDistance(w: number, h: number, isWater: (x: number, y: number) => boolean): number[][] {
+  const d: number[][] = Array.from({ length: h }, () => Array.from({ length: w }, () => 99));
   const q: Array<[number, number]> = [];
-  for (let y = 0; y < PENINSULA_H; y++) for (let x = 0; x < PENINSULA_W; x++) {
-    if (!isWaterTile(x, y)) { d[y][x] = 0; q.push([x, y]); }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!isWater(x, y)) { d[y][x] = 0; q.push([x, y]); }
   }
-  while (q.length) {
-    const [x, y] = q.shift()!;
+  for (let i = 0; i < q.length; i++) {
+    const [x, y] = q[i];
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = x + dx, ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= PENINSULA_W || ny >= PENINSULA_H) continue;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
       if (d[ny][nx] > d[y][x] + 1) { d[ny][nx] = d[y][x] + 1; q.push([nx, ny]); }
     }
   }
   return d;
-})();
+}
 
+const penWater = (tx: number, ty: number): boolean => {
+  if (tx < 0 || ty < 0 || tx >= PENINSULA_W || ty >= PENINSULA_H) return false;
+  const t = PENINSULA_GRID[ty][tx];
+  return t === 'deep_water' || t === 'shallow_water' || t === 'channel';
+};
 const PIER: Array<[number, number]> = [];
 for (let y = 0; y < PENINSULA_H; y++) for (let x = 0; x < PENINSULA_W; x++) {
   if (PENINSULA_GRID[y][x] === 'plank' && y >= 20) PIER.push([x + 0.5, y + 0.5]);
 }
-
-function zoneAt(x: number, y: number): FishZone {
+function penZone(x: number, y: number): FishZone {
   if (x <= 7.5 && y >= 16 && y <= 23.5) return 'tidepool';
   for (const [px, py] of PIER) if (Math.hypot(px - x, py - y) < 2.6) return 'dock';
   return 'surf';
 }
+const PEN: Arena = (() => {
+  const landDist = landDistance(PENINSULA_W, PENINSULA_H, penWater);
+  const spots: Spot[] = [];
+  for (let y = 0; y < PENINSULA_H; y++) for (let x = 0; x < PENINSULA_W; x++) {
+    if (penWater(x, y) && landDist[y][x] <= 5) spots.push({ x: x + 0.5, y: y + 0.5, zone: penZone(x + 0.5, y + 0.5), pool: -1 });
+  }
+  TIDEPOOLS.forEach((p, i) => spots.push({ x: p.x, y: p.z, zone: 'tidepool', pool: i }));
+  return { w: PENINSULA_W, h: PENINSULA_H, isWater: penWater, landDist, spots, zoneAt: penZone, tidepools: true };
+})();
+/** Pass 5: the Abyssal Grotto's deep pool. Every shadow in it is an 'abyss' species. */
+const GROT: Arena = (() => {
+  const landDist = landDistance(GROTTO_W, GROTTO_H, isGrottoWater);
+  const spots: Spot[] = [];
+  for (let y = 0; y < GROTTO_H; y++) for (let x = 0; x < GROTTO_W; x++) if (isGrottoWater(x, y)) spots.push({ x: x + 0.5, y: y + 0.5, zone: 'abyss', pool: -1 });
+  return { w: GROTTO_W, h: GROTTO_H, isWater: isGrottoWater, landDist, spots, zoneAt: () => 'abyss', tidepools: false };
+})();
 
-interface Spot { x: number; y: number; zone: FishZone; pool: number }
-const SPOTS: Spot[] = [];
-for (let y = 0; y < PENINSULA_H; y++) for (let x = 0; x < PENINSULA_W; x++) {
-  if (isWaterTile(x, y) && LAND_DIST[y][x] <= 5) SPOTS.push({ x: x + 0.5, y: y + 0.5, zone: zoneAt(x + 0.5, y + 0.5), pool: -1 });
-}
-TIDEPOOLS.forEach((p, i) => SPOTS.push({ x: p.x, y: p.z, zone: 'tidepool', pool: i }));
-
+let ARENA: Arena = PEN;
+const isWaterTile = (tx: number, ty: number): boolean => ARENA.isWater(tx, ty);
+const zoneAt = (x: number, y: number): FishZone => ARENA.zoneAt(x, y);
 const swimmable = (x: number, y: number): boolean => {
   const tx = Math.floor(x), ty = Math.floor(y);
-  return isWaterTile(tx, ty) && LAND_DIST[ty][tx] <= 5.5;
+  return ARENA.isWater(tx, ty) && ARENA.landDist[ty][tx] <= 5.5;
 };
 /** True where a bobber can land: any water tile, or one of the sand tidepools. */
 export function isFishableWater(x: number, y: number): boolean {
   if (isWaterTile(Math.floor(x), Math.floor(y))) return true;
-  return TIDEPOOLS.some((p) => Math.hypot(p.x - x, p.z - y) < p.r * 0.85);
+  return ARENA.tidepools && TIDEPOOLS.some((p) => Math.hypot(p.x - x, p.z - y) < p.r * 0.85);
 }
 
 const wrapAngle = (a: number): number => { let d = a % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -139,8 +161,18 @@ export class FishSim {
   drain(): SimEvent[] { const e = this.events; this.events = []; return e; }
   private emit(kind: SimEventKind, x: number, y: number, extra: Partial<SimEvent> = {}): void { this.events.push({ kind, x, y, ...extra }); }
 
+  /** Switch water maps when the player moves between the surface and the grotto (shadows never carry over). */
+  private useArena(env: Pick<SimEnv, 'arena'>): void {
+    const want = env.arena === 'grotto' ? GROT : PEN;
+    if (want === ARENA) return;
+    ARENA = want;
+    this.shadows = [];
+    if (this.fishing.active) this.cancel();
+  }
+
   /** Dev/verification: populate shadows right away instead of waiting for the spawn timer. */
   prime(env: SimEnv): void {
+    this.useArena(env);
     for (let i = 0; i < MAX_SHADOWS * 3 && this.shadows.length < MAX_SHADOWS; i++) this.trySpawn(env, true);
   }
 
@@ -161,6 +193,8 @@ export class FishSim {
 
   /** Start a cast along `aim` (tile-space angle). Returns false when there is no water in reach. */
   cast(env: SimEnv, aim: number): boolean {
+    if (!env.arena) return false;
+    this.useArena(env);
     const f = this.fishing;
     let landing: [number, number] | null = null;
     for (const d of [3.7, 3.3, 2.9, 2.5, 2.1, 1.7]) {
@@ -267,7 +301,7 @@ export class FishSim {
   }
 
   private trySpawn(env: SimEnv, anywhere = false): boolean {
-    const near = SPOTS.filter((sp) => {
+    const near = ARENA.spots.filter((sp) => {
       const d = Math.hypot(sp.x - env.px, sp.y - env.py);
       return anywhere ? d < SPAWN_MAX : d > SPAWN_MIN && d < SPAWN_MAX;
     });
@@ -312,7 +346,8 @@ export class FishSim {
     const f = this.fishing;
     f.shake = Math.max(0, f.shake - dt * 2.8);
     this.scareSound = Math.max(0, this.scareSound - dt);
-    if (!env.onPeninsula) { this.shadows = []; if (f.active) this.cancel(); return; }
+    if (!env.arena) { this.shadows = []; if (f.active) this.cancel(); return; }
+    this.useArena(env);
 
     // spawn / despawn
     this.spawnTimer -= dt;

@@ -1,4 +1,5 @@
 import { BUG_DEFS, FISH_DEFS } from './fishCatalog';
+import { abyssFishDrops } from './abyssCatalog';
 import { ItemDef, PropBehavior, RecipeCategory, RecipeDef } from '../types';
 
 /**
@@ -39,6 +40,7 @@ export function rollFishDrops(fishId: string, rnd: () => number = Math.random): 
   else if (def.shape === 'long' && rnd() < 0.3) out.push('hagfish_slime');
   if (def.horror && rnd() < (def.shadow === 'anomaly' ? 1 : 0.45)) out.push('ocular_lens');
   if ((def.shadow === 'large' || def.shadow === 'huge' || def.shadow === 'anomaly') && rnd() < 0.35) out.push('whalebone');
+  if (def.zones.includes('abyss')) out.push(...abyssFishDrops(!!def.horror, rnd));
   if (rnd() < 0.12) out.push('sea_glass');
   if (def.shape === 'flat' && rnd() < 0.2) out.push('shell_chitin');
   return out;

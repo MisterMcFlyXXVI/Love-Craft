@@ -7,6 +7,8 @@ import { LANDMARKS, NODES, sectorAt, WorldNode } from './data/worldMap';
 import { ARCHETYPE_LABEL, errandFor, giftLevel, GIFT_AFFINITY, greetingFor, MILESTONES, moodOf, MOOD_LABEL, PROFILES, spotOf } from './data/villagers';
 import { CURIO_BUYS, curioStock, daysUntil, isVisitorHere, LAMPLIGHTER_WARD, MARROW_STEPS, progressOf, VISITORS, VISITOR_BY_ID, visitorsPresent } from './data/visitors';
 import { PROJECTS, PROJECT_BY_ID, projectDone } from './data/projects';
+import { ALTAR_READ_R, GROTTO_ALTAR, isGrottoWater, GROTTO_EXIT, GROTTO_NODES, GROTTO_SPAWN, GROTTO_SURFACE, GROTTO_WHISPERS, GrottoNode, NODE_LABEL, nodeUpG, PRESSURE } from './data/grotto';
+import { NODE_YIELDS } from './data/abyssCatalog';
 import { planTraverse, TraversePlan } from './state/traversal';
 import { DAYS_PER_SEASON, FISH_BY_ID, ROD_NAMES, SEASON_INFO, SEASON_ORDER } from './data/fishCatalog';
 import { RenderContext, World3D } from './render3d/world3d';
@@ -44,6 +46,8 @@ import {
 import { FishSim, SimEnv, SimEvent } from './state/fishSim';
 import { CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, ToolId, WorldPickup } from './types';
 import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuide';
+import { renderExhibits } from './ui/exhibits';
+import { EXHIBITS, EXHIBIT_BY_ID, exhibitOf, ExhibitId } from './data/museum';
 import { PortraitOverlay } from './ui/portraitCanvas';
 
 const root = document.getElementById('app')!;
@@ -95,6 +99,7 @@ root.innerHTML = `
       </div>
     </div>
 
+    <div class="grotto-vignette" id="grotto-vignette"></div>
     <div class="toast-banner" id="toast-banner"></div>
     <div class="context-prompt" id="context-prompt" style="display:none;"></div>
 
@@ -198,7 +203,8 @@ const fishing = sim.fishing;
 let playerMoving = false;
 let playerSprinting = false;
 let lastScareSfx = 0;
-let museumTab: 'donate' | GuideTab = 'donate';
+let museumTab: 'donate' | 'exhibits' | GuideTab = 'donate';
+let museumFocus: ExhibitId | null = null;
 let craftTab: RecipeCategory = 'tools';
 let craftOnlyNow = false;
 let seatedOn: PlacedProp | null = null;     // the bench / chair the player is sitting on (not saved)
@@ -247,7 +253,7 @@ function simEnv(): SimEnv {
     phase: getTimePhase(state.minuteOfDay),
     tide: getTideLevel(state.day, state.minuteOfDay),
     rodTier: state.rodTier,
-    onPeninsula: state.location === 'peninsula',
+    arena: state.location === 'peninsula' ? 'peninsula' : state.location === 'grotto' ? 'grotto' : null,
   };
 }
 
@@ -482,6 +488,10 @@ function startPlacement(itemId: string): void {
     showToast('Archivist Mordecai forbids redecorating The Reliquary.');
     return;
   }
+  if (state.location === 'grotto') {
+    showToast('Nothing you set down here would stay where you left it.');
+    return;
+  }
   placementItemId = itemId;
   placementRotation = 0;
   closeModal();
@@ -541,8 +551,21 @@ function performContextAction(): void {
     return;
   }
 
+  // Abyssal Grotto: stairs, harvest nodes, the colossus' plates
+  if (state.location === 'grotto') {
+    if (nearGrottoExit()) { leaveGrotto(); return; }
+    const nd = state.activeTool === 'rod' ? null : pickGrottoNode();
+    if (nd) { gatherGrottoNode(nd); return; }
+    if (nearAltar() && state.activeTool !== 'rod') {
+      showToast(`Carved plate: "${GROTTO_WHISPERS[altarLine++ % GROTTO_WHISPERS.length]}"`);
+      state.dread = Math.min(100, state.dread + 1.5);
+      soundEngine.playSfx('scare');
+      return;
+    }
+  }
+
   // Interior exits / specials
-  if (state.location !== 'peninsula') {
+  if (state.location !== 'peninsula' && state.location !== 'grotto') {
     if (Math.hypot(state.playerX - (INTERIOR_EXIT_POS.tx + 0.5), state.playerY - (INTERIOR_EXIT_POS.ty + 0.5)) < 1.6) {
       const prev = state.location;
       state.location = 'peninsula';
@@ -605,6 +628,12 @@ function performContextAction(): void {
     }
   }
 
+  // Reliquary exhibits: read the plaques beside a tank, case or pedestal row
+  if (state.location === 'reliquary') {
+    const ex = nearExhibit();
+    if (ex) { museumTab = 'exhibits'; museumFocus = ex.id; openModal('museum'); return; }
+  }
+
   // Tool actions
   if (state.activeTool === 'net') {
     netSwingTimer = 0.25;
@@ -631,9 +660,12 @@ function performContextAction(): void {
     return;
   }
 
-  if (state.activeTool === 'rod' && state.location === 'peninsula') {
-    if (!isNearWater(state.playerX, state.playerY)) {
-      showToast('Stand near dark water or the pier to cast your line.');
+  if (state.activeTool === 'rod' && (state.location === 'peninsula' || state.location === 'grotto')) {
+    const nearPool = state.location === 'grotto'
+      ? [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => isGrottoWater(Math.floor(state.playerX) + dx, Math.floor(state.playerY) + dy)))
+      : isNearWater(state.playerX, state.playerY);
+    if (!nearPool) {
+      showToast(state.location === 'grotto' ? 'Stand at the edge of the deep pool to cast.' : 'Stand near dark water or the pier to cast your line.');
     } else if (sim.cast(simEnv(), aimAngle)) {
       soundEngine.playSfx('net');
     } else {
@@ -768,6 +800,72 @@ function useNode(n: WorldNode): void {
   if (n.kind === 'tree') loot(rollChop(tier), 'Timber!'); else { loot(rollBrush(tier), 'Cleared the brush:'); state.dread = Math.min(100, state.dread + 1); }
 }
 
+function nearExhibit(): (typeof EXHIBITS)[number] | null {
+  let best: (typeof EXHIBITS)[number] | null = null, bd = Infinity;
+  for (const ex of EXHIBITS) {
+    const d = Math.hypot(state.playerX - ex.stand.x, state.playerY - ex.stand.y);
+    if (d < ex.radius && d < bd) { bd = d; best = ex; }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- Pass 5: the Abyssal Grotto
+function enterGrotto(): void {
+  if (fishing.active) sim.cancel();
+  state.location = 'grotto';
+  state.playerX = GROTTO_SPAWN.x;
+  state.playerY = GROTTO_SPAWN.y;
+  state.grottoVisits += 1;
+  grottoSecs = 0;
+  soundEngine.playSfx('choir');
+  showToast(state.grottoVisits === 1
+    ? 'You descend. The seal-light fades behind you; the water above is only a lid. The Abyssal Grotto.'
+    : 'The stairs take you down again. The deep pool is waiting.');
+  saveState(state);
+}
+function leaveGrotto(): void {
+  if (fishing.active) sim.cancel();
+  state.location = 'peninsula';
+  state.playerX = GROTTO_SURFACE.x;
+  state.playerY = GROTTO_SURFACE.y;
+  playerH = tileHeight(state.playerX, state.playerY);
+  state.dread = Math.max(0, state.dread - 3);
+  showToast('Fresh salt air. Whatever you carried up, it came up with you.');
+  saveState(state);
+}
+let grottoSecs = 0;
+let altarLine = 0;
+/** The harvest node you are aiming at (else the nearest within reach). */
+function pickGrottoNode(): GrottoNode | null {
+  const ax = state.playerX + Math.cos(aimAngle) * 0.9, ay = state.playerY + Math.sin(aimAngle) * 0.9;
+  let best: GrottoNode | null = null, bd = 1.7;
+  for (const nd of GROTTO_NODES) {
+    if (!nodeUpG(state, nd)) continue;
+    const d = Math.min(Math.hypot(state.playerX - (nd.tx + 0.5), state.playerY - (nd.ty + 0.5)), Math.hypot(ax - (nd.tx + 0.5), ay - (nd.ty + 0.5)) + 0.4);
+    if (d < bd) { bd = d; best = nd; }
+  }
+  return best;
+}
+function gatherGrottoNode(nd: GrottoNode): void {
+  aimAngle = playerFacing = Math.atan2(nd.ty + 0.5 - state.playerY, nd.tx + 0.5 - state.playerX);
+  netSwingTimer = 0.25;
+  const got: Array<[string, number]> = [];
+  for (const [id, lo, hi, chance] of NODE_YIELDS[nd.kind]) {
+    if (Math.random() > chance) continue;
+    got.push([id, lo + Math.floor(Math.random() * (hi - lo + 1))]);
+  }
+  got.forEach(([id, q]) => addItem(state, id, q));
+  state.nodeDay[nd.id] = state.day;
+  if (nd.kind === 'relic') { state.dread = Math.min(100, state.dread + 2); state.sanity = Math.max(0, state.sanity - 1.5); }
+  if (nd.kind === 'clam') state.dread = Math.min(100, state.dread + 1);
+  soundEngine.playSfx(nd.kind === 'relic' || nd.kind === 'clam' ? 'sigil' : 'pickup');
+  world?.burst(nd.kind === 'kelp' ? 'leaf' : 'spark', nd.tx + 0.5, 0.4, nd.ty + 0.5, 12, 1);
+  showToast(`${NODE_LABEL[nd.kind]}: ${got.map(([id, q]) => `${q > 1 ? `${q}x ` : ''}${ITEMS[id].name}`).join(', ')}.`);
+  saveState(state);
+}
+const nearGrottoExit = (): boolean => Math.hypot(state.playerX - (GROTTO_EXIT.tx + 0.5), state.playerY - (GROTTO_EXIT.ty + 0.5)) < 1.7;
+const nearAltar = (): boolean => Math.hypot(state.playerX - (GROTTO_ALTAR.tx + 0.5), state.playerY - (GROTTO_ALTAR.ty + 1.2)) < ALTAR_READ_R;
+
 const GROTTO = LANDMARKS.find((l) => l.kind === 'grotto');
 function nearGrotto(): boolean {
   return !!GROTTO && Math.hypot(state.playerX - (GROTTO.tx + 0.5), state.playerY - (GROTTO.ty + 0.5)) < 2.2;
@@ -776,7 +874,7 @@ function nearGrotto(): boolean {
 function examineGrotto(): void {
   const t = ownedToolTiers();
   const ck = (ok: boolean, label: string): string => `${ok ? '[x]' : '[ ]'} ${label}`;
-  if (projectDone(state, 'abyssal_seal')) { showToast('The seal is broken. Cold light breathes from the mouth. The Abyssal Grotto will open in a later vigil.'); soundEngine.playSfx('choir'); return; }
+  if (projectDone(state, 'abyssal_seal')) { enterGrotto(); return; }
   const ready = t.net >= 2 && t.shovel >= 2 && t.axe >= 2;
   showToast(
     `The sealed grotto breathes with the tide. ${ck(t.net >= 2, NET_TIERS[2].name)}  ${ck(t.shovel >= 2, SHOVEL_NAMES[2])}  ${ck(t.axe >= 2, AXE_NAMES[2])}` +
@@ -784,12 +882,24 @@ function examineGrotto(): void {
   soundEngine.playSfx(ready ? 'choir' : 'scare');
 }
 function gatherPrompt(): string {
+  if (state.location === 'grotto') {
+    if (nearGrottoExit()) return 'E: Climb the stairs to the surface';
+    if (state.activeTool === 'rod') return 'E: Cast into the deep pool (aim at the water)';
+    const nd = pickGrottoNode();
+    if (nd) return `E: Gather ${NODE_LABEL[nd.kind]}`;
+    if (nearAltar()) return 'E: Read the plates on the Sunken Colossus';
+    return '';
+  }
+  if (state.location === 'reliquary') {
+    const ex = nearExhibit();
+    return ex ? `E: Read the plaques (${ex.name})` : '';
+  }
   if (state.location !== 'peninsula' || trav) return '';
   const plan = planTraverse(state, aimAngle);
   if (plan) return plan.missing ?? plan.label;
   const node = pickNode();
   if (node && nodeToolOk(node)) return nodePrompt(node);
-  if (nearGrotto()) return 'E: Examine the sealed grotto';
+  if (nearGrotto()) return projectDone(state, 'abyssal_seal') ? 'E: Descend into the Abyssal Grotto' : 'E: Examine the sealed grotto';
   return '';
 }
 function checkDiscovery(): void {
@@ -1580,17 +1690,24 @@ function renderMuseum(): void {
   const counts = guideCounts(state);
   const tabs = document.createElement('div');
   tabs.className = 'btn-row guide-tabs';
-  const mkTab = (id: 'donate' | GuideTab, label: string) => {
+  const mkTab = (id: 'donate' | 'exhibits' | GuideTab, label: string) => {
     const b = document.createElement('button');
     b.className = `eldritch-btn${museumTab === id ? ' primary' : ''}`;
     b.textContent = label;
-    b.addEventListener('click', () => { museumTab = id; renderMuseum(); });
+    b.addEventListener('click', () => { museumTab = id; museumFocus = null; renderMuseum(); });
     tabs.appendChild(b);
   };
   mkTab('donate', 'Donate');
+  mkTab('exhibits', 'Exhibits');
   mkTab('fish', `Fish ${counts.fishKnown}/${counts.fishTotal}`);
   mkTab('bugs', `Critters ${counts.bugKnown}/${counts.bugTotal}`);
+  mkTab('relics', `Relics ${counts.relicKnown}/${counts.relicTotal}`);
   modalContent.appendChild(tabs);
+
+  if (museumTab === 'exhibits') {
+    modalContent.appendChild(renderExhibits(state, museumFocus));
+    return;
+  }
 
   if (museumTab !== 'donate') {
     modalContent.appendChild(renderFieldGuide(state, museumTab, { season: getSeason(state), phase: getTimePhase(state.minuteOfDay), tide: getTideLevel(state.day, state.minuteOfDay), dread: state.dread }));
@@ -1599,7 +1716,7 @@ function renderMuseum(): void {
 
   const donatable = Object.keys(state.inventory).filter((id) => ITEMS[id]?.museumWing && !state.donations.includes(id));
   const section = document.createElement('div');
-  section.innerHTML = `<p style="margin-top:0;font-size:0.82rem;">Donate newly discovered fish, coastal insects, and sunken relics to Archivist Mordecai. Wings mutate as the archive swells; the horrors in the tanks multiply faster than the ordinary fish.</p>`;
+  section.innerHTML = `<p style="margin-top:0;font-size:0.82rem;">Donate newly discovered fish, coastal insects, and sunken relics to Archivist Mordecai. Each goes on display in its own exhibit with a plaque (see the Exhibits tab). The horrors in the tanks multiply faster than the ordinary fish.</p>`;
   const donate = (id: string, quiet = false): void => {
     if (!removeItem(state, id, 1)) return;
     state.donations.push(id);
@@ -1607,7 +1724,7 @@ function renderMuseum(): void {
     state.pearls += 1;
     if (!quiet) {
       soundEngine.playSfx('sigil');
-      showToast(`Donated ${ITEMS[id].name}! (+10 Devotion, +1 Pearl)`);
+      showToast(`Donated ${ITEMS[id].name} to the ${EXHIBIT_BY_ID[exhibitOf(id)].name}! (+10 Devotion, +1 Pearl)`);
     }
   };
   if (donatable.length > 0) {
@@ -1616,20 +1733,24 @@ function renderMuseum(): void {
     all.textContent = `Donate All New (${donatable.length})`;
     all.addEventListener('click', () => {
       const n = donatable.length;
-      donatable.forEach((id) => donate(id, true));
+      const per = new Map<ExhibitId, number>();
+      donatable.forEach((id) => { per.set(exhibitOf(id), (per.get(exhibitOf(id)) ?? 0) + 1); donate(id, true); });
       soundEngine.playSfx('sigil');
-      showToast(`Mordecai catalogues ${n} new specimens! (+${n * 10} Devotion, +${n} Pearls)`);
+      showToast(`Mordecai catalogues ${n} new specimen${n > 1 ? 's' : ''}: ${EXHIBITS.filter((e) => per.has(e.id)).map((e) => `${per.get(e.id)} to the ${e.name}`).join(', ')}. (+${n * 10} Devotion, +${n} Pearls)`);
       saveState(state);
       renderMuseum();
     });
     section.appendChild(all);
     const grid = document.createElement('div');
     grid.className = 'grid-cards';
-    for (const id of donatable) {
+    const rank = (id: string): number => EXHIBITS.findIndex((e) => e.id === exhibitOf(id));
+    for (const id of [...donatable].sort((a, b) => rank(a) - rank(b) || ITEMS[a].name.localeCompare(ITEMS[b].name))) {
       const def = ITEMS[id];
+      const ex = EXHIBIT_BY_ID[exhibitOf(id)];
+      const rec = state.records[id];
       const card = document.createElement('div');
-      card.className = 'card-tile';
-      card.innerHTML = `<div><strong>${def.name}</strong><div>Wing: ${def.museumWing}</div></div>`;
+      card.className = `card-tile${def.rarity === 'eldritch' ? ' horror' : ''}`;
+      card.innerHTML = `<div><strong>${def.name}</strong><div class="g-desc">${def.rarity === 'eldritch' ? 'Eldritch' : def.rarity === 'uncommon' ? 'Uncommon' : 'Common'}${rec ? ` · best ${rec.best.toFixed(1)} cm` : ''}</div><div class="g-desc">Display: ${ex.name}</div></div>`;
       const b = document.createElement('button');
       b.className = 'eldritch-btn primary';
       b.textContent = 'Donate to Reliquary';
@@ -1712,6 +1833,8 @@ function updateHud(): void {
   document.getElementById('val-devotion')!.textContent = String(dev);
   document.getElementById('val-teeth')!.textContent = String(state.teeth);
   document.getElementById('val-pearls')!.textContent = String(state.pearls);
+
+  document.getElementById('grotto-vignette')!.style.opacity = state.location === 'grotto' ? String(0.55 + Math.min(0.4, state.dread / 180)) : '0';
 
   // Context prompt
   let prompt = '';
@@ -1814,6 +1937,12 @@ function tick(now: number): void {
       state.sanity = Math.max(0, state.sanity - dt * 0.25);
     } else if (state.location === 'sanctum') {
       state.dread = Math.max(8, state.dread - dt * 0.35);
+    } else if (state.location === 'grotto' && !activeModal) {
+      // the weight of the water: Dread creeps up the longer you stay, and eases at the foot of the stairs
+      grottoSecs += dt;
+      if (nearGrottoExit() || Math.hypot(state.playerX - GROTTO_SPAWN.x, state.playerY - GROTTO_SPAWN.y) < 2.6) state.dread = Math.max(0, state.dread - dt * 0.3);
+      else if (state.dread < PRESSURE.cap) state.dread = Math.min(PRESSURE.cap, state.dread + dt * PRESSURE.dreadPerSec * (1 + Math.min(1, grottoSecs / PRESSURE.vigilSecs)));
+      if (grottoSecs > PRESSURE.vigilSecs) state.sanity = Math.max(0, state.sanity - dt * 0.05);
     }
 
     // Periodic lightning flash in Witching Hour at high Dread
@@ -2000,6 +2129,13 @@ requestAnimationFrame(tick);
     if (px !== null) state.playerX = px;
     if (py !== null) state.playerY = py;
     const loc = q.get('loc');
+    if (loc === 'grotto') {
+      state.projects.abyssal_seal = PROJECT_BY_ID.abyssal_seal.steps.length;
+      state.location = 'grotto';
+      state.grottoVisits = Math.max(1, state.grottoVisits);
+      state.playerX = px ?? GROTTO_SPAWN.x;
+      state.playerY = py ?? GROTTO_SPAWN.y;
+    }
     if (loc === 'sanctum' || loc === 'reliquary') {
       state.location = loc;
       state.playerX = px ?? INTERIOR_EXIT_POS.tx + 0.5;
@@ -2059,6 +2195,8 @@ requestAnimationFrame(tick);
     if (demo) runFishDemo(demo, q.get('fish'));
     const guide = q.get('guide');
     if (guide === 'fish' || guide === 'bugs') { museumTab = guide; openModal('museum'); }
+    if (guide === 'relics') { museumTab = 'relics'; openModal('museum'); }
+    if (q.has('exhibit')) { museumTab = 'exhibits'; museumFocus = (['coastal', 'abyss', 'gallery'].includes(String(q.get('exhibit'))) ? q.get('exhibit') : null) as ExhibitId | null; openModal('museum'); }
   }
 }
 

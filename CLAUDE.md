@@ -119,6 +119,16 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - Rotating visitors (`src/data/visitors.ts`, `isVisitorHere`): **Quillon Vane** (curio trader, day%4==1, 08:00-18:00), **Marrow** (castaway, 3-step lost-relic quest, day%6==3),
   **The Lamplighter** (night/tide ward, day%3==2, 18:00-05:00). Dialogue builders live in `main.visitorChoices`; portraits fall back to the dark frame (no PNGs for visitors).
 - Village Ledger (`L`, button, or Malakor): today's requests, visitor schedule, and multi-step **community projects** (`src/data/projects.ts`): Causeway Lamps, Tidewatcher's Obelisk,
-  Unseal the Abyssal Grotto (needs both plus tier-III Net/Shovel/Axe; opens the grotto mouth, the Abyssal Grotto itself is still future work). Built structures are drawn in `world3d.syncProjects`.
+  Unseal the Abyssal Grotto (needs both plus tier-III Net/Shovel/Axe; opens the grotto mouth, see Pass 5). Built structures are drawn in `world3d.syncProjects`.
 - Saves are **v5** (`giftDay`, `errandDone`, `milestones`, `visitors`, `projects`; v1-v4 migrate).
 - Hooks: `&talk=npcId` `&ledger=1` `&affinity=N` `&proj=causeway_lamps,tidewatch_obelisk,abyssal_seal` `&day=N&minute=M` (Quillon: day 1,5,9..; Marrow: day 3,9..; Lamplighter: day 2,5,8.. at night).
+
+## Abyssal Grotto & Reliquary exhibits (Pass 5)
+- **Grotto** is a 4th scene location `'grotto'` (`SceneLocation`): data in `src/data/grotto.ts` (26x20 grid built from ellipses/rects, `GROTTO_NODES`, spawn/exit/surface coords, `PRESSURE`),
+  scene in `src/render3d/grottoScene.ts` (`buildGrotto`: floor/walls/recessed pool, ruins, colossus, glow-kelp, bubbles, caustic currents; all via `applyGcShader`). Entry: E at the Grotto mouth once
+  `projectDone('abyssal_seal')`; exit via the stairs (E). Below, Dread creeps (`PRESSURE`) except near the stairs; `.grotto-vignette` is the HUD squeeze.
+- Nodes (`g_<kind>_<tx>_<ty>` in `save.nodeDay`, regrow 1-4 days): crystal / kelp / clam / relic -> `data/abyssCatalog.ts` (`NODE_YIELDS`, items, 3 recipes). Nodes and the colossus plates need Hand (rod equipped = cast).
+- **Abyss fishing**: `FishZone 'abyss'`; `FishSim` now holds a water *arena* (`PEN`/`GROT`, `env.arena`) and swaps shadows on location change. 7 new species in `fishCatalog.ts` (4 real, 3 horrors incl. The Sleeper Below, minDread 60), models in `fishModels.ts`.
+- **Reliquary**: `data/museum.ts` (3 exhibits: Grand Coastal Tank, Abyssal Tank, North Gallery; `exhibitOf`, `plaqueFor`, `TANK_RECT`) + `render3d/museumExhibits.ts` (`MuseumExhibits`: big glass tanks, schooling/bottom/eel/horror animation,
+  heartbeat + pulsing eyes + tendril chains, critter wall cases, relic pedestals; sours as horrors accumulate). UI: Museum modal tabs Donate / Exhibits (`ui/exhibits.ts`) / Fish / Critters / Relics. E beside an exhibit opens its plaques.
+- Saves are **v6** (`grottoVisits`; v1-v5 migrate). Hooks: `&loc=grotto` (auto-unseals) `&exhibit=coastal|abyss|gallery` `&guide=relics`, plus `&donate=` / `&give=` to stock tanks and bags.

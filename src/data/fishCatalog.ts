@@ -44,6 +44,14 @@ const FISH_ITEM_SPECS: FishItemSpec[] = [
   ['whispering_pale_skate', 'Whispering Pale Skate', 'Its translucent underside shows rib ridges very like our own.', 'eldritch', 40, 3, '#d6d2c4'],
   ['barnacle_crowned_hagfish', 'Barnacle-Crowned Hagfish', 'Wears a crown of barnacles and leaks iridescent oil-slick slime.', 'eldritch', 30, 2, '#9a8f9a'],
   ['six_jawed_trench_eel', 'Six-Jawed Trench Eel', 'Concentric hinged mandibles unfold in sequence, one apology at a time.', 'eldritch', 52, 4, '#3c4a44'],
+  // ---- Abyssal Grotto (deep pool)
+  ['fangtooth', 'Fangtooth', 'Teeth too big for its head, so it can never fully close its mouth. It does not seem to mind.', 'common', 14, 0, '#3d3a34'],
+  ['barreleye', 'Barreleye', 'A clear dome of a head with two green eyes swivelling inside it. You can see it thinking.', 'uncommon', 28, 1, '#4f6f5f'],
+  ['gulper_eel', 'Gulper Eel', 'Mostly a hinged mouth with a tail on it. It swallows the dark and then looks surprised.', 'uncommon', 46, 2, '#2a2a30'],
+  ['deep_anglerfish', 'Deep Anglerfish', 'The lure hangs ahead of it like a little lantern. Follow it and you have already lost.', 'uncommon', 58, 3, '#4a3b32'],
+  ['sunken_choir_angler', 'Sunken Choir-Angler', 'Seven lures, seven different notes. Together they almost spell a word.', 'eldritch', 88, 5, '#33405a'],
+  ['ink_veiled_lurker', 'Ink-Veiled Lurker', 'A flat black fish that is the shape of a hole. Looking away does not help.', 'eldritch', 74, 4, '#1f1b26'],
+  ['the_sleeper_below', 'The Sleeper Below', 'Barely a fish. It has been dreaming up the whole coast. You woke a corner of it.', 'eldritch', 260, 14, '#2b2540'],
   ['drowned_herald', 'Drowned Herald', 'Something very old sent this ahead to announce itself. It is still announcing.', 'eldritch', 120, 8, '#2b3a46'],
 ];
 
@@ -74,6 +82,14 @@ export const ROD_STATS = [
 const f = (d: Omit<FishDef, 'tides'> & { tides?: FishDef['tides'] }): FishDef => d;
 
 export const FISH_DEFS: FishDef[] = [
+  // ---------------- Abyssal Grotto (zone 'abyss'): any season, the dark does not keep a calendar
+  f({ id: 'fangtooth', shadow: 'small', shape: 'fish', seasons: ALL, phases: PH_ALL, zones: ['abyss'], weight: 12, cm: [14, 26], kg: [0.1, 0.5], rodMin: 0, quip: 'A Fangtooth! It cannot close its mouth. It looks embarrassed about that.' }),
+  f({ id: 'barreleye', shadow: 'medium', shape: 'fish', seasons: ALL, phases: PH_ALL, zones: ['abyss'], weight: 9, cm: [12, 22], kg: [0.1, 0.4], rodMin: 0, quip: 'A Barreleye! You can see right through its head. It can see right through yours.' }),
+  f({ id: 'gulper_eel', shadow: 'large', shape: 'long', seasons: ALL, phases: PH_ALL, zones: ['abyss'], weight: 7, cm: [90, 160], kg: [1, 4], rodMin: 1, quip: 'A Gulper Eel! All mouth, no regrets, a little bit of tail.' }),
+  f({ id: 'deep_anglerfish', shadow: 'large', shape: 'fish', seasons: ALL, phases: ['dusk', 'witching', 'dawn'], zones: ['abyss'], weight: 6, cm: [40, 95], kg: [4, 20], rodMin: 1, quip: 'A Deep Anglerfish! The little lantern is the least frightening part.' }),
+  f({ id: 'sunken_choir_angler', shadow: 'huge', shape: 'fish', seasons: ALL, phases: ['dusk', 'witching'], zones: ['abyss'], weight: 4, minDread: 30, cm: [140, 230], kg: [30, 110], rodMin: 1, horror: true, quip: 'A Sunken Choir-Angler! Seven lures, seven notes. Do not hum along.' }),
+  f({ id: 'ink_veiled_lurker', shadow: 'large', shape: 'flat', seasons: ALL, phases: ['witching', 'dawn'], zones: ['abyss'], weight: 3, minDread: 45, cm: [80, 140], kg: [5, 18], rodMin: 1, horror: true, quip: 'An Ink-Veiled Lurker! It leaves a darker patch where it was. The patch is still looking.' }),
+  f({ id: 'the_sleeper_below', shadow: 'anomaly', shape: 'anomaly', seasons: ALL, phases: ['witching'], zones: ['abyss'], weight: 1.2, minDread: 60, cm: [520, 900], kg: [300, 1200], rodMin: 2, horror: true, quip: 'THE SLEEPER BELOW. It rolled over. Somewhere above, a tide went the wrong way.' }),
   // ---------------- real coastal fish
   f({ id: 'sand_lance', shadow: 'tiny', shape: 'long', seasons: ['spring', 'summer', 'autumn'], phases: ['dawn', 'afternoon'], zones: ['surf', 'tidepool'], weight: 10, cm: [12, 22], kg: [0.01, 0.05], rodMin: 0, quip: 'A Sand Lance! Tiny, but it has big plans.' }),
   f({ id: 'rainbow_smelt', shadow: 'tiny', shape: 'fish', seasons: ['winter', 'spring'], phases: ['dawn', 'dusk'], zones: ['surf', 'tidepool', 'dock'], weight: 10, cm: [14, 24], kg: [0.02, 0.1], rodMin: 0, quip: 'A Rainbow Smelt. It smells like cucumbers. Why does it smell like cucumbers?' }),

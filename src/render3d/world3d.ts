@@ -34,6 +34,10 @@ import { Kit, Tone } from './proceduralModels';
 import { SeasonFx } from './seasonFx';
 import { WorldDecor } from './landmarks';
 import { BurstKind, TraverseFx } from './traverseFx';
+import { buildGrotto } from './grottoScene';
+import { MuseumExhibits } from './museumExhibits';
+import { EXHIBITS } from '../data/museum';
+import { ALTAR_READ_R, GROTTO_ALTAR, GROTTO_EXIT, GROTTO_GLOWS, GROTTO_NODES, NODE_LABEL, nodeUpG } from '../data/grotto';
 import { buildInterior, buildPeninsulaTerrain, CLIFF_HEIGHT, PeninsulaTerrain } from './terrain';
 
 export interface RenderContext {
@@ -62,7 +66,7 @@ export interface RenderContext {
   ownsLadder?: boolean;
 }
 
-type Loc = 'peninsula' | 'sanctum' | 'reliquary';
+type Loc = 'peninsula' | 'sanctum' | 'reliquary' | 'grotto';
 const PITCH = THREE.MathUtils.degToRad(50);
 const lerpAngle = (a: number, b: number, t: number): number => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 const faceY = (angleTile: number): number => Math.PI / 2 - angleTile; // tile-space heading -> three.js rotation.y for a +Z-front model
@@ -156,7 +160,9 @@ export class World3D {
   private models = {} as Record<ModelName, THREE.Object3D>;
   private modelSources = {} as Record<ModelName, string>;
   private terrain: PeninsulaTerrain;
-  private roots: Record<Loc, THREE.Group> = { peninsula: new THREE.Group(), sanctum: new THREE.Group(), reliquary: new THREE.Group() };
+  private roots: Record<Loc, THREE.Group> = { peninsula: new THREE.Group(), sanctum: new THREE.Group(), reliquary: new THREE.Group(), grotto: new THREE.Group() };
+  private grotto = buildGrotto();
+  private museum = new MuseumExhibits();
   private placedGroup = new THREE.Group();
   private placedSig = '';
   private pickupGroup = new THREE.Group();
@@ -180,11 +186,6 @@ export class World3D {
   /** Pines take the foliage season (snow caps); roofs/towers take the roof season. Both stay vertex-coloured Lambert. */
   private matFoliage = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'foliage' });
   private matRoof = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'roof' });
-  private tankFish: Array<{ obj: THREE.Object3D; cx: number; cz: number; r: number; seed: number; horror: boolean; speed: number; baseY: number }> = [];
-  private museumGlass: THREE.MeshBasicMaterial[] = [];
-  private museumEyes: THREE.Mesh[] = [];
-  private eerie = 0;
-  private horrorsOutnumber = false;
   private ghost: { id: string; obj: THREE.Object3D } | null = null;
   private ghostMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#7be07b', transparent: true, opacity: 0.55, depthWrite: false }));
   // lights
@@ -197,8 +198,6 @@ export class World3D {
   private beam!: THREE.Mesh;
   private beacon!: THREE.PointLight;
   private barricade = new THREE.Group();
-  private reliquaryContent = new THREE.Group();
-  private reliquarySig = '';
   private veins: THREE.Group[] = [];
   private manorExtras = new THREE.Group();
   private manorTier = -1;
@@ -368,7 +367,8 @@ export class World3D {
 
     this.buildSanctum();
     this.buildReliquary();
-    this.scene.add(this.roots.peninsula, this.roots.sanctum, this.roots.reliquary);
+    this.buildGrotto();
+    this.scene.add(this.roots.peninsula, this.roots.sanctum, this.roots.reliquary, this.roots.grotto);
 
     // NPCs
     for (const def of [...NPCS, ...VISITORS]) this.npcActors.set(def.id, this.makeNpc(def));
@@ -411,30 +411,22 @@ export class World3D {
     this.fx.addEye(mirror, [0, 1.6, 0.1], 0.12, 62);
   }
 
+  private buildGrotto(): void {
+    const r = this.roots.grotto;
+    r.add(this.grotto.group);
+    GROTTO_GLOWS.forEach((g, i) => {
+      this.lightSources.push({ x: g.x, z: g.z, loc: 'grotto', i: g.i, seed: 40 + i, color: g.color, flick: 0.06 });
+      this.poolDecal(r, 'grotto', g.x, g.z, g.r, `#${new THREE.Color(g.color).multiplyScalar(0.5).getHexString()}`);
+    });
+  }
+
   private buildReliquary(): void {
     const r = this.roots.reliquary;
     r.add(buildInterior('reliquary'));
     const mat = P.exitMat();
     this.place(mat, INTERIOR_EXIT_POS.tx + 0.5, INTERIOR_EXIT_POS.ty + 0.5);
     r.add(mat);
-    for (let i = 0; i < 4; i++) {
-      const tank = P.displayTank(); this.place(tank, 3.0, 3.5 + i * 1.2); r.add(tank);
-      const glass = P.glassCase('#9fd6d8', [0.58, 0.72, 0.58]); glass.position.set(3.0, 0.62, 3.5 + i * 1.2); r.add(glass);
-      this.museumGlass.push(glass.material as THREE.MeshBasicMaterial);
-      // something is watching from the back of the tank once the horrors outnumber the ordinary fish
-      for (const sx of [-1, 1]) {
-        const eye = new THREE.Mesh(new THREE.IcosahedronGeometry(0.035, 0), applyGcShader(new THREE.MeshBasicMaterial({ color: '#ffd877', transparent: true, opacity: 0 })));
-        eye.position.set(3.0 + sx * 0.11, 0.78, 3.5 + i * 1.2 - 0.24);
-        eye.visible = false;
-        r.add(eye);
-        this.museumEyes.push(eye);
-      }
-      const jar = P.jarStand(); this.place(jar, 11.0, 3.5 + i * 1.2); r.add(jar);
-      const jarGlass = P.glassCase('#e8e0c8', [0.34, 0.34, 0.34]); jarGlass.position.set(11.0, 0.82, 3.5 + i * 1.2); r.add(jarGlass);
-      this.museumGlass.push(jarGlass.material as THREE.MeshBasicMaterial);
-    }
-    for (let i = 0; i < 3; i++) { const ped = P.pedestal(); this.place(ped, 5.9 + i * 1.4, 3.5); r.add(ped); }
-    r.add(this.reliquaryContent);
+    r.add(this.museum.group);
     for (let i = 0; i < 8; i++) {
       const v = veinStrand();
       const a = (i / 8) * Math.PI;
@@ -554,7 +546,9 @@ export class World3D {
     // --- sky & lights
     const sky = loc === 'peninsula'
       ? sampleSky(state.minuteOfDay)
-      : { fog: '#1a1512', sun: '#ffd9a0', sunI: 0.5, hemiSky: '#d8b88a', hemiGround: '#3a2a20', hemiI: 0.95, lantern: 1 } as Sky;
+      : loc === 'grotto'
+        ? { fog: '#04141a', sun: '#5ab0bc', sunI: 0.85, hemiSky: '#3a949c', hemiGround: '#10303a', hemiI: 1.3, lantern: 1 } as Sky
+        : { fog: '#1a1512', sun: '#ffd9a0', sunI: 0.5, hemiSky: '#d8b88a', hemiGround: '#3a2a20', hemiI: 0.95, lantern: 1 } as Sky;
     // --- seasons: palette + atmosphere (daylight-weighted so nights stay dark), blended before the Dread sallowing
     const season = getSeason(state);
     this.seasonFx.setSeason(season);
@@ -568,8 +562,8 @@ export class World3D {
     (this.scene.background as THREE.Color).copy(sallow);
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(sallow);
-    fog.near = this.camDist * (peninsulaOn ? (1.1 - d01 * 0.25) * sl.fogNear : 1.6);
-    fog.far = this.camDist * (peninsulaOn ? (2.5 - d01 * 0.8) * sl.fogFar : 3.4);
+    fog.near = this.camDist * (peninsulaOn ? (1.1 - d01 * 0.25) * sl.fogNear : loc === 'grotto' ? 1.15 : 1.6);
+    fog.far = this.camDist * (peninsulaOn ? (2.5 - d01 * 0.8) * sl.fogFar : loc === 'grotto' ? 2.5 : 3.4);
     this.sun.color.set(sky.sun);
     if (peninsulaOn) this.sun.color.lerp(sl.sunTint, sl.sunMix * daylight);
     this.sun.intensity = sky.sunI * (peninsulaOn ? sl.sunMul : 1) * (1 + rc.flash);
@@ -577,6 +571,7 @@ export class World3D {
     if (peninsulaOn) this.hemi.color.lerp(sl.hemiTint, sl.hemiMix * daylight);
     this.hemi.groundColor.set(sky.hemiGround);
     this.hemi.intensity = sky.hemiI * (1 + rc.flash * 0.8);
+    if (loc === 'reliquary') { sallow.lerp(new THREE.Color('#1c2a14'), this.museum.tint * 0.6); (this.scene.background as THREE.Color).copy(sallow); fog.color.copy(sallow); this.hemi.color.lerp(new THREE.Color('#b8d08a'), this.museum.tint * 0.45); }
     const night = sky.lantern;
 
     // --- player actor
@@ -651,7 +646,8 @@ export class World3D {
     this.updateManor(state.manorTier);
     this.syncPlaced(rc);
     this.syncProjects(state);
-    this.syncReliquary(state);
+    if (loc === 'reliquary') { this.museum.sync(state); this.museum.update(t); }
+    if (loc === 'grotto') { this.grotto.syncNodes(state); this.grotto.update(t, d01); }
     this.updatePoolLights(loc, t, night, state);
     this.updateMirror(rc, d01);
     this.updatePickups(rc, loc, t);
@@ -779,44 +775,6 @@ export class World3D {
     return g;
   }
 
-  private syncReliquary(state: SaveState): void {
-    const sig = state.donations.join(',');
-    if (sig === this.reliquarySig) return;
-    this.reliquarySig = sig;
-    this.reliquaryContent.clear();
-    this.tankFish = [];
-    const wing = (w: string) => state.donations.filter((id) => ITEMS[id]?.museumWing === w);
-    const fishIds = wing('ichthyology');
-    // Glass tanks: up to three specimens swim in each of the four tanks
-    const perTank = [0, 0, 0, 0];
-    fishIds.forEach((id, n) => {
-      const tank = n % 4;
-      if (perTank[tank] >= 3) return;
-      const slot = perTank[tank]++;
-      const obj = fishMesh(id);
-      obj.scale.setScalar(fishDisplayLength(id, false) * 1.5);
-      const horror = ITEMS[id]?.rarity === 'eldritch';
-      const cz = 3.5 + tank * 1.2;
-      this.reliquaryContent.add(obj);
-      this.tankFish.push({ obj, cx: 3.0, cz, r: 0.1 + slot * 0.025, seed: n * 1.7 + slot, horror, speed: 0.5 + slot * 0.18, baseY: 0.4 + slot * 0.18 });
-    });
-    // Specimen jars: pinned critters hover inside
-    wing('entomology').slice(0, 4).forEach((id, i) => {
-      const rig = P.bugRig(id, (ITEMS[id].color ?? '#aaaaaa') as Tone);
-      rig.group.scale.setScalar(0.7);
-      rig.group.position.set(11.0, 0.7, 3.5 + i * 1.2); rig.group.userData.bob = i + 4; this.reliquaryContent.add(rig.group);
-    });
-    wing('lithic').slice(0, 3).forEach((id, i) => {
-      const r = new Kit().blob(0.17, [0, 0, 0], ITEMS[id].color as Tone, [1, 1, 1], 1).build();
-      r.position.set(5.9 + i * 1.4, 1.0, 3.5); r.userData.bob = i + 8; this.reliquaryContent.add(r);
-    });
-    // the museum wing sours as horrors outnumber the ordinary fish
-    const horrors = fishIds.filter((id) => ITEMS[id]?.rarity === 'eldritch').length;
-    const normals = fishIds.length - horrors;
-    this.horrorsOutnumber = horrors > normals;
-    this.eerie = fishIds.length ? horrors / fishIds.length : 0;
-  }
-
   private updateVeins(donations: number, t: number): void {
     const n = donations >= 2 ? Math.min(8, donations) : 0;
     this.veins.forEach((v, i) => {
@@ -828,24 +786,9 @@ export class World3D {
       let k = 0;
       v.traverse((o) => { if (o.type === 'Group' && o !== v) o.rotation.z = Math.sin(t * 0.9 + i + k++ * 0.7) * 0.25; });
     });
-    this.reliquaryContent.children.forEach((c) => { if (c.userData.bob !== undefined) c.position.y += Math.sin(t * 2 + (c.userData.bob as number)) * 0.0015; });
-    for (const f of this.tankFish) {
-      const sp = f.speed * (f.horror ? 1.5 : 1);
-      const a = t * sp + f.seed;
-      const jitter = f.horror ? Math.sin(t * 17 + f.seed) * 0.012 : 0;
-      f.obj.position.set(f.cx + Math.cos(a) * f.r + jitter, f.baseY + Math.sin(t * 1.3 + f.seed) * 0.05, f.cz + Math.sin(a) * f.r);
-      f.obj.rotation.y = -(a + Math.PI / 2);                                  // nose along the swim direction
-      f.obj.rotation.z = Math.sin(t * 3 + f.seed) * 0.05;
-    }
-    // eerie shift of the wing: glass turns sallow, the light goes bilious, eyes open behind the tanks
-    const k = this.horrorsOutnumber ? 0.35 + this.eerie * 0.65 : this.eerie * 0.35;
-    for (const m of this.museumGlass) m.color.set('#9fd6d8').lerp(new THREE.Color('#c9c45e'), k);
+    // eerie shift of the wing: the room's light pools go bilious as horrors accumulate (tanks handle their own glass and water)
+    const k = this.museum.tint;
     for (const d of this.poolDecals) if (d.loc === 'reliquary') (d.mesh.material as THREE.MeshBasicMaterial).color.set('#d9c58a').lerp(new THREE.Color('#9fd05a'), k);
-    this.museumEyes.forEach((e, i) => {
-      e.visible = this.horrorsOutnumber;
-      (e.material as THREE.MeshBasicMaterial).opacity = this.horrorsOutnumber ? 0.55 + 0.4 * Math.sin(t * 1.5 + i * 1.9) : 0;
-      e.scale.y = Math.max(0.12, 0.5 + 0.5 * Math.sin(t * 0.9 + i * 2.3) ** 3);   // slow blink
-    });
   }
 
   private updatePoolLights(loc: Loc, t: number, night: number, state: SaveState): void {
@@ -999,7 +942,7 @@ export class World3D {
 
   private updateFishing(rc: RenderContext, dt: number, t: number): void {
     const f = rc.fishing;
-    const on = rc.state.location === 'peninsula';
+    const on = rc.state.location === 'peninsula' || rc.state.location === 'grotto';
     this.fishFx.handle(rc.fishEvents);
     this.toolRod.updateWorldMatrix(true, false);
     const tip = this.tmpV.set(0, 0.65, 0).applyMatrix4(this.toolRod.matrixWorld).clone();
@@ -1071,7 +1014,10 @@ export class World3D {
       { key: 'door-sanctum', text: 'Sanctum', x: SANCTUM_DOOR.tx + 0.5, z: SANCTUM_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
       { key: 'door-reliquary', text: 'The Reliquary', x: RELIQUARY_DOOR.tx + 0.5, z: RELIQUARY_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
       { key: 'workbench', text: 'Workbench', x: WORKBENCH_POS.tx + 0.5, z: WORKBENCH_POS.ty + 0.5, r: 2.2, y: 1.3, show: loc === 'peninsula' },
-      { key: 'exit', text: 'Exit', x: INTERIOR_EXIT_POS.tx + 0.5, z: INTERIOR_EXIT_POS.ty + 0.5, r: 2.2, y: 0.9, show: loc !== 'peninsula' },
+      { key: 'exit', text: 'Exit', x: INTERIOR_EXIT_POS.tx + 0.5, z: INTERIOR_EXIT_POS.ty + 0.5, r: 2.2, y: 0.9, show: loc === 'sanctum' || loc === 'reliquary' },
+      { key: 'g-exit', text: 'Back to the Surface', x: GROTTO_EXIT.tx + 0.5, z: GROTTO_EXIT.ty + 0.6, r: 3.0, y: 1.2, show: loc === 'grotto' },
+      { key: 'g-altar', text: 'The Sunken Colossus', x: GROTTO_ALTAR.tx + 0.5, z: GROTTO_ALTAR.ty + 1.2, r: ALTAR_READ_R, y: 1.4, show: loc === 'grotto' },
+      ...EXHIBITS.map((ex) => ({ key: `ex-${ex.id}`, text: `${ex.name} (${this.museum.counts[ex.id].shown}/${ex.cap})`, x: ex.stand.x, z: ex.stand.y, r: ex.radius, y: 1.5, show: loc === 'reliquary' })),
       { key: 'cot', text: 'Rest', x: SANCTUM_REST_POS.tx + 0.5, z: SANCTUM_REST_POS.ty + 0.5, r: 2.4, y: 1.1, show: loc === 'sanctum' },
     ];
     for (const sp of spots) {
@@ -1080,6 +1026,15 @@ export class World3D {
       if (d > sp.r) continue;
       const s = this.screenOf(pv.set(sp.x, sp.y, sp.z));
       if (s.ok) this.labels.show(sp.key, `<b>${sp.text}</b><i>E</i>`, 'prompt near', s.x, s.y);
+    }
+    if (loc === 'grotto') {
+      for (const nd of GROTTO_NODES) {
+        if (!nodeUpG(state, nd)) continue;
+        const d = Math.hypot(state.playerX - (nd.tx + 0.5), state.playerY - (nd.ty + 0.5));
+        if (d > 2.1) continue;
+        const s = this.screenOf(pv.set(nd.tx + 0.5, 0.9, nd.ty + 0.5));
+        if (s.ok) this.labels.show(`gn-${nd.id}`, `<b>${NODE_LABEL[nd.kind]}</b><i>E · Gather</i>`, 'prompt', s.x, s.y);
+      }
     }
     // forage / bug prompts when within reach
     if (loc === 'peninsula') {

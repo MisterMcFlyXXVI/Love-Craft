@@ -1,5 +1,6 @@
 import { ITEMS, NPCS } from '../data/catalog';
 import { carveSectors, NODES, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
+import { isGrottoWalkable } from '../data/grotto';
 import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import {
   ChoreType,
@@ -15,7 +16,7 @@ import {
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
 /** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery. Older saves load fine: every new field has a default. */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export type TileKind =
   | 'grass'
@@ -228,6 +229,7 @@ export function isTileWalkable(
   tx: number,
   ty: number
 ): boolean {
+  if (loc === 'grotto') return isGrottoWalkable(state, tx, ty);
   if (loc === 'sanctum') {
     if (tx < 1 || tx >= INTERIOR_W - 1 || ty < 2 || ty >= INTERIOR_H) return false;
     if (ty === INTERIOR_H - 1 && tx !== INTERIOR_EXIT_POS.tx) return false;
@@ -239,9 +241,9 @@ export function isTileWalkable(
   if (loc === 'reliquary') {
     if (tx < 1 || tx >= INTERIOR_W - 1 || ty < 2 || ty >= INTERIOR_H) return false;
     if (ty === INTERIOR_H - 1 && tx !== INTERIOR_EXIT_POS.tx) return false;
-    // Museum display zones
-    if (tx >= 2 && tx <= 3 && ty >= 3 && ty <= 7) return false;
-    if (tx >= 10 && tx <= 11 && ty >= 3 && ty <= 7) return false;
+    // Museum display zones: the two grand tanks and the pedestal row (the critter cases hang on the wall)
+    if (tx >= 1 && tx <= 3 && ty >= 3 && ty <= 7) return false;
+    if (tx >= 10 && tx <= 12 && ty >= 3 && ty <= 7) return false;
     if (tx >= 5 && tx <= 8 && ty === 3) return false;
     return true;
   }
@@ -273,7 +275,7 @@ export function isTileWalkable(
  * door / exit / workbench approach (it would trap the player), and never on top of an NPC, pickup or the player.
  */
 export function canPlaceProp(state: SaveState, loc: SceneLocation, tx: number, ty: number): boolean {
-  if (loc === 'reliquary') return false;
+  if (loc === 'reliquary' || loc === 'grotto') return false;
   if (!isTileWalkable(state, loc, tx, ty)) return false;
   if (Math.floor(state.playerX) === tx && Math.floor(state.playerY) === ty) return false;
   if (loc === 'peninsula' && tileElev(tx, ty) !== tileElev(state.playerX, state.playerY)) return false; // no placing across a cliff face
@@ -367,6 +369,7 @@ export function createInitialState(): SaveState {
     milestones: [],
     visitors: {},
     projects: {},
+    grottoVisits: 0,
   };
 }
 
@@ -397,6 +400,7 @@ export function loadState(): SaveState {
       milestones: Array.isArray(parsed.milestones) ? parsed.milestones.filter((x): x is string => typeof x === 'string') : [],
       visitors: parsed.visitors && typeof parsed.visitors === 'object' ? { ...parsed.visitors } : {},
       projects: parsed.projects && typeof parsed.projects === 'object' ? { ...parsed.projects } : {},
+      grottoVisits: typeof parsed.grottoVisits === 'number' ? parsed.grottoVisits : 0,
     };
   } catch {
     return createInitialState();
