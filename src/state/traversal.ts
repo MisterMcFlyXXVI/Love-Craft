@@ -38,7 +38,7 @@ export function planTraverse(state: SaveState, aim: number): TraversePlan | null
           fromH: tileHeight(a.tx, a.ty), toH: tileHeight(b.tx, b.ty), dur: 1.5 + Math.abs(tileHeight(b.tx, b.ty) - tileHeight(a.tx, a.ty)) * 0.4, dx, dz, gap: 0,
           label: up ? `E: Climb the ladder up to ${s.name}` : `E: Climb down from ${s.name}`,
         };
-        if (!ownsTool(state, 'ladder')) plan.missing = 'You need a Portable Ladder for these brackets. Barnaby knows the plans.';
+        if (!ownsTool(state, 'ladder')) plan.missing = 'You need a Portable Ladder for these brackets. Zadok knows the plans.';
         return plan;
       }
     }
@@ -58,7 +58,7 @@ export function planTraverse(state: SaveState, aim: number): TraversePlan | null
         fromH: tileHeight(px, py), toH: tileHeight(lx, ly), dur: 0.75 + n * 0.2, dx, dz, gap: n,
         label: 'E: Vault across the channel (Vaulting Pole)',
       };
-      if (!ownsTool(state, 'vaulting_pole')) plan.missing = 'A tidal channel. Too wide to wade: you need a Vaulting Pole (Malakor sells the plans).';
+      if (!ownsTool(state, 'vaulting_pole')) plan.missing = 'A tidal channel. Too wide to wade: you need a Vaulting Pole (Obediah Marsh sells the plans).';
       return plan;
     }
   }

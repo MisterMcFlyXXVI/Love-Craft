@@ -94,7 +94,7 @@ export interface RecipeDef {
   category?: RecipeCategory;
   /** Blueprint (bought from an NPC, see data/toolCatalog.ts) needed before this recipe unlocks. */
   blueprint?: string;
-  /** Sanctum tier (bought with Teeth from Broker Malakor) needed before this recipe unlocks. */
+  /** Sanctum tier (bought with Teeth from Broker Obediah Marsh) needed before this recipe unlocks. */
   manorReq?: 0 | 1 | 2;
 
   id: string;
@@ -126,7 +126,7 @@ export interface PlacedProp {
 export interface SanctumSave {
   /** Finishes for the other rooms (floorId / wallId, '' = the room's default). */
   finish: Partial<Record<RoomId, { floor: string; wall: string }>>;
-  /** Room the Draper / Pip finishes are applied to. */
+  /** Room the Draper / Wilbur finishes are applied to. */
   target: RoomId;
   /** Rooms the player has stepped into (first-visit lines). */
   visited: RoomId[];
@@ -271,6 +271,8 @@ export interface SaveState {
   sanctum: SanctumSave;
   /** v10: Sanctum Storage chest (itemId -> count). */
   storage: Record<string, number>;
+  /** v11: Pass 12 staggered unlocks (see data/unlocks.ts). */
+  unlocks: import('./data/unlocks').UnlockSave;
   /** v8: real-time clock anchor (see state/clock.ts). */
   clock: ClockSave;
 }
@@ -290,22 +292,22 @@ export interface ClockSave {
 }
 
 export interface RosterSave {
-  /** Quillon pieces authenticated by Mordecai / ids of forgeries Mordecai has refused. */
+  /** Pickman pieces authenticated by Armitage / ids of forgeries Armitage has refused. */
   appraised: string[];
   refused: string[];
-  /** Gideon's collected songs and the last day you caught his evening set. */
+  /** Lavinia's collected songs and the last day you caught his evening set. */
   tracks: string[];
   setDay: number;
-  /** Vespera's celestial lessons learned (0..3) and the last special night one was taught. */
+  /** Keziah's celestial lessons learned (0..3) and the last special night one was taught. */
   lessons: number;
   lessonNight: number;
-  /** Stitch-Sisters: visits where Selene spoke to you, outfit worn, and Sanctum finishes owned / applied. */
+  /** Stitch-Sisters: visits where Waite spoke to you, outfit worn, and Sanctum finishes owned / applied. */
   selene: number;
   seleneDay: number;
   worn: { cloak: string; hat: string; top: string; accessory: string };
   finishesOwned: string[];
   finish: { floor: string; wall: string };
-  /** Pip & Pym / Vex / Orin: purchases made today (day -> shop stock keys bought). */
+  /** Wilbur & Whate / Tillinghast / Wilcox: purchases made today (day -> shop stock keys bought). */
   boughtDay: number;
   bought: string[];
   /** Species the player has commissioned mounts of. */
@@ -314,7 +316,7 @@ export interface RosterSave {
   bait: { boost: number; casts: number };
   /** The Hollow Wisp: night number of the event, motes gathered (0..4), and the choice made. */
   wisp: { night: number; got: number[]; choice: '' | 'new' | 'unsettling' };
-  /** Mordecai tangents heard (for the Ledger tally) and Malakor tithe instalments paid. */
+  /** Armitage tangents heard (for the Ledger tally) and Obediah Marsh tithe instalments paid. */
   tangents: number;
   instalments: number;
 }

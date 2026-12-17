@@ -3,11 +3,11 @@ import { EXTRA_PIECES } from './artGen';
 import { WEAR_ITEMS, WEAR_ROWS } from './wardrobe';
 
 /**
- * Pass 6 items: Quillon's rare pieces (genuine + forged twins), Stitch-Sister wearables, bait, oddities,
+ * Pass 6 items: Pickman's rare pieces (genuine + forged twins), Stitch-Sister wearables, bait, oddities,
  * rugs and the celestial / wisp placeables. No dependency on ITEMS so catalog.ts can merge it.
  */
 
-// ---------------------------------------------------------------- Quillon's rare pieces
+// ---------------------------------------------------------------- Pickman's rare pieces
 export interface Piece {
   id: string;
   name: string;
@@ -18,7 +18,7 @@ export interface Piece {
   tells?: [string, string];
   price: number;
   color: string;
-  /** What Mordecai's catalogue records, versus what a forgery gets wrong. The same three marks appear in the inspection view. */
+  /** What Armitage's catalogue records, versus what a forgery gets wrong. The same three marks appear in the inspection view. */
   marks: Array<{ key: string; real: string; fake: string }>;
   blurb: string;
 }
@@ -62,12 +62,12 @@ const pieceItems = (): Record<string, ItemDef> => {
   for (const p of PIECES) {
     out[pieceItemId(p.id, false)] = {
       id: pieceItemId(p.id, false), name: p.name, category: 'relic', rarity: 'eldritch', museumWing: 'lithic',
-      description: `${p.blurb} Provenance: Quillon Vane (look closely, then ask Mordecai).`, valueTeeth: Math.round(p.price * 0.55), valuePearls: 2, color: p.color,
+      description: `${p.blurb} Provenance: Pickman (look closely, then ask Armitage).`, valueTeeth: Math.round(p.price * 0.55), valuePearls: 2, color: p.color,
     };
     if (p.fakeable === false) continue;
     out[pieceItemId(p.id, true)] = {
       id: pieceItemId(p.id, true), name: p.name, category: 'relic', rarity: 'eldritch',
-      description: `${p.blurb} Provenance: Quillon Vane (look closely, then ask Mordecai).`, valueTeeth: 5, valuePearls: 0, color: p.color,
+      description: `${p.blurb} Provenance: Pickman (look closely, then ask Armitage).`, valueTeeth: 5, valuePearls: 0, color: p.color,
     };
   }
   return out;
@@ -79,7 +79,7 @@ const wear = (id: string, name: string, slot: 'cloak' | 'hat', style: string, co
   wear: { slot, color, accent, style },
 });
 export interface GarmentStock { id: string; price: number; rapport: number }
-/** Everything the Stitch-Sisters sell; `rapport` is the Selene friendship required for the custom vestments. */
+/** Everything the Stitch-Sisters sell; `rapport` is the Waite friendship required for the custom vestments. */
 export const GARMENTS: GarmentStock[] = [
   { id: 'wear_slicker', price: 36, rapport: 0 }, { id: 'wear_tide_cloak', price: 44, rapport: 0 }, { id: 'wear_mourner_hood', price: 40, rapport: 0 },
   { id: 'wear_souwester', price: 26, rapport: 0 }, { id: 'wear_lamp_cap', price: 30, rapport: 0 }, { id: 'wear_barnacle_crown', price: 55, rapport: 0 },
@@ -93,7 +93,7 @@ const wearables: Record<string, ItemDef> = {
   wear_souwester: wear('wear_souwester', "Sou'wester", 'hat', 'souwester', '#d6a82e', '#7a5a14', 'The brim is wider at the back. For the drips.', 26),
   wear_lamp_cap: wear('wear_lamp_cap', "Lamp-Keeper's Cap", 'hat', 'cap', '#2f3f58', '#c9a24a', 'Navy wool with a brass buckle. Smells faintly of lamp oil.', 30),
   wear_barnacle_crown: wear('wear_barnacle_crown', 'Barnacle Crown', 'hat', 'crown', '#8a8f86', '#e8dcb8', 'Grown, not made. Heavier than it looks and slightly damp.', 55),
-  wear_vigil_cloak: wear('wear_vigil_cloak', 'Vigil Cloak', 'cloak', 'cloak', '#4b2a5c', '#e0b84a', "Selene's own pattern: plum wool, gold thread in the shape of a lighthouse beam.", 70),
+  wear_vigil_cloak: wear('wear_vigil_cloak', 'Vigil Cloak', 'cloak', 'cloak', '#4b2a5c', '#e0b84a', "Waite's own pattern: plum wool, gold thread in the shape of a lighthouse beam.", 70),
   wear_starlit_hood: wear('wear_starlit_hood', 'Starlit Hood', 'hat', 'hood', '#1e2540', '#9fd6ff', 'Midnight blue with pinprick stitching. Stand still and the stars appear to rotate.', 85),
   wear_cantor_mantle: wear('wear_cantor_mantle', "Cantor's Mantle", 'cloak', 'mantle', '#d8d0b0', '#6b3a3a', 'Bone-white wool with a long red hem. Made for someone who sings to the sea. Fits you.', 120),
 };
@@ -143,7 +143,7 @@ export const ROSTER_ITEMS: Record<string, ItemDef> = {
   ] as const).map(([id, name, kind, c, t, d, teeth]) => [id, rug(id, name, kind, c, t, d, 'common', teeth)])),
   rug_blink_runner: rug('rug_blink_runner', 'Blinking Runner', 'eye', '#3a2a5a', '#d9a43d', 'A purple runner with a great gold iris. It blinks when you stop looking.', 'eldritch', 64),
   rug_tearstain: rug('rug_tearstain', 'Tear-Stained Rug', 'weeping', '#7a8088', '#8aa8c8', 'A grey rug with a slow dark tide-line that never reaches the edge.', 'eldritch', 54),
-  gramophone: placed('gramophone', 'Sanctum Gramophone', 'uncommon', '#b89a4a', 'A brass-horned gramophone. Press E beside it to play any song Gideon has taught you. The horn leans toward whoever is listening.', { whisper: { range: 1.2, dread: 0.0, lines: ['...a little louder, if you would...'] } }, 4),
+  gramophone: placed('gramophone', 'Sanctum Gramophone', 'uncommon', '#b89a4a', 'A brass-horned gramophone. Press E beside it to play any song Lavinia has taught you. The horn leans toward whoever is listening.', { whisper: { range: 1.2, dread: 0.0, lines: ['...a little louder, if you would...'] } }, 4),
   astral_lantern: placed('astral_lantern', 'Astral Lantern', 'eldritch', '#9fd6ff', 'Glass pricked with constellations that are not in the sky. Casts a cold white pool of light.', { light: { i: 1.25, radius: 3.0, color: '#bfe4ff', flicker: 0.05 } }, 12),
   void_orrery: placed('void_orrery', 'Void Orrery', 'eldritch', '#6a5aa8', 'Rings of black brass turning around nothing. The nothing is heavier than it should be.', { light: { i: 0.6, radius: 2.0, color: '#b49aff', flicker: 0.1 }, whisper: { range: 2.2, dread: 0.9, lines: ['...one more orbit and I know your name...', '...the centre is hungry...'] } }, 15),
   tidal_censer: placed('tidal_censer', 'Tidal Censer', 'eldritch', '#6ac0a8', 'A hanging censer that smokes in time with the tide. The smoke leans toward the sea.', { light: { i: 0.9, radius: 2.4, color: '#8fe6c8', flicker: 0.16 } }, 14),
@@ -153,7 +153,7 @@ export const ROSTER_ITEMS: Record<string, ItemDef> = {
 
 export const ROSTER_RECIPES: RecipeDef[] = [
   { id: 'craft_gramophone', category: 'sanctum', resultId: 'gramophone', name: 'Sanctum Gramophone', ingredients: [{ itemId: 'brass_scrap', qty: 2 }, { itemId: 'driftwood', qty: 2 }, { itemId: 'sea_glass', qty: 1 }], devotionReq: 4, manorReq: 0, description: 'A horn, a crank, and a very patient needle. Plays the songs you have learned.' },
-  { id: 'craft_astral_lantern', category: 'outdoor', resultId: 'astral_lantern', name: 'Astral Lantern', ingredients: [{ itemId: 'ocular_lens', qty: 1 }, { itemId: 'sea_glass', qty: 2 }, { itemId: 'brass_scrap', qty: 1 }], devotionReq: 0, manorReq: 0, blueprint: 'astral_lantern', description: "Vespera's first night-lesson: a lantern that burns pale starlight." },
-  { id: 'craft_void_orrery', category: 'sanctum', resultId: 'void_orrery', name: 'Void Orrery', ingredients: [{ itemId: 'rusted_relic', qty: 1 }, { itemId: 'ocular_lens', qty: 2 }, { itemId: 'pearl_oyster', qty: 1 }], devotionReq: 8, manorReq: 1, blueprint: 'void_orrery', description: "Vespera's second night-lesson: orbits around a nothing that listens." },
-  { id: 'craft_tidal_censer', category: 'outdoor', resultId: 'tidal_censer', name: 'Tidal Censer', ingredients: [{ itemId: 'brass_scrap', qty: 2 }, { itemId: 'hagfish_slime', qty: 1 }, { itemId: 'whalebone', qty: 1 }], devotionReq: 10, manorReq: 1, blueprint: 'tidal_censer', description: "Vespera's third night-lesson: incense that leans toward the moon-pulled sea." },
+  { id: 'craft_astral_lantern', category: 'outdoor', resultId: 'astral_lantern', name: 'Astral Lantern', ingredients: [{ itemId: 'ocular_lens', qty: 1 }, { itemId: 'sea_glass', qty: 2 }, { itemId: 'brass_scrap', qty: 1 }], devotionReq: 0, manorReq: 0, blueprint: 'astral_lantern', description: "Keziah's first night-lesson: a lantern that burns pale starlight." },
+  { id: 'craft_void_orrery', category: 'sanctum', resultId: 'void_orrery', name: 'Void Orrery', ingredients: [{ itemId: 'rusted_relic', qty: 1 }, { itemId: 'ocular_lens', qty: 2 }, { itemId: 'pearl_oyster', qty: 1 }], devotionReq: 8, manorReq: 1, blueprint: 'void_orrery', description: "Keziah's second night-lesson: orbits around a nothing that listens." },
+  { id: 'craft_tidal_censer', category: 'outdoor', resultId: 'tidal_censer', name: 'Tidal Censer', ingredients: [{ itemId: 'brass_scrap', qty: 2 }, { itemId: 'hagfish_slime', qty: 1 }, { itemId: 'whalebone', qty: 1 }], devotionReq: 10, manorReq: 1, blueprint: 'tidal_censer', description: "Keziah's third night-lesson: incense that leans toward the moon-pulled sea." },
 ];

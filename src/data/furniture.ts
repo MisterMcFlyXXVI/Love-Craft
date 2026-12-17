@@ -4,7 +4,7 @@ import type { ItemDef, PropBehavior, RecipeDef } from '../types';
  * Pass 7 furniture: 24 shared low-poly shapes x 6 style sets = 144 placeable pieces, all generated here as `furn_<set>_<shape>`.
  * The renderer (render3d/furnitureModels.ts) builds each shape once per palette. Seats, lights and whispers are derived from
  * the shape and the set, so adding a shape or a set is a single table row. Half are craftable at the Workbench; every piece
- * can turn up on Pip & Pym's rotating stall.
+ * can turn up on Wilbur & Whate's rotating stall.
  */
 export interface FurnPalette { w: string; d: string; c: string; m: string; a: string }
 export interface FurnSet { id: string; name: string; adj: string; pal: FurnPalette; light: string; mult: number; manor: 0 | 1; weird: boolean; ing: Array<[string, number]>; blurb: string }

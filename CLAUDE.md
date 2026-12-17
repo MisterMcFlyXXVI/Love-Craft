@@ -206,3 +206,23 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   (native 100T, Veil-Pomegranate 500T; eat from the Bag, gift, or sell). Grass-only, max 24, trees block walking. Three wild starter trees (`wild_tree_*`, always mature) are given to new games and added once to migrating saves where the tiles are free.
   Pip & Pym stock the three native saplings (3/day each); Quillon offers the exotic one on even days.
 - Hooks: `&teeth=N` `&shop=pip_pym&sell=1` `&shop=storage` `&store=id:n,...` `&give=sapling_pale_fig:2,fruit_brine_plum:5`.
+
+## Organic forms, new cast & staggered unlocks (Pass 12)
+- **Save v11** adds `unlocks {legacy, sold, clothesBought, seen}` (`src/data/unlocks.ts`). Saves from before v11 get `legacy: true` (every gate open, no toasts); new games are gated. Gates are pure functions of the save:
+  `reliquaryStage` (0 tent/field table, 1 field post at 5 unique donations, 2 permanent building at 15), `pipFull` (sold 2,500 Teeth or manor tier I; before that the shop is a small staples-and-saplings stall), `atelierBuilt`
+  (tier I + 5 garments bought; the Stitch-Sisters then keep a daily plot at `ATELIER_POS`), `npcUnlocked`/`visitorUnlocked` (Lavinia needs tier I, Keziah devotion 30 or bridge/incline; visitors per `visitorUnlocked`). `npcHome` / `TENT_SPOT`: Armitage works outdoors at the tent until stage 2.
+  `newMilestones` toasts each unlock once. Hooks: `&unlock=all|reliquary1|reliquary2|pip|atelier`.
+- **Cast renamed, ids unchanged** (so saves need no id migration): Obediah Marsh (malakor), Curator Armitage (mordecai), Zadok (barnaby), Keziah (vespera), Lavinia (gideon); visitors Pickman (quillon), Johansen (marrow), Kuranes (lamplighter),
+  Wilbur & Whate (pip_pym), Asenath & Waite (maren_selene), Delapore (salt_draper), Tillinghast (vex), Wilcox (orin), Hollow Wisp. Hook/URL ids are still the old ones.
+- **Recipes**: `scripts/recipes/gen.mjs` writes `src/render3d/recipes/{villager,pine_tree}.json`; the TS `playRecipe` and the Python `Kit.play()` both interpret them, so the GLB and its procedural twin cannot drift. Ops: `tube`, `loft`, `lump`.
+  Kit organic primitives: `tube/loft/lump/bevbox`; `new Kit()` auto-bevels boxes, baked-twin builders must use `new Kit(false)`.
+- `npcDress.ts` dresses each NPC (hats/robes + `kin`: deep-one fins, cephalopod mantle, carapace plates, dreamlands mantle, bioluminescent `glow`). Trees (`orchardModels.ts`), puddles (`terrain.ts poolGeo`) and beach pickups (`propModels.ts`) are sculpted.
+- Roaming: `world3d.roamTarget` (idle villagers amble <=1.7 tiles around their spot, collision-safe, stop and face the player when approached). Camera `W` widened; Reliquary moved to x21.5.
+
+## Clean world, tool wheel & ACNH-creepy UI (Pass 13)
+- **No standing nameplates.** `world3d.updateLabels` shows exactly one small `.gc-label.cue` ([E] or ACT on touch + verb + target: Talk, Enter, Craft, Gather, Net, Inspect, Use, Rest) for the nearest actionable thing within reach; barks are plain `.speech` bubbles with no name.
+  The old "Press E / Click to ..." context prompt is suppressed (the cue says it). Identity comes from silhouettes, kin traits, stalls and buildings.
+- **NPC awareness** (`updateNpcs`): a small nod when you come within ~3 tiles, turn and lean to watch while you fish (roaming pauses, `FISH_WATCH` barks in `main.updateBarks`), a hunch in rain/storm, and at Dread > 65 they turn away and shiver.
+- **Tool wheel** (`ui/toolWheel.ts`): a round chip (`#tool-chip`, left of the placement buttons) shows the active tool; Q / Tab / tap pops an SVG radial wheel (hover/arrows/click to select, Esc closes). Passive Vaulting Pole / Ladder wedges appear when owned.
+  The old hotbar buttons stay in the DOM (hidden by CSS) so `selectTool` and number keys 1-6 are unchanged. Hook: `&wheel=1`.
+- **UI skin** (`ui/acnhUi.css`, loaded after `style.css`): slate frame + stitched seam, bone ribbon titles, folder tabs, striped-badge cards, pill buttons; accent colour shifts with `--dread` (set by `main.ts` from `state.dread`).

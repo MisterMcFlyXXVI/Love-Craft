@@ -1,7 +1,7 @@
 /**
  * Pass 7 Sanctum finishes: 30 wall coverings and 25 floors, each a 64x64 pixel pattern in two colours (drawn once to a canvas by
  * render3d/finishTextures.ts, NearestFilter, one repeat per tile). `kind` marks the unsettling Dread variants: weeping streaks,
- * shifting eyes. Pip & Pym sell the cosy plain ones, the Salt-Draper stocks the rest.
+ * shifting eyes. Wilbur & Whate sell the cosy plain ones, the Delapore stocks the rest.
  */
 export type Pattern = 'plain' | 'stripe' | 'hstripe' | 'plank' | 'tile' | 'checker' | 'herring' | 'damask' | 'brick' | 'scale' | 'diamond' | 'waves' | 'vine' | 'plaid' | 'stars' | 'shell' | 'beadboard' | 'flag';
 export interface Finish { id: string; slot: 'floor' | 'wall'; name: string; price: number; color: string; color2: string; pattern: Pattern; kind: 'plain' | 'weeping' | 'eyes'; shop: 'pip' | 'draper'; blurb: string }

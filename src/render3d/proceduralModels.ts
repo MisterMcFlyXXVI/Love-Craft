@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { gcVertexMaterial } from './gcMaterial';
+import villagerRecipe from './recipes/villager.json';
+import pineRecipe from './recipes/pine_tree.json';
 
 /**
  * Procedural low-poly fallbacks for every baked .glb in public/models/.
@@ -26,6 +29,8 @@ export type Tone = keyof typeof PALETTE | `#${string}`;
 export class Kit {
   private parts: THREE.BufferGeometry[] = [];
   private tmp = new THREE.Color();
+  /** Pass 12: chamfer every chunky box (min side >= 0.1) so furniture, shrines and stalls never read as raw cubes. Baked-twin models pass false. */
+  constructor(private bevel = true) {}
 
   private add(geo: THREE.BufferGeometry, tone: Tone, m: THREE.Matrix4): void {
     const g = geo.index ? geo.toNonIndexed() : geo; // faceted: no shared vertices
@@ -44,6 +49,8 @@ export class Kit {
       new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), new THREE.Vector3(1, 1, 1));
   }
   box(size: [number, number, number], p: [number, number, number], tone: Tone, r: [number, number, number] = [0, 0, 0]): this {
+    const mn = Math.min(...size);
+    if (this.bevel && mn >= 0.1) return this.bevbox(size, p, tone, Math.min(0.045, mn * 0.2), r);
     this.add(new THREE.BoxGeometry(...size), tone, Kit.m(p, r)); return this;
   }
   cyl(radius: number, h: number, p: [number, number, number], tone: Tone, segs = 6, top = radius, r: [number, number, number] = [0, 0, 0]): this {
@@ -53,6 +60,90 @@ export class Kit {
     const g = new THREE.IcosahedronGeometry(radius, detail);
     g.scale(...scale);
     this.add(g, tone, Kit.m(p)); return this;
+  }
+  /**
+   * Organic primitives (Pass 12). Every one is deterministic and mirrored line for line by the baker's `Kit`
+   * (scripts/bpy/bake_eldritch_props.py), so a GLB and its procedural twin agree.
+   *
+   * tube: a swept ring along a polyline. pts = [x, y, z, radius] (Three space), `segs` facets, closed ends.
+   */
+  tube(pts: Array<[number, number, number, number]>, tone: Tone, segs = 5): this {
+    const rings: THREE.Vector3[][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const t = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+      const h = Math.abs(t.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+      const u = new THREE.Vector3().crossVectors(h, t).normalize();
+      const v = new THREE.Vector3().crossVectors(u, t);
+      const ring: THREE.Vector3[] = [];
+      for (let j = 0; j < segs; j++) {
+        const an = (j / segs) * Math.PI * 2;
+        ring.push(new THREE.Vector3(pts[i][0], pts[i][1], pts[i][2]).addScaledVector(u, Math.cos(an) * pts[i][3]).addScaledVector(v, Math.sin(an) * pts[i][3]));
+      }
+      rings.push(ring);
+    }
+    this.sweep(rings, tone, pts[0], pts[pts.length - 1]);
+    return this;
+  }
+  /**
+   * loft: stacked elliptical rings, bottom to top. ring = [y, rx, rz, ox, oz]. `fold` ripples the radius around the
+   * ring (robe folds, tree bark ridges, gill slits): amp as a fraction of the radius, n lobes.
+   */
+  loft(rings: Array<[number, number, number, number, number]>, tone: Tone, segs = 7, fold: [number, number] = [0, 0], phase = 0): this {
+    const rs: THREE.Vector3[][] = rings.map((r) => {
+      const ring: THREE.Vector3[] = [];
+      for (let j = 0; j < segs; j++) {
+        const an = (j / segs) * Math.PI * 2;
+        const f = 1 + fold[1] * Math.sin(an * fold[0] + phase);
+        ring.push(new THREE.Vector3(r[3] + Math.cos(an) * r[1] * f, r[0], r[4] + Math.sin(an) * r[2] * f));
+      }
+      return ring;
+    });
+    const first = rings[0], last = rings[rings.length - 1];
+    this.sweep(rs, tone, [first[3], first[0], first[4], 0], [last[3], last[0], last[4], 0]);
+    return this;
+  }
+  private sweep(rings: THREE.Vector3[][], tone: Tone, c0: number[], c1: number[]): void {
+    const pos: number[] = [];
+    const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3): void => { pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); };
+    const n = rings[0].length;
+    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < n; j++) {
+      const a = rings[i][j], b = rings[i][(j + 1) % n], c = rings[i + 1][(j + 1) % n], d = rings[i + 1][j];
+      tri(a, c, b); tri(a, d, c);
+    }
+    const e0 = new THREE.Vector3(c0[0], c0[1], c0[2]), e1 = new THREE.Vector3(c1[0], c1[1], c1[2]);
+    for (let j = 0; j < n; j++) {
+      tri(e0, rings[0][j], rings[0][(j + 1) % n]);
+      const L = rings[rings.length - 1];
+      tri(e1, L[(j + 1) % n], L[j]);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    this.add(g, tone, new THREE.Matrix4());
+  }
+  /** lump: a faceted icosphere pushed in and out by a smooth position-keyed wobble: bushes, canopies, rocks, glass. */
+  lump(radius: number, p: [number, number, number], tone: Tone, seed = 0, scale: [number, number, number] = [1, 1, 1], amp = 0.22, detail = 1): this {
+    const g = new THREE.IcosahedronGeometry(1, detail);
+    const pa = g.attributes.position;
+    for (let i = 0; i < pa.count; i++) {
+      const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
+      const w = 1 + amp * (Math.sin(7.1 * x + seed) + Math.sin(5.3 * y + seed * 1.7) + Math.sin(6.7 * z + seed * 2.3)) / 3;
+      pa.setXYZ(i, x * w * radius * scale[0], y * w * radius * scale[1], z * w * radius * scale[2]);
+    }
+    this.add(g, tone, Kit.m(p)); return this;
+  }
+  /** bevbox: a box with chamfered edges (a convex hull of the cut corners). Never a raw cube. */
+  bevbox(size: [number, number, number], p: [number, number, number], tone: Tone, bevel = 0.03, r: [number, number, number] = [0, 0, 0]): this {
+    const b = Math.min(bevel, Math.min(...size) * 0.3);
+    const hx = size[0] / 2, hy = size[1] / 2, hz = size[2] / 2;
+    const pts: THREE.Vector3[] = [];
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+      for (const [ax, ay, az] of [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const) {
+        // each corner becomes three points pulled in along one axis: the chamfer
+        pts.push(new THREE.Vector3(sx * (hx - (ax ? 0 : b)), sy * (hy - (ay ? 0 : b)), sz * (hz - (az ? 0 : b))));
+      }
+    }
+    this.add(new ConvexGeometry(pts), tone, Kit.m(p, r)); return this;
   }
   /** Triangular prism, ridge along Z. */
   gable(w: number, d: number, h: number, p: [number, number, number], tone: Tone): this {
@@ -85,7 +176,7 @@ export class Kit {
 }
 
 function cottage(): THREE.Mesh {
-  const k = new Kit();
+  const k = new Kit(false);
   k.box([1.9, 0.28, 1.5], [0, 0.14, 0], 'stoneDark').box([1.7, 0.95, 1.3], [0, 0.755, 0], 'timber');
   for (let i = -3; i <= 3; i++) k.box([0.05, 0.95, 1.34], [i * 0.24, 0.755, 0], 'timberDark');
   k.box([0.36, 0.62, 0.06], [-0.45, 0.78, 0.67], 'door').box([0.34, 0.3, 0.06], [0.42, 0.88, 0.67], 'glow');
@@ -98,7 +189,7 @@ function cottage(): THREE.Mesh {
   return k.build();
 }
 function reliquary(): THREE.Mesh {
-  const k = new Kit();
+  const k = new Kit(false);
   k.box([1.5, 0.12, 1.5], [0, 0.06, 0], 'stoneDark').box([1.2, 0.12, 1.2], [0, 0.18, 0], 'stone').box([0.95, 1.1, 0.95], [0, 0.79, 0], 'stone');
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box([0.14, 1.14, 0.14], [sx * 0.5, 0.8, sz * 0.5], 'stoneDark');
   k.box([0.36, 0.62, 0.06], [0, 0.72, 0.49], 'glow').box([0.2, 0.18, 0.06], [0, 0.36, 0.5], 'bone');
@@ -106,27 +197,10 @@ function reliquary(): THREE.Mesh {
   k.blob(0.1, [0, 2.3, 0], 'glow');
   return k.build();
 }
-function villager(): THREE.Mesh {
-  const k = new Kit();
-  k.cyl(0.11, 0.26, [-0.1, 0.13, 0], 'boots', 5).cyl(0.11, 0.26, [0.1, 0.13, 0], 'boots', 5);
-  k.cyl(0.26, 0.38, [0, 0.45, 0], 'tunic', 6, 0.2).box([0.5, 0.06, 0.52], [0, 0.3, 0], 'trim');
-  k.cyl(0.08, 0.26, [-0.3, 0.45, 0], 'tunic', 5, 0.08, [0, 0, -0.2]).cyl(0.08, 0.26, [0.3, 0.45, 0], 'tunic', 5, 0.08, [0, 0, 0.2]);
-  k.blob(0.38, [0, 0.98, 0], 'skin', [1, 0.92, 0.95], 2);
-  for (const s of [-1, 1]) {
-    k.blob(0.14, [s * 0.16, 1.0, 0.33], 'eyeWhite', [0.9, 1.25, 0.45]).blob(0.085, [s * 0.16, 1.0, 0.395], 'eyeDark', [0.9, 1.25, 0.45]);
-    k.blob(0.055, [s * 0.27, 0.86, 0.28], 'cheek', [1, 0.6, 0.4]);
-  }
-  k.cyl(0.42, 0.17, [0, 1.27, -0.04], 'hair', 7, 0.3).box([0.3, 0.07, 0.08], [0, 1.24, 0.27], 'hair');
-  return k.build();
-}
-function pineTree(): THREE.Mesh {
-  const k = new Kit().cyl(0.2, 0.55, [0, 0.275, 0], 'bark', 6, 0.15);
-  ([[0.95, 0.85, 0.85, 'leafDark'], [0.74, 0.8, 1.3, 'leafMid'], [0.5, 0.75, 1.75, 'leafHi']] as const)
-    .forEach(([r, h, y, c], i) => k.cyl(r, h, [0, y, 0], c, 7, 0, [0, i * 0.35, 0]));
-  return k.box([0.08, 0.3, 0.08], [0, 2.28, 0], 'trim').build();
-}
+function villager(): THREE.Mesh { return playRecipe(new Kit(false), villagerRecipe.ops as RecipeOp[]).build(); }
+function pineTree(): THREE.Mesh { return playRecipe(new Kit(false), pineRecipe.ops as RecipeOp[]).build(); }
 function altar(): THREE.Mesh {
-  const k = new Kit();
+  const k = new Kit(false);
   k.cyl(0.95, 0.22, [0, 0.11, 0], 'stoneDark', 8).cyl(0.62, 0.62, [0, 0.53, 0], 'stone', 8, 0.52);
   k.cyl(0.9, 0.18, [0, 0.93, 0], 'stoneDark', 8).cyl(0.46, 0.1, [0, 1.07, 0], 'rust', 8, 0.5);
   for (let i = 0; i < 4; i++) {
@@ -137,7 +211,7 @@ function altar(): THREE.Mesh {
   return k.build();
 }
 function dock(): THREE.Mesh {
-  const k = new Kit();
+  const k = new Kit(false);
   for (let i = 0; i < 10; i++) k.box([1.2, 0.1, 0.27], [0, 0.55, -1.35 + i * 0.3], i % 2 ? 'timber' : 'plank');
   for (const sx of [-1, 1]) {
     k.box([0.1, 0.12, 3], [sx * 0.5, 0.44, 0], 'timberDark');
@@ -149,7 +223,7 @@ function dock(): THREE.Mesh {
 // ---- Pass 2 placeables (twins of model_* in scripts/bpy/bake_eldritch_props.py; same numbers, three-space)
 const blob0 = (k: Kit, r: number, p: [number, number, number], tone: Tone, sc: [number, number, number] = [1, 1, 1]): Kit => k.blob(r, p, tone, sc, 0);
 function totem(): THREE.Mesh {
-  const k = new Kit();
+  const k = new Kit(false);
   k.box([0.8, 0.14, 0.8], [0, 0.07, 0], 'stoneDark').cyl(0.3, 0.62, [0, 0.45, 0], 'bark', 6, 0.27);
   for (const [x, y, z] of [[0.2, 0.3, 0.2], [-0.22, 0.45, 0.14], [0.05, 0.62, 0.27], [-0.12, 0.24, 0.26], [0.26, 0.55, -0.05]] as const) blob0(k, 0.07, [x, y, z], 'bone', [1.1, 0.8, 1.1]);
   k.cyl(0.3, 0.5, [0, 1.01, 0], 'timber', 6, 0.28);
@@ -160,7 +234,7 @@ function totem(): THREE.Mesh {
   return k.build();
 }
 function brazier(): THREE.Mesh {
-  const k = new Kit();
+  const k = new Kit(false);
   for (let i = 0; i < 3; i++) {
     const a = i * Math.PI * 2 / 3 + 0.4, x = 0.2 * Math.cos(a), z = 0.2 * Math.sin(a);
     k.cyl(0.04, 0.78, [x * 1.25, 0.37, z * 1.25], 'iron', 5, 0.05, [-z * 1.6, 0, x * 1.6]);
@@ -170,7 +244,7 @@ function brazier(): THREE.Mesh {
   return k.build();
 }
 function bench(): THREE.Mesh {
-  const k = new Kit();
+  const k = new Kit(false);
   [-0.15, 0, 0.15].forEach((z, i) => k.box([1.3, 0.07, 0.14], [0, 0.42 + (i === 1 ? 0.01 : 0), z], i % 2 === 0 ? 'plank' : 'timber', [0, 0.025 * (i - 1), 0]));
   for (const sx of [-1, 1]) {
     k.cyl(0.06, 0.46, [sx * 0.52, 0.2, 0], 'bone', 5, 0.05, [0, 0, sx * 0.1]);
@@ -182,7 +256,7 @@ function bench(): THREE.Mesh {
 }
 const rz = (p: [number, number, number], a: number): [number, number, number] => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a), p[2]];
 function gravestone(): THREE.Mesh {
-  const k = new Kit(), a = 0.11;
+  const k = new Kit(false), a = 0.11;
   k.box([0.8, 0.12, 1.0], [0, 0.06, 0.05], 'stoneDark'); blob0(k, 0.3, [0, 0.14, 0.42], 'soil', [1, 0.4, 1.1]);
   k.box([0.58, 0.8, 0.14], rz([0, 0.55, 0], a), 'slate', [0, 0, a]).cyl(0.29, 0.14, rz([0, 0.95, 0], a), 'slate', 6, 0.29, [Math.PI / 2, 0, a]);
   k.box([0.14, 0.14, 0.03], rz([0, 0.78, 0.08], a), 'eyeDark', [0, 0, a + Math.PI / 4]);
@@ -191,7 +265,7 @@ function gravestone(): THREE.Mesh {
   return k.build();
 }
 function specimenJar(): THREE.Mesh {
-  const k = new Kit();
+  const k = new Kit(false);
   k.cyl(0.3, 0.1, [0, 0.05, 0], 'stoneDark', 8).cyl(0.26, 0.06, [0, 0.13, 0], 'brass', 8);
   for (let i = 0; i < 6; i++) { const a = i * Math.PI * 2 / 6; k.box([0.03, 0.78, 0.13], [0.23 * Math.cos(a), 0.55, 0.23 * Math.sin(a)], 'glass', [0, -a, 0]); }
   k.cyl(0.27, 0.05, [0, 0.38, 0], 'brass', 8).cyl(0.27, 0.06, [0, 0.95, 0], 'brass', 8).cyl(0.16, 0.08, [0, 1.02, 0], 'brass', 6, 0.1);
@@ -199,7 +273,7 @@ function specimenJar(): THREE.Mesh {
   return k.build();
 }
 function archway(): THREE.Mesh {
-  const k = new Kit();
+  const k = new Kit(false);
   for (const sx of [-1, 1]) {
     k.box([0.5, 0.18, 0.55], [sx * 0.55, 0.09, 0], 'stoneDark').box([0.34, 1.4, 0.4], [sx * 0.55, 0.88, 0], 'stone').box([0.4, 0.1, 0.46], [sx * 0.55, 1.62, 0], 'stoneDark');
     blob0(k, 0.09, [sx * 0.55, 1.78, 0], 'moss', [1.4, 0.7, 1.2]); k.box([0.12, 0.12, 0.04], [sx * 0.55, 1.1, 0.21], 'bone');
@@ -213,3 +287,17 @@ function archway(): THREE.Mesh {
 export const PROCEDURAL_MODELS = { cottage, reliquary, villager, pine_tree: pineTree, altar, dock, totem, brazier, bench, gravestone, specimen_jar: specimenJar, archway } as const;
 export type ModelName = keyof typeof PROCEDURAL_MODELS;
 export const MODEL_NAMES = Object.keys(PROCEDURAL_MODELS) as ModelName[];
+
+/** Pass 12: play a JSON recipe (the shared source for the Blender baker) into a Kit. */
+export type RecipeOp =
+  | { o: 'tube'; pts: Array<[number, number, number, number]>; c: string; s: number }
+  | { o: 'loft'; rings: Array<[number, number, number, number, number]>; c: string; s: number; fold: [number, number]; ph: number }
+  | { o: 'lump'; r: number; p: [number, number, number]; c: string; seed: number; sc: [number, number, number]; amp: number; d: number };
+export function playRecipe(k: Kit, ops: RecipeOp[]): Kit {
+  for (const op of ops) {
+    if (op.o === 'tube') k.tube(op.pts, op.c as Tone, op.s);
+    else if (op.o === 'loft') k.loft(op.rings, op.c as Tone, op.s, op.fold, op.ph);
+    else k.lump(op.r, op.p, op.c as Tone, op.seed, op.sc, op.amp, op.d);
+  }
+  return k;
+}

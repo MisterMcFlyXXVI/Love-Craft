@@ -139,11 +139,26 @@ export function glassCase(color: string, size: V3): THREE.Mesh {
 export function pickupMesh(itemId: string, color: Tone): THREE.Mesh {
   const k = new Kit();
   switch (itemId) {
-    case 'driftwood': k.box([0.5, 0.09, 0.1], [0, 0.07, 0], color, [0, 0.4, 0.05]).box([0.3, 0.08, 0.08], [0.1, 0.13, 0.1], '#a58f78', [0, -0.5, 0.1]); break;
-    case 'sea_glass': k.blob(0.16, [0, 0.14, 0], color, [1, 0.8, 1], 0).blob(0.1, [0.2, 0.09, 0.08], '#9bd3c8', [1, 0.8, 1], 0); break;
-    case 'whalebone': k.cyl(0.07, 0.55, [0, 0.1, 0], '#d8cfb8', 5, 0.07, [0, 0, Math.PI / 2]).blob(0.1, [0.28, 0.1, 0], '#d8cfb8', [1, 1, 1], 0).blob(0.1, [-0.28, 0.1, 0], '#d8cfb8', [1, 1, 1], 0); break;
-    case 'rusted_relic': k.box([0.3, 0.22, 0.2], [0, 0.12, 0], '#a8532f', [0, 0.5, 0.2]).box([0.1, 0.3, 0.1], [0.1, 0.22, 0], '#7a3b2a', [0.3, 0, 0.5]); break;
-    case 'void_egg': k.blob(0.24, [0, 0.3, 0], '#1b2026', [0.85, 1.2, 0.85], 1); for (let i = 0; i < 3; i++) k.cyl(0.215 - Math.abs(i - 1) * 0.04, 0.035, [0, 0.2 + i * 0.1, 0], '#d9a43d', 10); break;
+    case 'driftwood':      // a sun-bleached curved log with a snapped branch stub and a ring of bark ridges
+      k.tube([[-0.3, 0.06, 0.05, 0.05], [-0.15, 0.08, -0.02, 0.062], [0.05, 0.09, -0.03, 0.065], [0.22, 0.075, 0.03, 0.055], [0.32, 0.055, 0.09, 0.04]], color, 6)
+        .tube([[0.02, 0.1, -0.03, 0.03], [0.1, 0.19, -0.1, 0.022], [0.15, 0.25, -0.15, 0.014]], '#a58f78', 4)
+        .lump(0.05, [-0.32, 0.06, 0.06], '#8d7658', 2, [0.6, 1, 1], 0.2, 0); break;
+    case 'sea_glass':      // tumbled, faceted shards of different sizes, one frosted
+      k.lump(0.12, [0, 0.09, 0], color, 3, [1.1, 0.7, 0.9], 0.32, 0).lump(0.075, [0.17, 0.06, 0.07], '#9bd3c8', 5, [1, 0.7, 1], 0.3, 0).lump(0.055, [-0.13, 0.05, 0.12], '#dff2ee', 8, [1, 0.6, 1], 0.3, 0); break;
+    case 'whalebone':      // a curved rib fragment, thick at the joint, snapped to a point
+      k.tube([[-0.3, 0.07, 0.0, 0.075], [-0.16, 0.14, 0.03, 0.062], [0.02, 0.17, 0.02, 0.052], [0.2, 0.12, -0.04, 0.04], [0.3, 0.05, -0.1, 0.022]], '#d8cfb8', 6)
+        .lump(0.085, [-0.32, 0.07, 0.0], '#c9bfa5', 1, [1, 0.85, 1], 0.22, 0); break;
+    case 'rusted_relic':   // a small ship's anchor: shank, stock, curved flukes and a ring
+      k.tube([[0, 0.05, 0, 0.032], [0, 0.22, 0, 0.032], [0, 0.34, 0, 0.026]], '#a8532f', 5)
+        .tube([[-0.13, 0.31, 0, 0.022], [0.13, 0.31, 0, 0.022]], '#7a3b2a', 4)
+        .tube([[0, 0.07, 0, 0.026], [-0.1, 0.09, 0, 0.026], [-0.17, 0.16, 0, 0.022]], '#a8532f', 4)
+        .tube([[0, 0.07, 0, 0.026], [0.1, 0.09, 0, 0.026], [0.17, 0.16, 0, 0.022]], '#a8532f', 4)
+        .tube([[-0.04, 0.38, 0, 0.014], [0, 0.42, 0, 0.014], [0.04, 0.38, 0, 0.014], [0, 0.35, 0, 0.014]], '#7a3b2a', 4); break;
+    case 'void_egg':       // a banded black egg with gold seams and creeping root-tendrils
+      k.lump(0.24, [0, 0.3, 0], '#1b2026', 2, [0.85, 1.2, 0.85], 0.1, 1);
+      for (let i = 0; i < 3; i++) k.loft([[0.2 + i * 0.1, 0.222 - Math.abs(i - 1) * 0.035, 0.222 - Math.abs(i - 1) * 0.035, 0, 0], [0.224 + i * 0.1, 0.226 - Math.abs(i - 1) * 0.035, 0.226 - Math.abs(i - 1) * 0.035, 0, 0]], '#d9a43d', 10);
+      for (let i = 0; i < 4; i++) { const a = i * 1.57 + 0.3; k.tube([[Math.cos(a) * 0.18, 0.1, Math.sin(a) * 0.18, 0.03], [Math.cos(a) * 0.3, 0.04, Math.sin(a) * 0.3, 0.022], [Math.cos(a) * 0.42, 0.015, Math.sin(a) * 0.4 + 0.04, 0.01]], '#14181c', 4); }
+      break;
     default: k.blob(0.16, [0, 0.14, 0], color, [1, 0.9, 1], 0);
   }
   return k.build();

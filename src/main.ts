@@ -1,11 +1,14 @@
 import './ui/style.css';
+import './ui/acnhUi.css';
+import { createToolWheel } from './ui/toolWheel';
 import { soundEngine } from './audio/soundEngine';
-import { ITEMS, NPCS, RECIPES } from './data/catalog';
+import { ITEMS, RECIPES } from './data/catalog';
 import { RECIPE_TABS, rollBugDrops, rollFishDrops } from './data/craftCatalog';
-import { AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
+import { ownsTool, AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
 import { LANDMARKS, NODES, sectorAt, WorldNode } from './data/worldMap';
 import { ARCHETYPE_LABEL, errandFor, giftLevel, GIFT_AFFINITY, greetingFor, MILESTONES, moodOf, MOOD_LABEL, PROFILES, spotOf } from './data/villagers';
-import { CURIO_BUYS, curioStock, daysUntil, isVisitorHere, LAMPLIGHTER_WARD, MARROW_STEPS, progressOf, VISITORS, VISITOR_BY_ID, visitorsPresent } from './data/visitors';
+import { GATE_HINT, TENT_SPOT, newMilestones, npcHome, reliquaryStage, villagersActive, visitorUnlocked } from './data/unlocks';
+import { CURIO_BUYS, curioStock, daysUntil, isVisitorHere, LAMPLIGHTER_WARD, MARROW_STEPS, progressOf, VISITORS, VISITOR_BY_ID, visitorsPresent, visitorSpotFor } from './data/visitors';
 import { PROJECTS, PROJECT_BY_ID, projectDone } from './data/projects';
 import { ALTAR_READ_R, GROTTO_ALTAR, isGrottoWater, GROTTO_EXIT, GROTTO_NODES, GROTTO_SPAWN, GROTTO_SURFACE, GROTTO_WHISPERS, GrottoNode, NODE_LABEL, nodeUpG, PRESSURE } from './data/grotto';
 import { NODE_YIELDS } from './data/abyssCatalog';
@@ -285,17 +288,26 @@ const barkUntil: Record<string, number> = {};
 const barkNext: Record<string, number> = {};
 let barkCount = 0;
 let barkScan = 0;
+let unlockTick = 0;
+const FISH_WATCH = ['Anything biting?', 'Patience. The water decides.', 'Mind the line, friend.', 'Good spot, that.', 'Shh... I think something looked up.'];
+const FISH_WATCH_DREAD = ['Something is watching the bobber back.', 'Do not reel in what looks at you.', 'The line is too still. Please stop.'];
 function updateBarks(dt: number): void {
   for (const id of Object.keys(barks)) if (timeSec > (barkUntil[id] ?? 0)) delete barks[id];
   barkScan -= dt;
   if (barkScan > 0) return;
   barkScan = 1.2;
-  if (state.location !== 'peninsula' || activeModal || activeDialogueNpcId || fishing.active || Object.keys(barks).length) return;
+  if (state.location !== 'peninsula' || activeModal || activeDialogueNpcId || Object.keys(barks).length) return;
   for (const def of liveNpcs()) {
-    if (def.homeLocation !== 'peninsula') continue;
+    if (npcHome(state, def) !== 'peninsula') continue;
     const a = npcSpot(def);
     const d = Math.hypot(state.playerX - a.x, state.playerY - a.z);
     if (d > 4.8 || d < 1.2 || timeSec < (barkNext[def.id] ?? 0)) continue;
+    if (fishing.active && fishing.phase !== 'casting') {
+      // somebody watching you fish: a quiet remark, rarer
+      const line = state.dread >= 60 ? FISH_WATCH_DREAD[barkCount++ % FISH_WATCH_DREAD.length] : FISH_WATCH[barkCount++ % FISH_WATCH.length];
+      barks[def.id] = line; barkUntil[def.id] = timeSec + 5.5; barkNext[def.id] = timeSec + 70 + Math.random() * 40;
+      return;
+    }
     const arch = PROFILES[def.id]?.archetype ?? (VISITOR_BY_ID[def.id] as { archetype?: string } | undefined)?.archetype;
     barks[def.id] = barkFor({ archetype: arch, weather: currentWeather().kind, tide: currentTide().level, phase: getTimePhase(state.minuteOfDay), dread: state.dread, n: barkCount++ + def.id.length });
     barkUntil[def.id] = timeSec + 6.5;
@@ -397,7 +409,8 @@ window.addEventListener('keydown', (e) => {
   keys.add(k);
 
   if (k === 'escape') {
-    if (activeModal) closeModal();
+    if (toolWheel?.isOpen()) toolWheel.close();
+    else if (activeModal) closeModal();
     else if (activeDialogueNpcId) closeDialogue();
     else if (placementItemId) cancelPlacement();
     else if (fishing.active) sim.cancel();
@@ -411,6 +424,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (k === 'q' || k === 'tab') { e.preventDefault(); toolWheel?.toggle(); return; }
+  if (toolWheel?.isOpen()) return;
   if (k === '1') selectTool('hand');
   else if (k === '2') selectTool('net');
   else if (k === '3') selectTool('rod');
@@ -560,15 +575,42 @@ function refreshToolButtons(): void {
   set('tool-axe', t.axe, '6 Axe');
   const net = document.querySelector<HTMLButtonElement>('.tool-btn[data-tool="net"]');
   if (net) net.textContent = `2 Net ${ROMAN[t.net]}`;
+  toolWheel?.refresh();
   if ((state.activeTool === 'shovel' && t.shovel < 0) || (state.activeTool === 'axe' && t.axe < 0)) selectTool('hand');
 }
 
+let toolWheel: ReturnType<typeof createToolWheel> | null = null;
+function wheelItems(): Array<{ id: string; label: string; tier?: string; key?: string; passive?: boolean; note?: string }> {
+  const t = ownedToolTiers();
+  const out: Array<{ id: string; label: string; tier?: string; key?: string; passive?: boolean; note?: string }> = [
+    { id: 'hand', label: 'Hand', key: '1', note: 'Pick, talk, stash' },
+    { id: 'net', label: 'Net', tier: ROMAN[t.net], key: '2', note: 'Catch critters' },
+    { id: 'rod', label: 'Rod', tier: ROMAN[state.rodTier], key: '3', note: 'Cast at water' },
+    { id: 'lantern', label: 'Lantern', key: '4', note: 'Light the dark' },
+  ];
+  if (t.shovel >= 0) out.push({ id: 'shovel', label: 'Spade', tier: ROMAN[t.shovel], key: '5', note: 'Dig mounds' });
+  if (t.axe >= 0) out.push({ id: 'axe', label: 'Axe', tier: ROMAN[t.axe], key: '6', note: 'Fell pines, clear brush' });
+  if (ownsTool(state, 'vaulting_pole')) out.push({ id: 'pole', label: 'Vaulting Pole', passive: true, note: 'Used at a channel (E)' });
+  if (ownsTool(state, 'ladder')) out.push({ id: 'ladder', label: 'Ladder', passive: true, note: 'Used at a bracketed ledge (E)' });
+  return out;
+}
+function initToolWheel(): void {
+  const host = document.getElementById('game-shell') ?? document.body;
+  toolWheel = createToolWheel(host, hudBottom, {
+    items: wheelItems,
+    active: () => state.activeTool,
+    select: (id) => { if (id === 'pole' || id === 'ladder') showToast(id === 'pole' ? 'The Vaulting Pole is carried: face a tidal channel and press E.' : 'The Ladder is carried: face a bracketed ledge and press E.'); else selectTool(id as ToolId); },
+  });
+}
+
+initToolWheel();
 function selectTool(tool: ToolId): void {
   if ((tool === 'shovel' && toolTier(state, 'shovel') < 0) || (tool === 'axe' && toolTier(state, 'axe') < 0)) {
     showToast(tool === 'shovel' ? 'No spade yet. Craft one at the Workbench (Tools & Gear).' : 'No axe yet. Craft one at the Workbench (Tools & Gear).');
     return;
   }
   state.activeTool = tool;
+  toolWheel?.refresh();
   if (fishing.active && tool !== 'rod') {
     sim.cancel();
   }
@@ -591,7 +633,7 @@ function triggerElderSigil(): void {
 
 function startPlacement(itemId: string): void {
   if (state.location === 'reliquary') {
-    showToast('Archivist Mordecai forbids redecorating The Reliquary.');
+    showToast('Curator Armitage forbids redecorating The Reliquary.');
     return;
   }
   if (state.location === 'grotto') {
@@ -688,7 +730,7 @@ function performContextAction(): void {
     const sp = spotNear();
     if (sp) { useRoomSpot(sp); return; }
     const ld = lockedDoorNear();
-    if (ld) { showToast(`The door to the ${ROOM_BY_ID[ld.to].name} is barred. Ask Broker Malakor to raise your Sanctum to the ${MANOR_FOR_TIER[ROOM_BY_ID[ld.to].tier]}.`); soundEngine.playSfx('scare'); return; }
+    if (ld) { showToast(`The door to the ${ROOM_BY_ID[ld.to].name} is barred. Ask Broker Obediah Marsh to raise your Sanctum to the ${MANOR_FOR_TIER[ROOM_BY_ID[ld.to].tier]}.`); soundEngine.playSfx('scare'); return; }
   }
 
   // Interior exits / specials
@@ -720,7 +762,7 @@ function performContextAction(): void {
       showToast('Entered your Sanctum.');
       return;
     }
-    if (Math.hypot(state.playerX - (RELIQUARY_DOOR.tx + 0.5), state.playerY - (RELIQUARY_DOOR.ty + 0.2)) < 1.6) {
+    if (Math.hypot(state.playerX - (RELIQUARY_DOOR.tx + 0.5), state.playerY - (RELIQUARY_DOOR.ty + 0.2)) < 1.6 && reliquaryStage(state) >= 2) {
       state.location = 'reliquary';
       state.playerX = INTERIOR_EXIT_POS.tx + 0.5;
       state.playerY = INTERIOR_EXIT_POS.ty - 0.8;
@@ -750,7 +792,7 @@ function performContextAction(): void {
 
   // Talk to nearby NPC (villagers idle around their home, visitors stand at their spot while they are in town)
   for (const def of liveNpcs()) {
-    if (def.homeLocation !== state.location) continue;
+    if (npcHome(state, def) !== state.location) continue;
     const sp = npcSpot(def);
     if (Math.hypot(state.playerX - sp.x, state.playerY - sp.z) < 2.0) {
       openDialogue(def.id);
@@ -1286,7 +1328,7 @@ function equipRod(tier: 0 | 1 | 2): void {
   saveState(state);
 }
 
-/** Pass 7: netted / dug-up critters and sea creatures count in the Field Guide records (Vex commissions need them). */
+/** Pass 7: netted / dug-up critters and sea creatures count in the Field Guide records (Tillinghast commissions need them). */
 function noteCritter(id: string): void {
   if (ITEMS[id]?.category !== 'bug') return;
   const rec = (state.records[id] ??= { count: 0, best: 0 });
@@ -1339,15 +1381,16 @@ function handleSimEvents(events: SimEvent[]): void {
 
 function npcSpot(def: NpcDef): { x: number; z: number } {
   const v = VISITOR_BY_ID[def.id];
-  if (v) return v.spot;
+  if (v) return visitorSpotFor(v, state);
+  if (def.id === 'mordecai' && reliquaryStage(state) < 2) return TENT_SPOT;
   const rt = state.npcs[def.id];
   const sp = spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay);
   return { x: sp.x, z: sp.z };
 }
 /** Villagers plus whichever visitors are in town right now. */
-function liveNpcs(): NpcDef[] { return [...NPCS, ...visitorsPresent(state, state.minuteOfDay)]; }
+function liveNpcs(): NpcDef[] { return [...villagersActive(state), ...visitorsPresent(state, state.minuteOfDay)]; }
 
-function findNpc(id: string): NpcDef | undefined { return NPCS.find((n) => n.id === id) ?? VISITOR_BY_ID[id]; }
+function findNpc(id: string): NpcDef | undefined { return villagersActive(state).find((n) => n.id === id) ?? VISITOR_BY_ID[id]; }
 
 /** Pass 6: the bridge the roster UI (src/ui/rosterUi.ts) uses to reach the game. */
 const LESSON_IDS = LESSONS.map((l) => l.id);
@@ -1380,7 +1423,7 @@ function openDialogue(npcId: string, override?: string): void {
       : def.wantText;
   } else {
     let t = greetingFor(state, npcId);
-    if (npcId === 'mordecai') t = `The Reliquary holds ${state.donations.length} preserved specimens. ${t}${forgeryCount(state) ? ' (I can smell varnish on you. Show me what Quillon sold you.)' : ''}`;
+    if (npcId === 'mordecai') t = `The Reliquary holds ${state.donations.length} preserved specimens. ${t}${forgeryCount(state) ? ' (I can smell varnish on you. Show me what Pickman sold you.)' : ''}`;
     if (npcId === 'malakor') t = malakorGreeting(state);
     if (npcId === 'vespera' && celestialNight(state.day, state.minuteOfDay) >= 0) t += ' The stars are aligned tonight. Ask, if you dare.';
     if (npcId === 'gideon' && performanceOn(state.minuteOfDay)) t = `Tonight's set is "${trackOn(state.day).name}"! ${t}`;
@@ -1522,7 +1565,7 @@ function renderLedger(): void {
   }
 
   h(`Today's Requests (Day ${state.day})`);
-  for (const def of NPCS) {
+  for (const def of villagersActive(state)) {
     const prof = PROFILES[def.id];
     const e = errandFor(state, def.id, (id) => ITEMS[id].name);
     if (!prof || !e) continue;
@@ -1535,6 +1578,7 @@ function renderLedger(): void {
 
   h('Visitors');
   for (const v of VISITORS) {
+    if (!visitorUnlocked(state, v.id)) { card(`<div><strong>???</strong> <span class="dim">Not yet in the Hollow</span><div class="dim">${GATE_HINT[v.id] ?? ''}</div></div>`); continue; }
     const here = isVisitorHere(state, v.id, state.minuteOfDay);
     const du = daysUntil(state, v.id);
     const finished = v.id === 'marrow' && progressOf(state, 'marrow').step >= MARROW_STEPS.length;
@@ -1620,12 +1664,12 @@ function visitorChoices(npcId: string, mkBtn: (label: string, fn: () => void, pr
   }
 }
 
-/** Which twin is speaking at this character? Lines read "Pip: ... Pym: ..." / "Maren: ... Selene: ...". */
+/** Which twin is speaking at this character? Lines read "Wilbur: ... Whate: ..." / "Asenath: ... Waite: ...". */
 function twinVoice(text: string, idx: number): number {
   const head = text.slice(0, idx);
-  const m = [...head.matchAll(/(Pip|Pym|Maren|Selene):/g)];
+  const m = [...head.matchAll(/(Wilbur|Whate|Asenath|Waite):/g)];
   const last = m[m.length - 1];
-  return last ? (last[1] === 'Pym' || last[1] === 'Selene' ? 1 : 0) : 0;
+  return last ? (last[1] === 'Whate' || last[1] === 'Waite' ? 1 : 0) : 0;
 }
 
 function renderDialogueText(): void {
@@ -1897,8 +1941,8 @@ function recipeStatus(r: RecipeDef): { ok: boolean; lock: string; have: Array<{ 
   const dev = computeCompoundDevotion(state);
   const have = r.ingredients.map((i) => ({ name: ITEMS[i.itemId].name, have: state.inventory[i.itemId] ?? 0, qty: i.qty }));
   let lock = '';
-  if (r.blueprint && !state.blueprints.includes(r.blueprint)) lock = LESSONS_NAMES[r.blueprint] ? `Needs Vespera's ${LESSONS_NAMES[r.blueprint]} lesson (she teaches on celestial nights, every 7th night)` : `Needs the ${BLUEPRINTS.find((b) => b.id === r.blueprint)?.name ?? 'blueprint'} (${BLUEPRINTS.find((b) => b.id === r.blueprint)?.npc ?? 'a villager'} has it)`;
-  else if ((r.manorReq ?? 0) > state.manorTier) lock = `Needs the ${MANOR_NAMES[r.manorReq!]} (Tithe Broker Malakor)`;
+  if (r.blueprint && !state.blueprints.includes(r.blueprint)) lock = LESSONS_NAMES[r.blueprint] ? `Needs Keziah's ${LESSONS_NAMES[r.blueprint]} lesson (she teaches on celestial nights, every 7th night)` : `Needs the ${BLUEPRINTS.find((b) => b.id === r.blueprint)?.name ?? 'blueprint'} (${BLUEPRINTS.find((b) => b.id === r.blueprint)?.npc ?? 'a villager'} has it)`;
+  else if ((r.manorReq ?? 0) > state.manorTier) lock = `Needs the ${MANOR_NAMES[r.manorReq!]} (Tithe Broker Obediah Marsh)`;
   else if (dev < r.devotionReq) lock = `Needs ${r.devotionReq} Devotion`;
   return { ok: !lock && have.every((h) => h.have >= h.qty), lock, have };
 }
@@ -2067,7 +2111,7 @@ function renderMuseum(): void {
 
   const donatable = Object.keys(state.inventory).filter((id) => ITEMS[id]?.museumWing && !state.donations.includes(id));
   const section = document.createElement('div');
-  section.innerHTML = `<p style="margin-top:0;font-size:0.82rem;">Donate newly discovered fish, coastal insects, and sunken relics to Archivist Mordecai. Each goes on display in its own exhibit with a plaque (see the Exhibits tab). The horrors in the tanks multiply faster than the ordinary fish.</p>`;
+  section.innerHTML = `<p style="margin-top:0;font-size:0.82rem;">Donate newly discovered fish, coastal insects, and sunken relics to Curator Armitage. Each goes on display in its own exhibit with a plaque (see the Exhibits tab). The horrors in the tanks multiply faster than the ordinary fish.</p>`;
   const donate = (id: string, quiet = false): void => {
     if (!removeItem(state, id, 1)) return;
     state.donations.push(id);
@@ -2083,11 +2127,11 @@ function renderMuseum(): void {
   if (curatorLineNow()) {
     const cb = document.createElement('div');
     cb.className = `curator-line${curatorLineNow().startsWith('😰') ? ' rattled' : ''}`;
-    cb.innerHTML = `<b>Mordecai:</b> ${curatorLineNow().slice(2).trim()}`;
+    cb.innerHTML = `<b>Armitage:</b> ${curatorLineNow().slice(2).trim()}`;
     section.appendChild(cb);
   }
   const forged = Object.keys(state.inventory).filter((id) => /^piece_[a-z]+_fake$/.test(id) && (state.inventory[id] ?? 0) > 0);
-  if (forged.length) { const fb = document.createElement('div'); fb.className = 'curator-line rattled'; fb.innerHTML = `<b>Mordecai:</b> I am afraid I cannot accept ${forged.map((id) => PIECE_BY_ID[id.replace(/^piece_|_fake$/g, '')]?.name ?? id).join(', ')}. Forgery. (Open "Appraise" in his dialogue and I will explain, at length.)`; section.appendChild(fb); }
+  if (forged.length) { const fb = document.createElement('div'); fb.className = 'curator-line rattled'; fb.innerHTML = `<b>Armitage:</b> I am afraid I cannot accept ${forged.map((id) => PIECE_BY_ID[id.replace(/^piece_|_fake$/g, '')]?.name ?? id).join(', ')}. Forgery. (Open "Appraise" in his dialogue and I will explain, at length.)`; section.appendChild(fb); }
   if (donatable.length > 0) {
     const all = document.createElement('button');
     all.className = 'eldritch-btn primary donate-all';
@@ -2097,7 +2141,7 @@ function renderMuseum(): void {
       const per = new Map<ExhibitId, number>();
       donatable.forEach((id) => { per.set(exhibitOf(id), (per.get(exhibitOf(id)) ?? 0) + 1); donate(id, true); });
       soundEngine.playSfx('sigil');
-      showToast(`Mordecai catalogues ${n} new specimen${n > 1 ? 's' : ''}: ${EXHIBITS.filter((e) => per.has(e.id)).map((e) => `${per.get(e.id)} to the ${e.name}`).join(', ')}. (+${n * 10} Devotion, +${n} Pearls)`);
+      showToast(`Armitage catalogues ${n} new specimen${n > 1 ? 's' : ''}: ${EXHIBITS.filter((e) => per.has(e.id)).map((e) => `${per.get(e.id)} to the ${e.name}`).join(', ')}. (+${n * 10} Devotion, +${n} Pearls)`);
       saveState(state);
       renderMuseum();
     });
@@ -2215,7 +2259,7 @@ function updateHud(): void {
   if (state.location === 'peninsula') {
     if (Math.hypot(state.playerX - (SANCTUM_DOOR.tx + 0.5), state.playerY - (SANCTUM_DOOR.ty + 0.2)) < 1.6) {
       prompt = 'Press E / Click to enter Sanctum';
-    } else if (Math.hypot(state.playerX - (RELIQUARY_DOOR.tx + 0.5), state.playerY - (RELIQUARY_DOOR.ty + 0.2)) < 1.6) {
+    } else if (Math.hypot(state.playerX - (RELIQUARY_DOOR.tx + 0.5), state.playerY - (RELIQUARY_DOOR.ty + 0.2)) < 1.6 && reliquaryStage(state) >= 2) {
       prompt = 'Press E / Click to enter The Reliquary';
     } else if (Math.hypot(state.playerX - (WORKBENCH_POS.tx + 0.5), state.playerY - (WORKBENCH_POS.ty + 0.5)) < 1.7) {
       prompt = 'Press E / Click to use Crafting Workbench';
@@ -2241,6 +2285,7 @@ function updateHud(): void {
   }
   if (!prompt && !seatedOn && !placementItemId && !fishing.active && !activeModal && !activeDialogueNpcId) prompt = gatherPrompt();
   stashBtn.style.display = near && !seatedOn ? 'inline-block' : 'none';
+  if (prompt.startsWith('Press E / Click to')) prompt = ''; // the proximity cue over the target already says this
   contextPromptEl.style.display = prompt ? 'block' : 'none';
   contextPromptEl.textContent = prompt;
 
@@ -2300,6 +2345,8 @@ function tick(now: number): void {
   if (started) {
     // The clock IS the real local clock (ACNH style): a new day is a real midnight
     syncClock();
+    unlockTick -= dt;
+    if (unlockTick <= 0) { unlockTick = 1.5; for (const line of newMilestones(state)) showToast(line); }
     {
       const tideNow = currentTide().level;
       const wx = currentWeather();
@@ -2360,12 +2407,12 @@ function tick(now: number): void {
       }
     }
     {
-      const gd = NPCS.find((n) => n.id === 'gideon');
+      const gd = villagersActive(state).find((n) => n.id === 'gideon');
       if (gd && !activeModal) {
         const gs = npcSpot(gd);
         tickPerformance(dt, state, gs.x, gs.z, rosterUi);
         const perf = performanceOn(state.minuteOfDay);
-        if (perf !== lastPerf) { lastPerf = perf; if (perf && lastVisitors !== '__init') showToast(`Gideon takes the plaza stage: "${trackOn(state.day).name}". Go and listen!`); }
+        if (perf !== lastPerf) { lastPerf = perf; if (perf && lastVisitors !== '__init') showToast(`Lavinia takes the plaza stage: "${trackOn(state.day).name}". Go and listen!`); }
       }
     }
     if (toolSig !== `${Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join()}`) { toolSig = Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join(); refreshToolButtons(); }
@@ -2508,7 +2555,7 @@ function tick(now: number): void {
       barks,
     };
     world.render(rc, vw, vh);
-    if (started && (hazeTick += 1) % 6 === 0) { shellEl.style.setProperty('--sky', world.skyHex); shellEl.style.setProperty('--haze', String(world.skyHaze)); }
+    if (started && (hazeTick += 1) % 6 === 0) { shellEl.style.setProperty('--sky', world.skyHex); shellEl.style.setProperty('--haze', String(world.skyHaze)); shellEl.style.setProperty('--dread', String(state.dread / 100)); }
     if (started && !readyPublished) {
       readyPublished = true;
       // Contract with scripts/verify_3d.mjs: set once the first real 3D frame of the game has been drawn.
@@ -2561,6 +2608,16 @@ requestAnimationFrame(tick);
       state.playerY = py ?? INTERIOR_EXIT_POS.ty - 1.5;
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
+    if (q.has('bag')) window.setTimeout(() => openModal('inventory'), 400);
+    if (q.has('wheel')) window.setTimeout(() => toolWheel?.toggle(), 400);
+    if (q.has('unlock')) {
+      const u = String(q.get('unlock'));
+      state.unlocks.legacy = u === 'all';
+      if (u === 'reliquary1') state.donations = ['a','b','c','d','e'];
+      if (u === 'reliquary2') state.donations = Array.from({ length: 15 }, (_, i) => `d${i}`);
+      if (u === 'pip') state.unlocks.sold = 2500;
+      if (u === 'atelier') { state.unlocks.clothesBought = 5; state.manorTier = Math.max(1, state.manorTier) as 0 | 1 | 2; }
+    }
     if (q.has('tier')) state.manorTier = Math.max(0, Math.min(2, Number(q.get('tier')))) as 0 | 1 | 2;
     if (q.has('room')) {
       const rid = String(q.get('room')) as RoomId;
@@ -2620,7 +2677,7 @@ requestAnimationFrame(tick);
     if (q.has('shop')) { const id = String(q.get('shop')); setShop(id, null); openModal('shop'); }
     if (q.has('inspect')) { const [pid, fk] = String(q.get('inspect')).split(':'); const iid = pieceItemId(pid, fk === 'fake'); if (ITEMS[iid]) { addItem(state, iid, 1); openInspectOwned(iid, rosterUi); openModal('shop'); } }
     if (q.has('ledger')) openModal('ledger');
-    if (q.has('talk')) { const id = String(q.get('talk')); const d = findNpc(id); if (d) { if (VISITOR_BY_ID[id]) { state.playerX = VISITOR_BY_ID[id].spot.x; state.playerY = VISITOR_BY_ID[id].spot.z + 1.2; } openDialogue(id); } }
+    if (q.has('talk')) { const id = String(q.get('talk')); const d = findNpc(id); if (d) { if (VISITOR_BY_ID[id]) { state.playerX = visitorSpotFor(VISITOR_BY_ID[id], state).x; state.playerY = visitorSpotFor(VISITOR_BY_ID[id], state).z + 1.2; } openDialogue(id); } }
     {
       // &trav=vault|ladder[&travp=0..1]: stage a traversal pose (vault from the east causeway, ladder up Gull Bluff)
       const tr = q.get('trav');

@@ -6,7 +6,7 @@ import type { SaveState } from '../types';
 import type { Ui } from './rosterUi';
 
 /**
- * Pass 11: the ACNH-style Sell Counter (Pip & Pym) and the Sanctum Storage chest. Both are filterable item lists
+ * Pass 11: the ACNH-style Sell Counter (Wilbur & Whate) and the Sanctum Storage chest. Both are filterable item lists
  * that repaint in place, so typing in the search box never loses focus.
  */
 type SellGroup = 'all' | 'forage' | 'fish' | 'critters' | 'fruit' | 'other';
@@ -17,7 +17,7 @@ const nm = (id: string): string => ITEMS[id]?.name ?? id;
 const isWorn = (st: SaveState, id: string): boolean => { const w = ITEMS[id]?.wear; return !!w && st.roster.worn[w.slot] === id; };
 const unitPrice = (id: string): number => ITEMS[id]?.valueTeeth ?? 0;
 
-/** Tools grant tiers by ownership and art pieces belong to Mordecai: neither may be sold or stored. */
+/** Tools grant tiers by ownership and art pieces belong to Armitage: neither may be sold or stored. */
 export function tradable(st: SaveState, id: string): boolean {
   const it = ITEMS[id];
   return !!it && it.category !== 'tool' && !id.startsWith('piece_') && !isWorn(st, id);
@@ -77,7 +77,7 @@ const bump = (root: HTMLElement, st: SaveState): void => {
 // ---------------------------------------------------------------- Sell counter
 export function renderSellCounter(root: HTMLElement, st: SaveState, ui: Ui): void {
   const head = document.createElement('p'); head.className = 'dim shop-note';
-  head.textContent = 'Pip: Sell Items! Pym: ...anything you carry! Pip: At fair prices. Pym: Fair to us.';
+  head.textContent = 'Wilbur: Sell Items! Whate: ...anything you carry! Wilbur: At fair prices. Whate: Fair to us.';
   root.appendChild(head);
   const readout = document.createElement('div'); readout.className = 'sell-readout'; root.appendChild(readout);
   const paintReadout = (): void => { readout.textContent = lastSale || 'Pick something to sell. Tools, worn clothes and art pieces are not for sale.'; readout.classList.toggle('on', !!lastSale); };
@@ -91,7 +91,7 @@ export function renderSellCounter(root: HTMLElement, st: SaveState, ui: Ui): voi
   const sell = (id: string, qty: number): number => {
     const q = Math.min(qty, st.inventory[id] ?? 0); if (q <= 0 || !removeItem(st, id, q)) return 0;
     const t = unitPrice(id) * q, pl = ITEMS[id].valuePearls * q;
-    st.teeth += t; st.pearls += pl;
+    st.teeth += t; st.pearls += pl; st.unlocks.sold += t;
     return t;
   };
   const paint = (): void => {

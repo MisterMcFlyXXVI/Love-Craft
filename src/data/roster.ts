@@ -12,8 +12,8 @@ import { GARMENTS, PIECES, pieceItemId, PIECE_BY_ID } from './rosterItems';
 import { toolTier } from './toolCatalog';
 
 /**
- * Pass 6 roster logic: pure functions of (save, day, minute). Shops, forgeries, Gideon's evening sets,
- * Vespera's celestial nights, Mordecai's tangents, Malakor's milestone plan, Sanctum finishes and the Wisp event.
+ * Pass 6 roster logic: pure functions of (save, day, minute). Shops, forgeries, Lavinia's evening sets,
+ * Keziah's celestial nights, Armitage's tangents, Obediah Marsh's milestone plan, Sanctum finishes and the Wisp event.
  */
 
 export function hash01(s: string): number {
@@ -49,7 +49,7 @@ export function normalizeRoster(raw: unknown): RosterSave {
   };
 }
 
-// ================================================================ Quillon: genuine pieces and forgeries
+// ================================================================ Pickman: genuine pieces and forgeries
 export interface RareOffer { pieceId: string; fake: boolean; price: number; differs: boolean[] }
 /** Three rare pieces per visit; about 45% are forgeries, and a forgery gets at least one mark wrong. Same day -> same stock. */
 export function rareStock(day: number): RareOffer[] {
@@ -101,7 +101,7 @@ export function pieceSvg(pieceId: string, differs: boolean[], size = 150): strin
 export const isForged = (itemId: string): boolean => /^piece_[a-z]+_fake$/.test(itemId);
 export const genuineOf = (itemId: string): string => itemId.replace(/_fake$/, '');
 
-// ================================================================ Mordecai: tangents, reactions, curator's notes
+// ================================================================ Armitage: tangents, reactions, curator's notes
 const horror = (id: string): boolean => {
   const it = ITEMS[id];
   const def = FISH_BY_ID[id];
@@ -157,14 +157,14 @@ export function curatorReaction(itemId: string): { line: string; mood: 'glee' | 
 /** A line under each plaque: the live tie between exhibit and curator. */
 export function curatorNote(itemId: string): string {
   const ex = EXHIBIT_BY_ID[exhibitOf(itemId)];
-  if (horror(itemId)) return `Curator's note (Mordecai, handwriting wavering): "Please do not feed the ${ex.name}. It has not asked for food. It has asked for... other things."`;
-  if (FISH_BY_ID[itemId]?.zones.includes('abyss')) return 'Curator\'s note (Mordecai): "Pressure-adapted. Sat in my dreams for a week. Not recommended."';
-  if (ITEMS[itemId]?.museumWing === 'entomology') return 'Curator\'s note (Mordecai): "Pinned at dawn. I apologised. It did not accept."';
-  if (ITEMS[itemId]?.museumWing === 'lithic') return PIECE_BY_ID[itemId.replace(/^piece_/, '')] ? 'Curator\'s note (Mordecai): "Authenticated against the catalogue. Genuine. One of the good ones."' : 'Curator\'s note (Mordecai): "A fine find, catalogued with a gold nib."';
-  return `Curator's note (Mordecai): "Splendid specimen. The ${ex.name} is its natural habitat. Mostly."`;
+  if (horror(itemId)) return `Curator's note (Armitage, handwriting wavering): "Please do not feed the ${ex.name}. It has not asked for food. It has asked for... other things."`;
+  if (FISH_BY_ID[itemId]?.zones.includes('abyss')) return 'Curator\'s note (Armitage): "Pressure-adapted. Sat in my dreams for a week. Not recommended."';
+  if (ITEMS[itemId]?.museumWing === 'entomology') return 'Curator\'s note (Armitage): "Pinned at dawn. I apologised. It did not accept."';
+  if (ITEMS[itemId]?.museumWing === 'lithic') return PIECE_BY_ID[itemId.replace(/^piece_/, '')] ? 'Curator\'s note (Armitage): "Authenticated against the catalogue. Genuine. One of the good ones."' : 'Curator\'s note (Armitage): "A fine find, catalogued with a gold nib."';
+  return `Curator's note (Armitage): "Splendid specimen. The ${ex.name} is its natural habitat. Mostly."`;
 }
 
-// ================================================================ Malakor: tone, milestone plan, reactive lines
+// ================================================================ Obediah Marsh: tone, milestone plan, reactive lines
 export interface Milestone { id: string; label: string; done: boolean; hint: string }
 export function malakorPlan(s: SaveState): Milestone[] {
   const toolsAll = toolTier(s, 'net') >= 2 && toolTier(s, 'shovel') >= 2 && toolTier(s, 'axe') >= 2;
@@ -177,7 +177,7 @@ export function malakorPlan(s: SaveState): Milestone[] {
     { id: 'm6', label: "Tidewatcher's Obelisk raised", done: projectDone(s, 'tidewatch_obelisk'), hint: 'Ledger project. Prestige, long-term.' },
     { id: 'm7', label: 'Tier-III Net, Shovel and Axe', done: toolsAll, hint: 'Whisper Net, Grave-Iron, Void-Edge. Tools are capital.' },
     { id: 'm8', label: 'Abyssal Grotto unsealed', done: projectDone(s, 'abyssal_seal'), hint: 'The unsealing. Our largest undertaking!' },
-    { id: 'm9', label: 'Reliquary: 25 specimens', done: s.donations.length >= 25, hint: 'Mordecai will thank you. I will invoice the gratitude.' },
+    { id: 'm9', label: 'Reliquary: 25 specimens', done: s.donations.length >= 25, hint: 'Armitage will thank you. I will invoice the gratitude.' },
   ];
 }
 export function malakorNag(s: SaveState): string {
@@ -197,7 +197,7 @@ export const MALAKOR_BUY_REPLIES = [
   'Marvellous! And look: only a little remaining on the plan. A tiny, tiny little remaining.',
 ];
 
-// ================================================================ Gideon: evening plaza set and songbook
+// ================================================================ Lavinia: evening plaza set and songbook
 export interface Track { id: string; name: string; kind: 'shanty' | 'hymn'; notes: number[]; blurb: string; tempo: number; bass: number }
 const SC = [220, 261.63, 293.66, 329.63, 392, 440, 523.25];
 const LOW = [110, 130.81, 146.83, 164.81, 196, 220];
@@ -220,10 +220,10 @@ export const TRACKS: Track[] = [
 export const trackOn = (day: number): Track => TRACKS[(day - 1) % TRACKS.length];
 export const PERFORM_FROM = 1140, PERFORM_TO = 1260; // 19:00 - 21:00
 export const performanceOn = (minute: number): boolean => minute >= PERFORM_FROM && minute < PERFORM_TO;
-/** Gideon stands here (tile-space offset from his home) during the set. */
+/** Lavinia stands here (tile-space offset from his home) during the set. */
 export const STAGE = { dx: 0.4, dz: 1.2 };
 
-// ================================================================ Vespera: celestial nights
+// ================================================================ Keziah: celestial nights
 export const CELESTIAL_FROM = 1170, CELESTIAL_TO = 1740; // 19:30 -> 05:00 (next day)
 /** Night number of a special celestial night, or -1. Special nights fall every 7th night. */
 export function celestialNight(day: number, minute: number): number {
@@ -239,7 +239,7 @@ export const LESSONS = [
 
 export const LESSONS_NAMES: Record<string, string> = Object.fromEntries(LESSONS.map((l) => [l.id, l.name]));
 
-// ================================================================ Shops: Pip & Pym, Salt-Draper, Stitch-Sisters
+// ================================================================ Shops: Wilbur & Whate, Delapore, Stitch-Sisters
 export { FINISHES, FINISH_BY_ID } from './finishes';
 export type { Finish } from './finishes';
 
@@ -248,7 +248,7 @@ const PIP_POOL: Array<[string, number]> = [
   ['bait_ragworm', 18], ['bait_lantern_grub', 30], ['bait_void_chum', 48], ['iron_brazier', 62], ['whalebone_bench', 44], ['apothecary_jar', 58], ['mossy_gravestone', 52], ['tide_gate', 74],
   ['brine_tonic', 22], ['timber', 9], ['brass_scrap', 20], ['driftwood', 8], ['sea_glass', 12], ['oddity_tide_globe', 34], ['oddity_clock_gull', 38], ['oddity_bottled_fog', 52], ['rug_tide_woven', 36], ['rug_salt_braid', 28], ['gramophone', 120],
 ];
-/** Pip & Pym: six wares of the day, the oddity and bait picks rotate with the day. Wallpaper/floors show up on a rotation too. */
+/** Wilbur & Whate: six wares of the day, the oddity and bait picks rotate with the day. Wallpaper/floors show up on a rotation too. */
 export function pipStock(day: number): ShopEntry[] {
   const out: ShopEntry[] = [];
   const order = PIP_POOL.map((p, i) => ({ p, k: hash01(`pip:${day}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, 6);
@@ -261,7 +261,7 @@ export function pipStock(day: number): ShopEntry[] {
   for (let i = 0; i < 3; i++) { const f = fin[(day * 3 + i * 7) % fin.length]; if (!out.some((o) => o.finishId === f.id)) out.push({ key: `pip:${f.id}`, finishId: f.id, price: shopPrice(f.price) }); }
   return out;
 }
-/** The Salt-Draper shows 5 finishes (the unsettling ones are never on the first visit) + 4 rugs at a time. */
+/** The Delapore shows 5 finishes (the unsettling ones are never on the first visit) + 4 rugs at a time. */
 export function draperStock(day: number, owned: string[]): ShopEntry[] {
   const out: ShopEntry[] = [];
   const pick = <T,>(pool: T[], n: number, salt: string): T[] => pool.map((x, i) => ({ x, k: hash01(`${salt}:${day}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, n).map((o) => o.x);
@@ -282,16 +282,16 @@ export function stitchStock(day: number, rapport: number): ShopEntry[] {
   return [...base, ...vest].map((g) => ({ key: `st:${g.id}`, itemId: g.id, price: shopPrice(g.price), note: g.rapport ? 'Custom vestment' : undefined }));
 }
 export const SELENE_LORE = [
-  'Selene does not look up. Maren says, brightly, "She is shy!" Selene stitches faster.',
-  'Selene, to the hem: "Maren sells what people ask for. I make what they will need." She does not look at you.',
-  'Selene: "The wool is from sheep that graze below the tide line. They come out salty and grey and never cold." A very small smile.',
-  'Selene lifts her gaze, briefly. "My sister says the dread is only a feeling. A feeling is also a thing you can wear."',
-  'Selene: "The first cloak I ever made was for the Groundskeeper before you. It stopped fitting. They kept growing." She does not say into what.',
-  'Selene finally meets your eyes. "Thank you for coming back. I made you something. Ask Maren what it costs. It costs nothing, but ask."',
+  'Waite does not look up. Asenath says, brightly, "She is shy!" Waite stitches faster.',
+  'Waite, to the hem: "Asenath sells what people ask for. I make what they will need." She does not look at you.',
+  'Waite: "The wool is from sheep that graze below the tide line. They come out salty and grey and never cold." A very small smile.',
+  'Waite lifts her gaze, briefly. "My sister says the dread is only a feeling. A feeling is also a thing you can wear."',
+  'Waite: "The first cloak I ever made was for the Groundskeeper before you. It stopped fitting. They kept growing." She does not say into what.',
+  'Waite finally meets your eyes. "Thank you for coming back. I made you something. Ask Asenath what it costs. It costs nothing, but ask."',
 ];
 export const SELENE_UNLOCKS: Record<number, string> = { 2: 'Vigil Cloak', 4: 'Starlit Hood', 6: "Cantor's Mantle" };
 
-// ================================================================ Vex and Orin: 1.5x buying, commissions
+// ================================================================ Tillinghast and Wilcox: 1.5x buying, commissions
 export const BUY_RATE = 1.5;
 export function critterBuyPrice(itemId: string): number { return Math.ceil((ITEMS[itemId]?.valueTeeth ?? 0) * BUY_RATE); }
 export const commissionPrice = (speciesId: string): number => nice((ITEMS[speciesId]?.valueTeeth ?? 200) * 2.4 + 600);

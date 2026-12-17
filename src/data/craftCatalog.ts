@@ -137,7 +137,7 @@ export function buildTrophies(speciesName: (id: string) => string, speciesTeeth:
         devotionReq: s.horror ? 8 : 0, description: `A wall-less plaque trophy of your ${name}.`,
       });
     }
-    // Pass 7: commissioned display models (a little plinth and a figurine of the species): Orin for fish, Vex for critters and sea creatures.
+    // Pass 7: commissioned display models (a little plinth and a figurine of the species): Wilcox for fish, Tillinghast for critters and sea creatures.
     const mid = trophyId('model', s.id);
     TROPHY_ITEMS[mid] = {
       id: mid, name: `${name} Figurine`, category: 'crafted', rarity: s.horror ? 'eldritch' : 'uncommon', placeable: true, devotionBonus: s.horror ? 6 : 2,

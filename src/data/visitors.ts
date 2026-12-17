@@ -1,5 +1,6 @@
 import { SAPLING_PRICE } from './orchard';
 import type { NpcDef, SaveState } from '../types';
+import { ATELIER_SPOT, atelierBuilt, visitorUnlocked, type GateState } from './unlocks';
 import type { Archetype } from './villagers';
 import { wispNight } from './roster';
 import { nice, shopPrice } from './economy';
@@ -7,15 +8,15 @@ import { ITEMS } from './catalog';
 
 /**
  * Rotating visitors. Presence is a pure function of (day, minute): they arrive, stay for a window, and leave.
- *  - Quillon Vane   Curio / Oddities Trader      every 4th day (day%4==1), 08:00-18:00
- *  - Marrow         Castaway, Lost-Relic quest   every 6th day (day%6==3), 07:00-19:00, until his quest is finished
+ *  - Pickman   Curio / Oddities Trader      every 4th day (day%4==1), 08:00-18:00
+ *  - Johansen         Castaway, Lost-Relic quest   every 6th day (day%6==3), 07:00-19:00, until his quest is finished
  *  - The Lamplighter Night / Tide visitor        every 3rd night (day%3==2), 18:00-05:00
  * Pass 6 specialists:
- *  - Pip & Pym      Bailiff Twins / Tide-Clerks    every 5th day (day%5==2), 09:00-17:00
- *  - Maren & Selene Stitch-Sisters (garments)       every 7th day (day%7==4), 10:00-18:00
- *  - The Salt-Draper rugs / wallpaper / floorboards every 9th day (day%9==5), 09:00-19:00
- *  - Vex the Chitin-Artist (critters 1.5x)           day%6==5, 08:00-20:00
- *  - Brine-Caller Orin (fish 1.5x)                   day%6==0, 08:00-20:00
+ *  - Wilbur & Whate      Bailiff Twins / Tide-Clerks    every 5th day (day%5==2), 09:00-17:00
+ *  - Asenath & Waite Stitch-Sisters (garments)       every 7th day (day%7==4), 10:00-18:00
+ *  - The Delapore rugs / wallpaper / floorboards every 9th day (day%9==5), 09:00-19:00
+ *  - Tillinghast the Chitin-Artist (critters 1.5x)           day%6==5, 08:00-20:00
+ *  - Brine-Caller Wilcox (fish 1.5x)                   day%6==0, 08:00-20:00
  *  - The Hollow Wisp  nocturnal event                every 7th night (night%7==6), 21:00-04:00, until you choose
  */
 export type VisitorId = 'quillon' | 'marrow' | 'lamplighter' | 'pip_pym' | 'maren_selene' | 'salt_draper' | 'vex' | 'orin' | 'wisp';
@@ -39,56 +40,56 @@ const base = { portraitUrl: '', homeLocation: 'peninsula' as const, wantItemId: 
 
 export const VISITORS: VisitorDef[] = [
   {
-    ...base, id: 'quillon', name: 'Quillon Vane', title: 'Curio & Oddities Trader', role: 'Curio Trader', archetype: 'theatrical',
+    ...base, id: 'quillon', name: 'Pickman', title: 'Curio & Oddities Trader', role: 'Curio Trader', archetype: 'theatrical',
     tx: 19, ty: 15, voicePitch: 240, voiceTimbre: 'crisp',
     wantText: 'Step right up, step right down! Oddities, anomalies, heirlooms of no one in particular!',
     arrivalHint: 'Arrives every 4th day at 08:00 and packs up at 18:00.', spot: { x: 19.5, z: 15.5 },
     look: { coat: '#7a3d52', hat: 'top', hatColor: '#2a1f2d', extra: 'trim' },
   },
   {
-    ...base, id: 'marrow', name: 'Marrow', title: 'Castaway of the Long Water', role: 'Castaway', archetype: 'stoic',
+    ...base, id: 'marrow', name: 'Johansen', title: 'Castaway of the Long Water', role: 'Castaway', archetype: 'stoic',
     tx: 20, ty: 21, voicePitch: 120, voiceTimbre: 'dry',
     wantText: 'The sea gave me back. It kept three things. I would like them returned.',
     arrivalHint: 'Washes ashore every 6th day (until the three keepsakes are found).', spot: { x: 20.5, z: 21.5 },
     look: { coat: '#5c6a70', hat: 'beanie', hatColor: '#3a4650', extra: 'beard' },
   },
   {
-    ...base, id: 'lamplighter', name: 'The Lamplighter', title: 'Tide-Watch Caretaker', role: 'Night Visitor', archetype: 'protective',
+    ...base, id: 'lamplighter', name: 'Kuranes', title: 'The Dreamlands Lamplighter', role: 'Night Visitor', archetype: 'protective',
     tx: 12, ty: 14, voicePitch: 160, voiceTimbre: 'choral',
     wantText: 'Every light on this shore is spoken for. Sit, Groundskeeper. I will mind the dark.',
     arrivalHint: 'Walks the shore every 3rd night, 18:00 to 05:00.', spot: { x: 12.5, z: 14.5 },
     look: { coat: '#2f3f58', hat: 'cap', hatColor: '#c9a24a' },
   },
   {
-    ...base, id: 'pip_pym', name: 'Pip & Pym', title: 'Bailiff Twins, Tide-Clerks', role: 'Twin Shopkeepers', archetype: 'earnest',
+    ...base, id: 'pip_pym', name: 'Wilbur & Whate', title: 'Bailiff Twins, Tide-Clerks', role: 'Twin Shopkeepers', archetype: 'earnest',
     tx: 14, ty: 18, voicePitch: 330, voiceTimbre: 'crisp',
-    wantText: 'Pip: Welcome to the Tide-Clerks! Pym: ...to the Tide-Clerks! Pip: We have a rotating daily inventory. Pym: Of unrelated things!',
+    wantText: 'Wilbur: Welcome to the Tide-Clerks! Whate: ...to the Tide-Clerks! Wilbur: We have a rotating daily inventory. Whate: Of unrelated things!',
     arrivalHint: 'Set up their stall every 5th day, 09:00 to 17:00.', spot: { x: 14.5, z: 18.5 },
     look: { coat: '#c9722a', hat: 'cap', hatColor: '#3f4f6a', extra: 'trim' }, twin: { coat: '#2a8a8a', hat: 'cap', hatColor: '#c9722a', extra: 'trim' }, stall: 'wares', group: 'twins',
   },
   {
-    ...base, id: 'maren_selene', name: 'Maren & Selene', title: 'The Stitch-Sisters', role: 'Tailors (Garments)', archetype: 'refined',
+    ...base, id: 'maren_selene', name: 'Asenath & Waite', title: 'The Stitch-Sisters', role: 'Tailors (Garments)', archetype: 'refined',
     tx: 11, ty: 18, voicePitch: 260, voiceTimbre: 'choral',
-    wantText: 'Maren: Cloaks! Slickers! Hoods! Everything for the discerning haunted. Selene: ...',
-    arrivalHint: 'Open their stall every 7th day, 10:00 to 18:00. Selene warms up the more you visit.', spot: { x: 11.5, z: 18.5 },
+    wantText: 'Asenath: Cloaks! Slickers! Hoods! Everything for the discerning haunted. Waite: ...',
+    arrivalHint: 'Open their stall every 7th day, 10:00 to 18:00. Waite warms up the more you visit.', spot: { x: 11.5, z: 18.5 },
     look: { coat: '#a8447a', hat: 'beanie', hatColor: '#f0d0e0', extra: 'trim' }, twin: { coat: '#3d3a5c', hat: 'pointed', hatColor: '#1e2038' }, stall: 'cloth', group: 'sisters',
   },
   {
-    ...base, id: 'salt_draper', name: 'The Salt-Draper', title: 'Weaver of Rugs & Walls', role: 'Rug & Wallpaper Peddler', archetype: 'stoic',
+    ...base, id: 'salt_draper', name: 'The Delapore', title: 'Weaver of Rugs & Walls', role: 'Rug & Wallpaper Peddler', archetype: 'stoic',
     tx: 27, ty: 14, voicePitch: 150, voiceTimbre: 'sub',
     wantText: 'Rugs. Papers. Boards. All woven from the wet side of the loom. Which room do you want to feel looked at in?',
     arrivalHint: 'Unrolls a rug stall every 9th day, 09:00 to 19:00.', spot: { x: 27.5, z: 14.5 },
     look: { coat: '#6e7f8a', hat: 'pointed', hatColor: '#8a8f86', extra: 'beard' }, stall: 'rugs',
   },
   {
-    ...base, id: 'vex', name: 'Vex the Chitin-Artist', title: 'Net-Sworn Naturalist', role: 'Critter Buyer (x1.5)', archetype: 'theatrical',
+    ...base, id: 'vex', name: 'Tillinghast the Chitin-Artist', title: 'Net-Sworn Naturalist', role: 'Critter Buyer (x1.5)', archetype: 'theatrical',
     tx: 17, ty: 20, voicePitch: 380, voiceTimbre: 'raspy',
     wantText: 'Legs! Wings! Carapace! Bring me what you netted, and I shall pay one and a half times what the sea thinks it worth!',
     arrivalHint: 'Pitches a bug tent every 6th day (days 5, 11, 17...), 08:00 to 20:00.', spot: { x: 17.5, z: 20.5 },
     look: { coat: '#6a8a2e', hat: 'beanie', hatColor: '#d9b64a', extra: 'glasses' }, stall: 'bugs',
   },
   {
-    ...base, id: 'orin', name: 'Brine-Caller Orin', title: 'Fisher of the Long Reef', role: 'Fish Buyer (x1.5)', archetype: 'laidback',
+    ...base, id: 'orin', name: 'Brine-Caller Wilcox', title: 'Fisher of the Long Reef', role: 'Fish Buyer (x1.5)', archetype: 'laidback',
     tx: 26, ty: 20, voicePitch: 130, voiceTimbre: 'dry',
     wantText: 'Hook, line and sinker, friend. Show me your catch and I pay one and a half times the dock rate. The sea owes me.',
     arrivalHint: 'Rows in every 6th day (days 6, 12, 18...), 08:00 to 20:00.', spot: { x: 26.5, z: 20.5 },
@@ -109,8 +110,11 @@ export interface VisitorProgress { step: number; lastTrade: number; lastService:
 export const emptyProgress = (): VisitorProgress => ({ step: 0, lastTrade: -1, lastService: -1 });
 export const progressOf = (s: Pick<SaveState, 'visitors'>, id: string): VisitorProgress => s.visitors[id] ?? emptyProgress();
 
-export function isVisitorHere(state: Pick<SaveState, 'day' | 'visitors'> & { roster?: SaveState['roster'] }, id: string, minute: number): boolean {
+export function isVisitorHere(state: Pick<SaveState, 'day' | 'visitors'> & { roster?: SaveState['roster'] } & GateState, id: string, minute: number): boolean {
+  if (!visitorUnlocked(state, id)) return false;
   const d = state.day;
+  // Pass 12: once the Atelier stands, the Stitch-Sisters keep shop there every day
+  if (id === 'maren_selene' && atelierBuilt(state)) return minute >= 540 && minute < 1140;
   switch (id) {
     case 'pip_pym': return d % 5 === 2 && minute >= 540 && minute < 1020;
     case 'maren_selene': return d % 7 === 4 && minute >= 600 && minute < 1080;
@@ -135,17 +139,22 @@ export function isVisitorHere(state: Pick<SaveState, 'day' | 'visitors'> & { ros
 export const visitorsPresent = (s: Pick<SaveState, 'day' | 'visitors'> & { roster?: SaveState['roster'] }, minute: number): VisitorDef[] => VISITORS.filter((v) => isVisitorHere(s, v.id, minute));
 
 /** Days until a visitor next arrives (0 = here today / tonight). */
-export function daysUntil(s: Pick<SaveState, 'day' | 'visitors'>, id: string): number {
+export function daysUntil(s: Pick<SaveState, 'day' | 'visitors'> & GateState, id: string): number {
   for (let i = 0; i < 13; i++) {
     const day = s.day + i;
-    const probe = { day, visitors: s.visitors };
+    const probe = { ...s, day, visitors: s.visitors };
     const m = id === 'lamplighter' ? 1200 : id === 'wisp' ? 1320 : 700;
     if (isVisitorHere(probe, id, m)) return i;
   }
   return 99;
 }
 
-// ---------------------------------------------------------------- Quillon's stock (4 rotating oddities per visit)
+/** Where a visitor stands: the Stitch-Sisters move to their Atelier plot once it is built. */
+export function visitorSpotFor(v: { id: string; spot: { x: number; z: number } }, s: GateState): { x: number; z: number } {
+  return v.id === 'maren_selene' && atelierBuilt(s) ? ATELIER_SPOT : v.spot;
+}
+
+// ---------------------------------------------------------------- Pickman's stock (4 rotating oddities per visit)
 export const CURIO_POOL: Array<{ id: string; price: number }> = [
   { id: 'ocular_lens', price: 44 }, { id: 'blight_sap', price: 28 }, { id: 'ancient_coin', price: 46 }, { id: 'brass_scrap', price: 26 },
   { id: 'hagfish_slime', price: 24 }, { id: 'pearl_oyster', price: 34 }, { id: 'void_egg', price: 38 }, { id: 'whalebone', price: 22 },
@@ -154,16 +163,16 @@ export function curioStock(day: number): Array<{ id: string; price: number }> {
   const out: Array<{ id: string; price: number }> = [];
   for (let i = 0; i < CURIO_POOL.length && out.length < 4; i++) {
     const c = CURIO_POOL[(i * 3 + day) % CURIO_POOL.length];
-    // Bell-scale price; never below 3x what Quillon (2x) or the Tithe would pay back for it, so buy-and-sell is never a loop
+    // Bell-scale price; never below 3x what Pickman (2x) or the Tithe would pay back for it, so buy-and-sell is never a loop
     if (!out.some((o) => o.id === c.id)) out.push({ id: c.id, price: Math.max(shopPrice(c.price), nice((ITEMS[c.id]?.valueTeeth ?? 0) * 3)) });
   }
   if (day % 2 === 0) out.push({ id: 'sapling_veil_pomegranate', price: SAPLING_PRICE.exotic });
   return out;
 }
-/** Quillon pays double Teeth for relics and ancient coins. */
+/** Pickman pays double Teeth for relics and ancient coins. */
 export const CURIO_BUYS = ['rusted_relic', 'ancient_coin', 'pearl_oyster'];
 
-// ---------------------------------------------------------------- Marrow: three keepsakes, then he leaves for good
+// ---------------------------------------------------------------- Johansen: three keepsakes, then he leaves for good
 export interface QuestStep { title: string; ask: string; need: Array<[string, number]>; thanks: string; teeth: number; pearls: number; devotion: number; items?: Array<[string, number]>; blueprint?: string }
 export const MARROW_STEPS: QuestStep[] = [
   { title: 'The Sextant', ask: 'My sextant sank off the east shoal. Salvage me a relic and some glass to rebuild its lens.', need: [['rusted_relic', 1], ['sea_glass', 2]], thanks: 'It points at nothing, which is where I was going. Thank you.', teeth: 30, pearls: 1, devotion: 6 },

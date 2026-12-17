@@ -89,7 +89,7 @@ def _srgb_to_linear(c):
 
 
 def color(name):
-    h = PALETTE[name].lstrip("#")
+    h = (name if name.startswith("#") else PALETTE[name]).lstrip("#")
     r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
     return (_srgb_to_linear(r), _srgb_to_linear(g), _srgb_to_linear(b), 1.0)
 
@@ -154,6 +154,84 @@ class Kit:
         for idx in ((0, 1, 2), (3, 5, 4), (0, 2, 5, 3), (1, 4, 5, 2), (0, 3, 4, 1)):
             self.bm.faces.new([vs[i] for i in idx])
         self._paint(vs, color(c))
+
+    # ------------------------------------------------------------------
+    # Organic primitives (Pass 12). Inputs are THREE-space numbers (Y up, front +Z) so a JSON recipe in
+    # src/render3d/recipes/ plays identically here and in proceduralModels.ts (`Kit.tube/loft/lump`).
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _b(p):
+        """three (x, y, z) -> blender (x, -z, y); a proper rotation, so winding is preserved."""
+        return Vector((p[0], -p[2], p[1]))
+
+    def _sweep(self, rings, c, e0, e1):
+        bm = self.bm
+        vr = [[bm.verts.new(v) for v in ring] for ring in rings]
+        n = len(vr[0])
+        faces = []
+        for i in range(len(vr) - 1):
+            for j in range(n):
+                a, b, cc, d = vr[i][j], vr[i][(j + 1) % n], vr[i + 1][(j + 1) % n], vr[i + 1][j]
+                faces += [(a, cc, b), (a, d, cc)]
+        v0, v1 = bm.verts.new(e0), bm.verts.new(e1)
+        for j in range(n):
+            faces.append((v0, vr[0][j], vr[0][(j + 1) % n]))
+            faces.append((v1, vr[-1][(j + 1) % n], vr[-1][j]))
+        verts = [v for ring in vr for v in ring] + [v0, v1]
+        for f in faces:
+            try:
+                bm.faces.new(f)
+            except ValueError:
+                pass
+        self._paint(verts, color(c))
+
+    def tube(self, pts, c, segs=5):
+        """Swept ring along a polyline. pts = [x, y, z, radius]."""
+        rings = []
+        for i, p in enumerate(pts):
+            a, b = pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]
+            t = Vector((b[0] - a[0], b[1] - a[1], b[2] - a[2])).normalized()
+            h = Vector((0, 0, 1)) if abs(t.y) > 0.9 else Vector((0, 1, 0))
+            u = h.cross(t).normalized()
+            v = u.cross(t)
+            ring = []
+            for j in range(segs):
+                an = j / segs * math.pi * 2
+                ring.append(self._b(Vector((p[0], p[1], p[2])) + u * (math.cos(an) * p[3]) + v * (math.sin(an) * p[3])))
+            rings.append(ring)
+        self._sweep(rings, c, self._b(pts[0]), self._b(pts[-1]))
+
+    def loft(self, rings, c, segs=7, fold=(0, 0), phase=0.0):
+        """Stacked elliptical rings, bottom to top. ring = [y, rx, rz, ox, oz]."""
+        rs = []
+        for r in rings:
+            ring = []
+            for j in range(segs):
+                an = j / segs * math.pi * 2
+                f = 1 + fold[1] * math.sin(an * fold[0] + phase)
+                ring.append(self._b((r[3] + math.cos(an) * r[1] * f, r[0], r[4] + math.sin(an) * r[2] * f)))
+            rs.append(ring)
+        f0, f1 = rings[0], rings[-1]
+        self._sweep(rs, c, self._b((f0[3], f0[0], f0[4])), self._b((f1[3], f1[0], f1[4])))
+
+    def lump(self, radius, p, c, seed=0.0, scale=(1, 1, 1), amp=0.22, detail=1):
+        """Icosphere pushed in/out by a smooth position-keyed wobble (matches Kit.lump)."""
+        res = bmesh.ops.create_icosphere(self.bm, subdivisions=detail + 1, radius=1.0)
+        loc = self._b(p)
+        for v in res["verts"]:
+            x, y, z = v.co.x, v.co.z, -v.co.y          # back to three space
+            w = 1 + amp * (math.sin(7.1 * x + seed) + math.sin(5.3 * y + seed * 1.7) + math.sin(6.7 * z + seed * 2.3)) / 3
+            v.co = self._b((x * w * radius * scale[0], y * w * radius * scale[1], z * w * radius * scale[2])) + loc
+        self._paint(res["verts"], color(c))
+
+    def play(self, ops):
+        for op in ops:
+            if op["o"] == "tube":
+                self.tube(op["pts"], op["c"], op["s"])
+            elif op["o"] == "loft":
+                self.loft(op["rings"], op["c"], op["s"], tuple(op["fold"]), op.get("ph", 0))
+            elif op["o"] == "lump":
+                self.lump(op["r"], op["p"], op["c"], op["seed"], tuple(op["sc"]), op["amp"], op["d"])
 
     def finish(self):
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces[:])
@@ -250,28 +328,19 @@ def model_reliquary(k):
     k.box((0.7, 0.7, 0.1), (0, 0, 1.39), "slate")                              # eave ring
 
 
+def _recipe(name):
+    with open(os.path.join(REPO_ROOT, "src", "render3d", "recipes", name + ".json")) as fh:
+        return json.load(fh)["ops"]
+
+
 def model_villager(k):
-    k.cyl(0.11, 0.26, (-0.1, 0, 0.13), "boots", segs=5)                        # legs
-    k.cyl(0.11, 0.26, (0.1, 0, 0.13), "boots", segs=5)
-    k.cyl(0.26, 0.38, (0, 0, 0.45), "tunic", segs=6, top_radius=0.2)           # body
-    k.box((0.5, 0.52, 0.06), (0, 0, 0.3), "tunic_trim")                        # belt
-    k.cyl(0.08, 0.26, (-0.3, 0, 0.45), "tunic", segs=5, rot=(0, math.radians(12), 0))   # arms
-    k.cyl(0.08, 0.26, (0.3, 0, 0.45), "tunic", segs=5, rot=(0, math.radians(-12), 0))
-    k.blob(0.38, (0, 0, 0.98), "skin", scale=(1.0, 0.95, 0.92), subdiv=2)      # big chibi head
-    for sx in (-1, 1):
-        k.blob(0.14, (sx * 0.16, -0.33, 1.0), "eye_white", scale=(0.9, 0.45, 1.25))     # wide eyes
-        k.blob(0.085, (sx * 0.16, -0.395, 1.0), "eye_dark", scale=(0.9, 0.45, 1.25))
-        k.blob(0.055, (sx * 0.27, -0.28, 0.86), "cheek", scale=(1, 0.4, 0.6))           # blush
-    k.cyl(0.42, 0.17, (0, 0.04, 1.27), "hair", segs=7, top_radius=0.3)         # hair cap
-    k.box((0.3, 0.08, 0.07), (0, -0.27, 1.24), "hair")                         # fringe
+    """Sculpted chibi: tapered torso, lofted limbs, recessed eye sockets with lids and brows. Source: recipes/villager.json."""
+    k.play(_recipe("villager"))
 
 
 def model_pine_tree(k):
-    k.cyl(0.2, 0.55, (0, 0, 0.275), "bark", segs=6, top_radius=0.15)
-    for i, (r, h, z, c) in enumerate(((0.95, 0.85, 0.85, "leaf_dark"), (0.74, 0.8, 1.3, "leaf_mid"),
-                                      (0.5, 0.75, 1.75, "leaf_hi"))):
-        k.cyl(r, h, (0, 0, z), c, segs=7, rot=(0, 0, i * 0.35), top_radius=0.0)
-    k.box((0.08, 0.08, 0.3), (0, 0, 2.28), "tunic_trim")                       # tiny star-nub, readable at 48px
+    """Root flare, ridged trunk, three drooping scalloped tiers. Source: recipes/pine_tree.json."""
+    k.play(_recipe("pine_tree"))
 
 
 def model_altar(k):
@@ -427,8 +496,8 @@ def model_archway(k):
 MODELS = {
     "cottage":   (model_cottage, 700),
     "reliquary": (model_reliquary, 450),
-    "villager":  (model_villager, 1100),
-    "pine_tree": (model_pine_tree, 220),
+    "villager":  (model_villager, 1700),
+    "pine_tree": (model_pine_tree, 520),
     "altar":     (model_altar, 700),
     "dock":      (model_dock, 600),
     "totem":     (model_totem, 420),
