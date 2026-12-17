@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ATELIER_POS, atelierBuilt, npcHome, npcUnlocked, reliquaryStage, TENT_SPOT } from '../data/unlocks';
+import { buildLids } from './npcDress';
 import { buildAtelier, buildFieldPost } from './campModels';
 import { ITEMS, NPCS } from '../data/catalog';
 import {
@@ -135,7 +136,7 @@ class LabelLayer {
   end(): void { for (const [k, el] of this.els) if (!this.used.has(k)) el.style.display = 'none'; }
 }
 
-interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean; root?: Loc; roam?: { ox: number; oz: number; gx: number; gz: number; wait: number; on: boolean } }
+interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean; root?: Loc; blink?: { next: number; start: number; dur: number; lag: number }; roam?: { ox: number; oz: number; gx: number; gz: number; wait: number; on: boolean } }
 interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh; ring?: THREE.Mesh }
 
 export class World3D {
@@ -482,12 +483,12 @@ export class World3D {
     const vis = VISITOR_BY_ID[def.id];
     let twin: THREE.Object3D | undefined;
     if (def.id === 'wisp') body.add(buildWisp());
-    else body.add(this.inst('villager'), dressUp(def));
+    else body.add(this.inst('villager'), dressUp(def), buildLids());
     body.scale.setScalar(1.1);
     group.add(body);
     if (vis?.twin) {
       twin = new THREE.Group();
-      twin.add(this.inst('villager'), dressUp(def, twinDress(def.id, vis.twin as Dress)));
+      twin.add(this.inst('villager'), dressUp(def, twinDress(def.id, vis.twin as Dress)), buildLids());
       twin.scale.setScalar(1.0);
       body.position.x = -0.42; twin.position.x = 0.42;
       group.add(twin);
@@ -992,6 +993,19 @@ export class World3D {
   }
   private npcHomeOf(id: string): Loc { return (NPCS.find((n) => n.id === id) ?? VISITOR_BY_ID[id]).homeLocation; }
   private noteT = new Map<string, number>();
+  private blinkEyes(a: Actor, t: number, dread01: number): void {
+    const lids = a.body.getObjectByName('lids');
+    if (!lids) return;
+    const b = a.blink ?? (a.blink = { next: t + 1 + (a.seed % 3), start: -9, dur: 0.16, lag: 0 });
+    if (t >= b.next && t - b.start > b.dur + b.lag + 0.1) {
+      b.start = t; b.dur = 0.15 + dread01 * 0.5; b.lag = dread01 > 0.5 && Math.random() < 0.5 ? 0.18 * dread01 : 0;
+      b.next = t + 2.2 + Math.random() * 3.5 + (dread01 > 0.5 ? Math.random() * 3 : 0);
+    }
+    const close = (u: number): number => { const x = u / b.dur; return x < 0 || x > 1 ? 0 : Math.sin(x * Math.PI); };
+    const l = lids.getObjectByName('lidL'), r = lids.getObjectByName('lidR');
+    if (l) { l.scale.y = Math.max(0.001, close(t - b.start)); l.visible = l.scale.y > 0.01; }
+    if (r) { r.scale.y = Math.max(0.001, close(t - b.start - b.lag)); r.visible = r.scale.y > 0.01; }
+  }
   /** Wander offset around an NPC's spot. Returns the effective spot (base + offset). */
   private roamTarget(a: Actor, id: string, base: { x: number; z: number; kind: string; face: number }, vis: unknown, rc: RenderContext, dt: number, t: number): { x: number; z: number; kind: string; face: number } {
     const w = a.roam ?? (a.roam = { ox: 0, oz: 0, gx: 0, gz: 0, wait: 1 + (a.seed % 3), on: false });
@@ -1075,6 +1089,8 @@ export class World3D {
       }
       if (a.wisp) { y = 0.35 + Math.sin(t * 1.3 + a.seed) * 0.14; rx = 0; rz = Math.sin(t * 0.8) * 0.06; }
       if (def.id === 'gideon' && performanceOn(state.minuteOfDay) && !moving) { rz = Math.sin(t * 3.2 + a.seed) * 0.16; y += Math.abs(Math.sin(t * 3.2)) * 0.03; }
+      // blinking: quick and together at low Dread; slower, with one eye lagging, as Dread rises
+      this.blinkEyes(a, t, state.dread / 100);
       // breathing: a slow chest swell, a little stronger while paused
       const br = Math.sin(t * 1.7 + a.seed);
       a.body.position.y = y; a.body.rotation.x = rx; a.body.rotation.z = rz; a.body.scale.set(1.1 * (1 + br * 0.006), 1.1 * sy * (1 + br * 0.014), 1.1 * (1 + br * 0.006));

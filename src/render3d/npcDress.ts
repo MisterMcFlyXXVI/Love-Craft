@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { Kit, Tone } from './proceduralModels';
 import { VISITORS } from '../data/visitors';
 import type { NpcDef } from '../types';
@@ -125,4 +125,15 @@ export function dressUp(def: NpcDef, override?: Dress): THREE.Object3D {
     k.tube([[x, 0.45, z, 0.05], [x * 1.25, 0.28, z * 1.2, 0.04], [x * 1.1 + 0.08, 0.14, z * 1.4, 0.028], [x * 1.4 + 0.12, 0.03, z * 1.6, 0.012]], dark, 4);
   }
   return k.build();
+}
+
+/** Pass 12: two skin-coloured eyelids that sit just in front of the eyeballs; scaling them in Y from ~0 to 1 closes the eye (blink). */
+export function buildLids(): THREE.Group {
+  const g = new THREE.Group(); g.name = 'lids';
+  for (const s of [-1, 1]) {
+    const lid = new Kit(false).lump(0.13, [0, 0, 0], T('#f3c9a1'), 3 + s, [1.0, 1.05, 0.85], 0.03, 1).build();
+    lid.position.set(s * 0.155, 1.1, 0.345); lid.scale.y = 0.001; lid.name = s < 0 ? 'lidL' : 'lidR';
+    g.add(lid);
+  }
+  return g;
 }
