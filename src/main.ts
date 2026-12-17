@@ -1,8 +1,10 @@
 import './ui/style.css';
+import './ui/acnhUi.css';
+import { createToolWheel } from './ui/toolWheel';
 import { soundEngine } from './audio/soundEngine';
 import { ITEMS, RECIPES } from './data/catalog';
 import { RECIPE_TABS, rollBugDrops, rollFishDrops } from './data/craftCatalog';
-import { AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
+import { ownsTool, AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
 import { LANDMARKS, NODES, sectorAt, WorldNode } from './data/worldMap';
 import { ARCHETYPE_LABEL, errandFor, giftLevel, GIFT_AFFINITY, greetingFor, MILESTONES, moodOf, MOOD_LABEL, PROFILES, spotOf } from './data/villagers';
 import { GATE_HINT, TENT_SPOT, newMilestones, npcHome, reliquaryStage, villagersActive, visitorUnlocked } from './data/unlocks';
@@ -287,17 +289,25 @@ const barkNext: Record<string, number> = {};
 let barkCount = 0;
 let barkScan = 0;
 let unlockTick = 0;
+const FISH_WATCH = ['Anything biting?', 'Patience. The water decides.', 'Mind the line, friend.', 'Good spot, that.', 'Shh... I think something looked up.'];
+const FISH_WATCH_DREAD = ['Something is watching the bobber back.', 'Do not reel in what looks at you.', 'The line is too still. Please stop.'];
 function updateBarks(dt: number): void {
   for (const id of Object.keys(barks)) if (timeSec > (barkUntil[id] ?? 0)) delete barks[id];
   barkScan -= dt;
   if (barkScan > 0) return;
   barkScan = 1.2;
-  if (state.location !== 'peninsula' || activeModal || activeDialogueNpcId || fishing.active || Object.keys(barks).length) return;
+  if (state.location !== 'peninsula' || activeModal || activeDialogueNpcId || Object.keys(barks).length) return;
   for (const def of liveNpcs()) {
     if (npcHome(state, def) !== 'peninsula') continue;
     const a = npcSpot(def);
     const d = Math.hypot(state.playerX - a.x, state.playerY - a.z);
     if (d > 4.8 || d < 1.2 || timeSec < (barkNext[def.id] ?? 0)) continue;
+    if (fishing.active && fishing.phase !== 'casting') {
+      // somebody watching you fish: a quiet remark, rarer
+      const line = state.dread >= 60 ? FISH_WATCH_DREAD[barkCount++ % FISH_WATCH_DREAD.length] : FISH_WATCH[barkCount++ % FISH_WATCH.length];
+      barks[def.id] = line; barkUntil[def.id] = timeSec + 5.5; barkNext[def.id] = timeSec + 70 + Math.random() * 40;
+      return;
+    }
     const arch = PROFILES[def.id]?.archetype ?? (VISITOR_BY_ID[def.id] as { archetype?: string } | undefined)?.archetype;
     barks[def.id] = barkFor({ archetype: arch, weather: currentWeather().kind, tide: currentTide().level, phase: getTimePhase(state.minuteOfDay), dread: state.dread, n: barkCount++ + def.id.length });
     barkUntil[def.id] = timeSec + 6.5;
@@ -399,7 +409,8 @@ window.addEventListener('keydown', (e) => {
   keys.add(k);
 
   if (k === 'escape') {
-    if (activeModal) closeModal();
+    if (toolWheel?.isOpen()) toolWheel.close();
+    else if (activeModal) closeModal();
     else if (activeDialogueNpcId) closeDialogue();
     else if (placementItemId) cancelPlacement();
     else if (fishing.active) sim.cancel();
@@ -413,6 +424,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (k === 'q' || k === 'tab') { e.preventDefault(); toolWheel?.toggle(); return; }
+  if (toolWheel?.isOpen()) return;
   if (k === '1') selectTool('hand');
   else if (k === '2') selectTool('net');
   else if (k === '3') selectTool('rod');
@@ -562,15 +575,42 @@ function refreshToolButtons(): void {
   set('tool-axe', t.axe, '6 Axe');
   const net = document.querySelector<HTMLButtonElement>('.tool-btn[data-tool="net"]');
   if (net) net.textContent = `2 Net ${ROMAN[t.net]}`;
+  toolWheel?.refresh();
   if ((state.activeTool === 'shovel' && t.shovel < 0) || (state.activeTool === 'axe' && t.axe < 0)) selectTool('hand');
 }
 
+let toolWheel: ReturnType<typeof createToolWheel> | null = null;
+function wheelItems(): Array<{ id: string; label: string; tier?: string; key?: string; passive?: boolean; note?: string }> {
+  const t = ownedToolTiers();
+  const out: Array<{ id: string; label: string; tier?: string; key?: string; passive?: boolean; note?: string }> = [
+    { id: 'hand', label: 'Hand', key: '1', note: 'Pick, talk, stash' },
+    { id: 'net', label: 'Net', tier: ROMAN[t.net], key: '2', note: 'Catch critters' },
+    { id: 'rod', label: 'Rod', tier: ROMAN[state.rodTier], key: '3', note: 'Cast at water' },
+    { id: 'lantern', label: 'Lantern', key: '4', note: 'Light the dark' },
+  ];
+  if (t.shovel >= 0) out.push({ id: 'shovel', label: 'Spade', tier: ROMAN[t.shovel], key: '5', note: 'Dig mounds' });
+  if (t.axe >= 0) out.push({ id: 'axe', label: 'Axe', tier: ROMAN[t.axe], key: '6', note: 'Fell pines, clear brush' });
+  if (ownsTool(state, 'vaulting_pole')) out.push({ id: 'pole', label: 'Vaulting Pole', passive: true, note: 'Used at a channel (E)' });
+  if (ownsTool(state, 'ladder')) out.push({ id: 'ladder', label: 'Ladder', passive: true, note: 'Used at a bracketed ledge (E)' });
+  return out;
+}
+function initToolWheel(): void {
+  const host = document.getElementById('game-shell') ?? document.body;
+  toolWheel = createToolWheel(host, hudBottom, {
+    items: wheelItems,
+    active: () => state.activeTool,
+    select: (id) => { if (id === 'pole' || id === 'ladder') showToast(id === 'pole' ? 'The Vaulting Pole is carried: face a tidal channel and press E.' : 'The Ladder is carried: face a bracketed ledge and press E.'); else selectTool(id as ToolId); },
+  });
+}
+
+initToolWheel();
 function selectTool(tool: ToolId): void {
   if ((tool === 'shovel' && toolTier(state, 'shovel') < 0) || (tool === 'axe' && toolTier(state, 'axe') < 0)) {
     showToast(tool === 'shovel' ? 'No spade yet. Craft one at the Workbench (Tools & Gear).' : 'No axe yet. Craft one at the Workbench (Tools & Gear).');
     return;
   }
   state.activeTool = tool;
+  toolWheel?.refresh();
   if (fishing.active && tool !== 'rod') {
     sim.cancel();
   }
@@ -2245,6 +2285,7 @@ function updateHud(): void {
   }
   if (!prompt && !seatedOn && !placementItemId && !fishing.active && !activeModal && !activeDialogueNpcId) prompt = gatherPrompt();
   stashBtn.style.display = near && !seatedOn ? 'inline-block' : 'none';
+  if (prompt.startsWith('Press E / Click to')) prompt = ''; // the proximity cue over the target already says this
   contextPromptEl.style.display = prompt ? 'block' : 'none';
   contextPromptEl.textContent = prompt;
 
@@ -2514,7 +2555,7 @@ function tick(now: number): void {
       barks,
     };
     world.render(rc, vw, vh);
-    if (started && (hazeTick += 1) % 6 === 0) { shellEl.style.setProperty('--sky', world.skyHex); shellEl.style.setProperty('--haze', String(world.skyHaze)); }
+    if (started && (hazeTick += 1) % 6 === 0) { shellEl.style.setProperty('--sky', world.skyHex); shellEl.style.setProperty('--haze', String(world.skyHaze)); shellEl.style.setProperty('--dread', String(state.dread / 100)); }
     if (started && !readyPublished) {
       readyPublished = true;
       // Contract with scripts/verify_3d.mjs: set once the first real 3D frame of the game has been drawn.
@@ -2567,6 +2608,7 @@ requestAnimationFrame(tick);
       state.playerY = py ?? INTERIOR_EXIT_POS.ty - 1.5;
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
+    if (q.has('wheel')) window.setTimeout(() => toolWheel?.toggle(), 400);
     if (q.has('unlock')) {
       const u = String(q.get('unlock'));
       state.unlocks.legacy = u === 'all';

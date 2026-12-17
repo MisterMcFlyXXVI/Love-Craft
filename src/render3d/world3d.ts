@@ -21,7 +21,7 @@ import {
   isTileWalkable,
 } from '../state/gameState';
 import { NODES } from '../data/worldMap';
-import { HOBBY_LABEL, spotOf } from '../data/villagers';
+import { spotOf } from '../data/villagers';
 import { VISITORS, VISITOR_BY_ID, visitorsPresent, visitorSpotFor } from '../data/visitors';
 import { CAUSEWAY_LAMP_TILES, OBELISK_TILE, projectDone } from '../data/projects';
 import { FishSim, SimEvent } from '../state/fishSim';
@@ -136,7 +136,7 @@ class LabelLayer {
   end(): void { for (const [k, el] of this.els) if (!this.used.has(k)) el.style.display = 'none'; }
 }
 
-interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean; root?: Loc; blink?: { next: number; start: number; dur: number; lag: number }; roam?: { ox: number; oz: number; gx: number; gz: number; wait: number; on: boolean } }
+interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean; root?: Loc; glanced?: boolean; nod?: number; blink?: { next: number; start: number; dur: number; lag: number }; roam?: { ox: number; oz: number; gx: number; gz: number; wait: number; on: boolean } }
 interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh; ring?: THREE.Mesh }
 
 export class World3D {
@@ -1012,7 +1012,7 @@ export class World3D {
     const still = !!vis || a.wisp || base.kind !== 'idle' || id === 'mordecai' || (id === 'gideon' && performanceOn(rc.state.minuteOfDay));
     const pdx = rc.state.playerX - (base.x + w.ox), pdz = rc.state.playerY - (base.z + w.oz);
     const pd = Math.hypot(pdx, pdz);
-    if (still || pd < 2.6) { // stop and face the player when approached or talking
+    if (still || pd < 2.6 || (rc.fishing.active && pd < 7.5)) { // stop and face the player when approached or talking
       w.on = false; w.gx = w.ox; w.gz = w.oz; if (still) { w.ox *= 0.9; w.oz *= 0.9; }
       return { ...base, x: base.x + w.ox, z: base.z + w.oz };
     }
@@ -1051,6 +1051,7 @@ export class World3D {
   private updateNpcs(rc: RenderContext, loc: Loc, dt: number, t: number): void {
     const { state } = rc;
     const here = new Set(visitorsPresent(state, state.minuteOfDay).map((v) => v.id));
+    const wxHunch = loc === 'peninsula' && weatherAt(state.day, state.minuteOfDay, getSeason(state), state.dread).kind !== 'clear';
     for (const def of [...NPCS, ...VISITORS]) {
       const a = this.npcActors.get(def.id)!;
       const vis = VISITOR_BY_ID[def.id];
@@ -1073,8 +1074,18 @@ export class World3D {
       a.shadow.position.set(a.x, 0.014, a.z);
       const pdx = state.playerX - a.x, pdz = state.playerY - a.z;
       const near = Math.hypot(pdx, pdz);
-      const want = near < 4.5 ? Math.atan2(pdz, pdx) : moving ? Math.atan2(dz, dx) : sp.face;
-      a.heading = lerpAngle(a.heading, want, 1 - Math.exp(-dt * 5));
+      // awareness: glance at you as you come close (with a small nod), watch you fish, and shy away when Dread is high
+      const dread01 = state.dread / 100;
+      const watching = rc.fishing.active && near < 7.5;
+      const toward = Math.atan2(pdz, pdx);
+      const averting = dread01 > 0.65 && near < 3.4 && !a.wisp;
+      let want = near < 4.5 || watching ? toward : moving ? Math.atan2(dz, dx) : sp.face;
+      if (averting) want = toward + Math.PI * 0.72;
+      const inGlance = near < 3.2 && !averting;
+      if (inGlance && !a.glanced) { a.glanced = true; a.nod = 0.7; }
+      else if (near > 4.4) a.glanced = false;
+      a.nod = Math.max(0, (a.nod ?? 0) - dt);
+      a.heading = lerpAngle(a.heading, want, 1 - Math.exp(-dt * (averting ? 2.2 : 5)));
       a.body.rotation.y = faceY(a.heading);
       // idle hobbies: each reads from silhouette alone (sit, bow, sway, lean, pace)
       let y = moving ? Math.abs(Math.sin(t * 9 + a.seed)) * 0.06 : Math.sin(t * 1.6 + a.seed) * 0.01;
@@ -1091,6 +1102,11 @@ export class World3D {
       if (def.id === 'gideon' && performanceOn(state.minuteOfDay) && !moving) { rz = Math.sin(t * 3.2 + a.seed) * 0.16; y += Math.abs(Math.sin(t * 3.2)) * 0.03; }
       // blinking: quick and together at low Dread; slower, with one eye lagging, as Dread rises
       this.blinkEyes(a, t, state.dread / 100);
+      // awareness body language
+      if (a.nod && a.nod > 0) rx += Math.sin((a.nod / 0.7) * Math.PI) * 0.16;
+      if (watching && !moving) { rx += 0.06 + Math.sin(t * 0.7 + a.seed) * 0.02; }
+      if (averting) rz += Math.sin(t * 14 + a.seed) * 0.03 * dread01;
+      if (wxHunch && !moving && sp.kind === 'idle') rx += 0.07;
       // breathing: a slow chest swell, a little stronger while paused
       const br = Math.sin(t * 1.7 + a.seed);
       a.body.position.y = y; a.body.rotation.x = rx; a.body.rotation.z = rz; a.body.scale.set(1.1 * (1 + br * 0.006), 1.1 * sy * (1 + br * 0.014), 1.1 * (1 + br * 0.006));
@@ -1228,26 +1244,32 @@ export class World3D {
     if (body) body.position.y = 0.04 + pulse * 0.03;
   }
 
+  private readonly touchUi = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  /** Pass 13: a clean world. No standing nameplates: one small cue appears for the single nearest thing you can act on, and idle barks float as plain speech. */
   private updateLabels(rc: RenderContext, loc: Loc): void {
     const { state } = rc;
     this.labels.begin();
     const pv = new THREE.Vector3();
     const hereNow = new Set(visitorsPresent(state, state.minuteOfDay).map((v) => v.id));
+    const key = this.touchUi ? 'ACT' : 'E';
+    let best: { id: string; verb: string; sub: string; x: number; y: number; z: number; score: number } | null = null;
+    const consider = (id: string, verb: string, sub: string, x: number, y: number, z: number, d: number, r: number): void => {
+      if (d > r) return;
+      const score = d / r;
+      if (!best || score < best.score) best = { id, verb, sub, x, y, z, score };
+    };
     for (const def of [...NPCS, ...VISITORS]) {
       if (npcHome(state, def) !== loc) continue;
       const vis = VISITOR_BY_ID[def.id];
       if (vis ? !hereNow.has(def.id) : !npcUnlocked(state, def.id)) continue;
       const a = this.npcActors.get(def.id)!;
       const d = Math.hypot(state.playerX - a.x, state.playerY - a.z);
-      if (d > 6.5) continue;
-      const s = this.screenOf(pv.set(a.x, vis?.stall ? 3.0 : 1.95, a.z));
-      if (!s.ok) continue;
-      const rt = state.npcs[def.id];
-      const kind = vis ? 'visitor' : spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay).kind;
-      const perf = def.id === 'gideon' && performanceOn(state.minuteOfDay);
       const bark = rc.barks?.[def.id];
-      const sub = bark ? `<em class="bark">“${bark}”</em>` : d < 2.0 ? '<i>E · Talk</i>' : vis ? `<em>${vis.role}</em>` : perf ? '<em>Performing ♪</em>' : kind !== 'idle' && kind !== 'visitor' ? `<em>${HOBBY_LABEL[kind]}</em>` : '';
-      this.labels.show(`npc-${def.id}`, `<b>${def.name}</b>${sub}`, d < 2.0 ? 'near' : '', s.x, s.y);
+      if (bark && d <= 6.5) {
+        const s = this.screenOf(pv.set(a.x, vis?.stall ? 3.0 : 1.95, a.z));
+        if (s.ok) this.labels.show(`bark-${def.id}`, `<em class="bark">“${bark}”</em>`, 'speech', s.x, s.y);
+      }
+      consider(`npc-${def.id}`, 'Talk', def.name, a.x, vis?.stall ? 3.0 : 1.95, a.z, d, 2.0);
     }
     const spots: Array<{ key: string; text: string; x: number; z: number; r: number; y: number; show: boolean; hint?: string }> = [
       { key: 'door-sanctum', text: 'Sanctum', x: SANCTUM_DOOR.tx + 0.5, z: SANCTUM_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
@@ -1266,30 +1288,29 @@ export class World3D {
       ...ROOM_SPOTS.map((sp) => ({ key: `spot-${sp.id}`, text: sp.label, x: sp.tx + 0.5, z: sp.ty + 0.5, r: 2.2, y: 1.2, show: loc === 'sanctum' && roomUnlocked(state.manorTier, sp.room) })),
       { key: 'cot', text: 'Rest', x: SANCTUM_REST_POS.tx + 0.5, z: SANCTUM_REST_POS.ty + 0.5, r: 2.4, y: 1.1, show: loc === 'sanctum' },
     ];
+    const VERB: Record<string, string> = { 'door-sanctum': 'Enter', 'door-reliquary': 'Enter', workbench: 'Craft', exit: 'Leave', 'g-exit': 'Ascend', 'g-altar': 'Inspect', cot: 'Rest' };
     for (const sp of spots) {
       if (!sp.show) continue;
       const d = Math.hypot(state.playerX - sp.x, state.playerY - sp.z);
-      if (d > sp.r) continue;
-      const s = this.screenOf(pv.set(sp.x, sp.y, sp.z));
-      if (s.ok) this.labels.show(sp.key, `<b>${sp.text}</b>${sp.hint === '' ? '' : '<i>E</i>'}`, 'prompt near', s.x, s.y);
+      const verb = VERB[sp.key] ?? (sp.key.startsWith('ex-') ? 'Inspect' : sp.key.startsWith('door-') ? (sp.hint === '' ? 'Pass' : 'Locked') : 'Use');
+      consider(sp.key, verb, sp.text, sp.x, sp.y, sp.z, d, Math.min(sp.r, 2.1));
     }
     if (loc === 'grotto') {
       for (const nd of GROTTO_NODES) {
         if (!nodeUpG(state, nd)) continue;
-        const d = Math.hypot(state.playerX - (nd.tx + 0.5), state.playerY - (nd.ty + 0.5));
-        if (d > 2.1) continue;
-        const s = this.screenOf(pv.set(nd.tx + 0.5, 0.9, nd.ty + 0.5));
-        if (s.ok) this.labels.show(`gn-${nd.id}`, `<b>${NODE_LABEL[nd.kind]}</b><i>E · Gather</i>`, 'prompt', s.x, s.y);
+        consider(`gn-${nd.id}`, 'Gather', NODE_LABEL[nd.kind], nd.tx + 0.5, 0.9, nd.ty + 0.5, Math.hypot(state.playerX - (nd.tx + 0.5), state.playerY - (nd.ty + 0.5)), 2.1);
       }
     }
     // forage / bug prompts when within reach
     if (loc === 'peninsula') {
       for (const pk of rc.pickups) {
-        const d = Math.hypot(state.playerX - (pk.tx + 0.5), state.playerY - (pk.ty + 0.5));
-        if (d > 2.1) continue;
-        const s = this.screenOf(pv.set(pk.tx + 0.5, 0.9, pk.ty + 0.5));
-        if (s.ok) this.labels.show(`pk-${pk.uid}`, `<b>${ITEMS[pk.itemId]?.name ?? pk.itemId}</b><i>${pk.kind === 'bug' ? 'Net · E' : 'E · Gather'}</i>`, 'prompt', s.x, s.y);
+        consider(`pk-${pk.uid}`, pk.kind === 'bug' ? 'Net' : 'Gather', ITEMS[pk.itemId]?.name ?? pk.itemId, pk.tx + 0.5, 0.9, pk.ty + 0.5, Math.hypot(state.playerX - (pk.tx + 0.5), state.playerY - (pk.ty + 0.5)), 2.1);
       }
+    }
+    const c = best as { id: string; verb: string; sub: string; x: number; y: number; z: number } | null;
+    if (c) {
+      const sc = this.screenOf(pv.set(c.x, c.y, c.z));
+      if (sc.ok) this.labels.show(`cue-${c.id}`, `<span class="cue-key">${key}</span><b>${c.verb}</b><i>${c.sub}</i>`, 'cue', sc.x, sc.y);
     }
     this.labels.end();
   }

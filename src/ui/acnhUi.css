@@ -1,0 +1,98 @@
+/* Pass 13: ACNH-creepy UI. Weathered bone + wet slate, stitched edges, rounded tactile cards; Dread bleaches the accents (--dread 0..1). */
+:root {
+  --paper: #e4d9bb; --paper-2: #cfc29d; --ink: #2a2218;
+  --slate: #1c2327; --slate-2: #141a1d; --stitch: #b89a4a; --verd: #6f9a8c;
+}
+.game-shell { --dread: 0; --acc: color-mix(in srgb, #c2a24e calc((1 - var(--dread)) * 100%), #8a9560); }
+
+/* ---- Clean world: single proximity cue, speech bubbles, no standing nameplates ---- */
+.gc-label.cue {
+  display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border-radius: 999px;
+  background: rgba(20, 26, 29, 0.92); border: 1.5px solid var(--acc); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5), inset 0 0 0 2px rgba(0, 0, 0, 0.25);
+  font-size: 0.7rem; margin-top: -6px;
+}
+.gc-label.cue .cue-key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px; background: var(--paper); color: var(--ink); font: 700 0.62rem/1 Georgia, serif; border: 1px solid #8a7a4a; }
+.gc-label.cue b { display: inline; color: #fff3cf; font-size: 0.72rem; }
+.gc-label.cue i { display: inline; color: #b9c9c2; font-size: 0.62rem; opacity: 0.85; }
+.gc-label.cue i::before { content: '· '; }
+.gc-label.speech { background: var(--paper); color: var(--ink); border: 1.5px solid #8a7a4a; border-radius: 12px; max-width: 150px; white-space: normal; padding: 4px 9px; text-shadow: none; margin-top: -4px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+.gc-label.speech em { font-style: italic; font-size: 0.62rem; line-height: 1.2; }
+.gc-label.speech::after { content: ''; position: absolute; left: 50%; bottom: -6px; width: 9px; height: 9px; margin-left: -4px; background: var(--paper); border-right: 1.5px solid #8a7a4a; border-bottom: 1.5px solid #8a7a4a; transform: rotate(45deg); }
+
+/* ---- Tool chip + popup wheel ---- */
+.hud-bottom { background: none !important; border: none !important; padding: 0 !important; box-shadow: none; align-items: center; gap: 6px; bottom: 10px; }
+.hud-bottom .tool-btn[data-tool] { display: none !important; }
+.tool-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px 0 9px; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(180deg, #2a3338, var(--slate-2)); color: var(--paper); border: 2px solid var(--acc);
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(0, 0, 0, 0.3); font: 600 0.72rem Georgia, serif; pointer-events: auto;
+}
+.tool-chip svg { flex: none; }
+.tool-chip kbd { font: 700 0.55rem Georgia, serif; padding: 1px 5px; border-radius: 6px; background: var(--paper); color: var(--ink); }
+.tool-chip:active { transform: translateY(1px); }
+.hud-bottom .tool-btn:not([data-tool]) { border-radius: 999px; background: var(--slate); border-color: var(--acc); padding: 7px 12px; }
+
+.tool-wheel-layer { position: absolute; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: radial-gradient(circle, rgba(6, 9, 10, 0.55), rgba(6, 9, 10, 0.18) 70%); }
+.tool-wheel { position: relative; width: min(78vmin, 340px); height: min(78vmin, 340px); transform: scale(0.35) rotate(-28deg); opacity: 0; transition: transform 0.2s cubic-bezier(0.2, 1.4, 0.4, 1), opacity 0.14s; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.7)); }
+.tool-wheel.open { transform: none; opacity: 1; }
+.tool-wheel svg { width: 100%; height: 100%; overflow: visible; }
+.tool-wheel .wedge path { fill: #243035; stroke: var(--acc); stroke-width: 1.4; stroke-dasharray: 3 2; cursor: pointer; transition: fill 0.12s; }
+.tool-wheel .wedge { color: var(--paper); cursor: pointer; }
+.tool-wheel .wedge text { font: 700 7px Georgia, serif; fill: #a8b5ad; pointer-events: none; }
+.tool-wheel .wedge .ico { pointer-events: none; }
+.tool-wheel .wedge.hi path { fill: #3a4a44; }
+.tool-wheel .wedge.active path { fill: #5b4d27; stroke-dasharray: none; stroke-width: 2.2; }
+.tool-wheel .wedge.active { color: #fff3cf; }
+.tool-wheel .wedge.passive { opacity: 0.7; }
+.tool-wheel .hub { fill: var(--paper); stroke: #8a7a4a; stroke-width: 2; }
+.tool-wheel .hub-read { position: absolute; left: 50%; top: 50%; width: 31%; transform: translate(-50%, -50%); text-align: center; color: var(--ink); pointer-events: none; line-height: 1.1; }
+.tool-wheel .hub-read b { display: block; font-size: clamp(0.62rem, 2.4vmin, 0.9rem); }
+.tool-wheel .hub-read i { display: block; font-style: normal; font-size: clamp(0.5rem, 1.8vmin, 0.7rem); color: #6b5a2c; }
+.tool-wheel .hub-read small { display: block; font-size: clamp(0.44rem, 1.5vmin, 0.6rem); opacity: 0.75; margin-top: 2px; }
+
+/* ---- HUD pill and dock ---- */
+.hud-pill { border-radius: 14px; background: linear-gradient(180deg, rgba(30, 38, 42, 0.94), rgba(18, 23, 26, 0.95)); border: 2px solid var(--acc); box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45), inset 0 0 0 3px rgba(0, 0, 0, 0.28), inset 0 0 0 4px rgba(184, 154, 74, 0.2); }
+.hud-actions .eldritch-btn { border-radius: 999px; background: linear-gradient(180deg, #2c363b, #181e21); border: 1.5px solid var(--acc); padding: 5px 12px; font-size: 0.74rem; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }
+.hud-actions .eldritch-btn:hover:not(:disabled) { background: #3a463f; border-color: #fff3cf; }
+.meter-bar { border-radius: 4px; border-color: rgba(184, 154, 74, 0.5); overflow: hidden; }
+.context-prompt { border-radius: 999px; border: 1.5px solid var(--acc); padding: 3px 12px; background: rgba(20, 26, 29, 0.9); bottom: 56px; }
+.toast-banner { border-radius: 12px; border: 1.5px solid var(--acc); background: rgba(24, 30, 33, 0.95); }
+
+/* ---- Menus: slate frame, stitched inner seam, ribbon titles, folder tabs, cards with badge strips ---- */
+.modal-panel { border-radius: 16px; border: 3px solid var(--acc); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.85), inset 0 0 0 4px rgba(0, 0, 0, 0.35), inset 0 0 0 5px rgba(184, 154, 74, 0.35); background-color: #1b2125; }
+.modal-header { background: transparent; border-bottom: 2px dashed rgba(184, 154, 74, 0.4); }
+.modal-header h2 { display: inline-block; background: var(--paper); color: var(--ink); padding: 3px 16px 4px; border-radius: 6px 6px 6px 6px; font-size: 0.95rem; letter-spacing: 0.05em; border: 1.5px solid #8a7a4a; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4); position: relative; }
+.modal-header h2::before, .modal-header h2::after { content: ''; position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -4px; background: var(--paper-2); border: 1.5px solid #8a7a4a; transform: rotate(45deg); }
+.modal-header h2::before { left: -5px; } .modal-header h2::after { right: -5px; }
+.modal-header .eldritch-btn { border-radius: 999px; padding: 4px 12px; font-size: 0.7rem; }
+.guide-tabs, .craft-tabs { background: transparent; display: flex; gap: 4px; flex-wrap: wrap; }
+.chip-btn { border-radius: 10px 10px 4px 4px; background: #232c30; border: 1.5px solid #5a5238; color: var(--paper); padding: 3px 11px; }
+.chip-btn.on { background: var(--paper); color: var(--ink); border-color: #8a7a4a; font-weight: 700; }
+.card-tile { position: relative; border-radius: 10px; background: linear-gradient(180deg, #263035, #1d2529); border: 1.5px solid #4a5148; padding: 8px 8px 8px 14px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4); }
+.card-tile::before { content: ''; position: absolute; left: 4px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: repeating-linear-gradient(180deg, var(--acc) 0 5px, transparent 5px 8px); opacity: 0.7; }
+.card-tile.ready { border-color: var(--verd); }
+.card-tile.locked { opacity: 0.6; }
+.card-tile strong { color: #fff3cf; }
+button.eldritch-btn { border-radius: 999px; background: linear-gradient(180deg, #2c363b, #181e21); border: 1.5px solid var(--acc); }
+button.eldritch-btn.primary { background: linear-gradient(180deg, #6d3a27, #3b1c13); border-color: #c98a62; }
+.tool-btn { border-radius: 999px; }
+
+/* ---- Dialogue: name ribbon and softer frame ---- */
+.dialogue-box { border-radius: 16px; border: 3px solid var(--acc); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.85), inset 0 0 0 4px rgba(0, 0, 0, 0.35), inset 0 0 0 5px rgba(184, 154, 74, 0.3); background: linear-gradient(180deg, rgba(30, 38, 42, 0.97), rgba(17, 22, 25, 0.98)); }
+.dialogue-speaker { display: inline-block; align-self: flex-start; background: var(--paper); color: var(--ink); padding: 1px 12px 2px; border-radius: 8px; font-size: 0.82rem; border: 1.5px solid #8a7a4a; margin-bottom: 4px; }
+.portrait-frame { border-radius: 12px; border: 2px solid var(--acc); }
+.dialogue-choices .eldritch-btn { padding: 4px 11px; font-size: 0.74rem; }
+
+@media (max-height: 400px) and (orientation: landscape) {
+  .tool-chip { height: 28px; padding: 0 9px 0 7px; font-size: 0.58rem; gap: 4px; }
+  .tool-chip svg { width: 16px; height: 16px; }
+  .tool-chip kbd { display: none; }
+  .tool-wheel { width: min(86vh, 300px); height: min(86vh, 300px); }
+  .gc-label.cue { padding: 1px 7px 1px 3px; font-size: 0.58rem; gap: 4px; }
+  .gc-label.cue .cue-key { min-width: 15px; height: 15px; font-size: 0.5rem; }
+  .gc-label.cue b { font-size: 0.6rem; } .gc-label.cue i { font-size: 0.52rem; }
+  .gc-label.speech { max-width: 110px; padding: 2px 6px; } .gc-label.speech em { font-size: 0.52rem; }
+  .hud-actions .eldritch-btn { padding: 1px 8px; }
+  .modal-header h2 { font-size: 0.8rem; padding: 1px 12px; }
+  .dialogue-speaker { font-size: 0.7rem; }
+}

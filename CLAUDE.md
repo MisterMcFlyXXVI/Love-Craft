@@ -218,3 +218,11 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   Kit organic primitives: `tube/loft/lump/bevbox`; `new Kit()` auto-bevels boxes, baked-twin builders must use `new Kit(false)`.
 - `npcDress.ts` dresses each NPC (hats/robes + `kin`: deep-one fins, cephalopod mantle, carapace plates, dreamlands mantle, bioluminescent `glow`). Trees (`orchardModels.ts`), puddles (`terrain.ts poolGeo`) and beach pickups (`propModels.ts`) are sculpted.
 - Roaming: `world3d.roamTarget` (idle villagers amble <=1.7 tiles around their spot, collision-safe, stop and face the player when approached). Camera `W` widened; Reliquary moved to x21.5.
+
+## Clean world, tool wheel & ACNH-creepy UI (Pass 13)
+- **No standing nameplates.** `world3d.updateLabels` shows exactly one small `.gc-label.cue` ([E] or ACT on touch + verb + target: Talk, Enter, Craft, Gather, Net, Inspect, Use, Rest) for the nearest actionable thing within reach; barks are plain `.speech` bubbles with no name.
+  The old "Press E / Click to ..." context prompt is suppressed (the cue says it). Identity comes from silhouettes, kin traits, stalls and buildings.
+- **NPC awareness** (`updateNpcs`): a small nod when you come within ~3 tiles, turn and lean to watch while you fish (roaming pauses, `FISH_WATCH` barks in `main.updateBarks`), a hunch in rain/storm, and at Dread > 65 they turn away and shiver.
+- **Tool wheel** (`ui/toolWheel.ts`): a round chip (`#tool-chip`, left of the placement buttons) shows the active tool; Q / Tab / tap pops an SVG radial wheel (hover/arrows/click to select, Esc closes). Passive Vaulting Pole / Ladder wedges appear when owned.
+  The old hotbar buttons stay in the DOM (hidden by CSS) so `selectTool` and number keys 1-6 are unchanged. Hook: `&wheel=1`.
+- **UI skin** (`ui/acnhUi.css`, loaded after `style.css`): slate frame + stitched seam, bone ribbon titles, folder tabs, striped-badge cards, pill buttons; accent colour shifts with `--dread` (set by `main.ts` from `state.dread`).
