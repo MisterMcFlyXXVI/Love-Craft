@@ -126,8 +126,17 @@ function cellarFurniture(): THREE.Object3D[] {
   return out;
 }
 
+/** Pass 11: the Storage chest against the Hall's north wall (tile 5,2). */
+function hallFurniture(): THREE.Object3D[] {
+  const k = new Kit();
+  k.box([1.0, 0.55, 0.62], [5.5, 0.275, 2.55], '#6a4528').box([1.06, 0.07, 0.68], [5.5, 0.1, 2.55], '#3a2616').box([1.06, 0.07, 0.68], [5.5, 0.5, 2.55], '#3a2616')
+    .cyl(0.31, 1.0, [5.5, 0.62, 2.55], '#7a5230', 8, 0.31, [0, 0, Math.PI / 2])
+    .box([0.1, 0.62, 0.7], [5.1, 0.31, 2.55], '#b89a4a').box([0.1, 0.62, 0.7], [5.9, 0.31, 2.55], '#b89a4a')
+    .box([0.12, 0.16, 0.06], [5.5, 0.48, 2.88], '#d8b45a').blob(0.05, [5.5, 0.48, 2.92], '#f0d890', [1, 1, 0.6], 0);
+  return [mesh(k, 0, 0)];
+}
 const FURNITURE: Record<RoomId, () => THREE.Object3D[]> = {
-  hall: () => [], study: studyFurniture, kitchen: kitchenFurniture, bedchamber: bedFurniture, cellar: cellarFurniture,
+  hall: hallFurniture, study: studyFurniture, kitchen: kitchenFurniture, bedchamber: bedFurniture, cellar: cellarFurniture,
 };
 
 // ---------------------------------------------------------------- doorways

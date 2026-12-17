@@ -194,3 +194,15 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   `SanctumFinishFx` is one instance per room (rect-aware eyes/weeping). Camera frames the current room (centre + 45% follow, `curRoom`); `ROOMS[].mood` eases sun/hemi/tint per room and drives passive Dread/Sanity drift in `main.tickRoom`
   (kitchen/bedchamber soothe, cellar creeps Dread up to 48 and opens wall eyes at Dread 38/52/66). Room banner + fade in `main.enterRoom`.
 - Hooks: `&room=hall|study|kitchen|bedchamber|cellar` (raises the tier as needed, stands you in the room), `&roomfinish=study:floorId:wallId;cellar::wallId`, plus `&tier=0..2`.
+
+## Economy, selling, storage & orchard (Pass 11)
+- **Save v10.** Teeth are Bell-scaled (ACNH). Old balances are multiplied once by `TEETH_MIGRATION_X = 100` in `loadState` (v<10 only; tiers/blueprints already bought are kept). New games start with `START_TEETH = 500`.
+  `src/data/economy.ts` holds `COSTS` (cottage 98,000 / manor 248,000 / incline 48,000 / Grotto seal 150,000 / blueprints 2,500-8,000 / tithe 2,000 / gramophone 2,400 / sapling 400), `fmtT` (comma format, use it for every Teeth display),
+  `nice`/`shopPrice` (old price x24, rounded), `rescaleBaseValues` (forage 50-150, common fish/critters 150-400, uncommon 600-1,800, eldritch/abyssal 2,500-15,000, relics 400-4,000) and `rescaleCraftedValues`, both run in `catalog.ts` before/after `buildTrophies`.
+  Vex/Orin keep 1.5x and Quillon 2x on the new base values; shop prices are derived from `valueTeeth` so buying never beats selling back.
+- **Sell counter**: Pip & Pym's shop has Buy | Sell Items tabs (`ui/storageUi.ts` `renderSellCounter`: category chips, search, sort, Sell 1 / Sell stack / Sell all in view, "Sold ...: +N Teeth" readout, `'coin'` sfx). Tools, worn garments and `piece_*` art are never sellable. The Bag Tithe still works.
+- **Storage chest**: Main Hall tile 5,2 (`FIXTURES` + `ROOM_SPOTS` id `chest`, mesh in `sanctumPlan.ts` `hallFurniture`), modal = shop id `storage`, `save.storage` (itemId -> count, `STORAGE_CAP = 3,000` units). Tools and worn clothes cannot be stored.
+- **Orchard** (`data/orchard.ts`, `render3d/orchardModels.ts`): `sapling_<species>` items are placed props with `prop.tree`; `PlacedProp.plantedDay/harvestDay`. A tree is ripe `TREE_DAYS = 3` real days after planting/last harvest, E (Hand tool) picks 1-3 `fruit_<species>`
+  (native 100T, Veil-Pomegranate 500T; eat from the Bag, gift, or sell). Grass-only, max 24, trees block walking. Three wild starter trees (`wild_tree_*`, always mature) are given to new games and added once to migrating saves where the tiles are free.
+  Pip & Pym stock the three native saplings (3/day each); Quillon offers the exotic one on even days.
+- Hooks: `&teeth=N` `&shop=pip_pym&sell=1` `&shop=storage` `&store=id:n,...` `&give=sapling_pale_fig:2,fruit_brine_plum:5`.

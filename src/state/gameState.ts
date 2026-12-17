@@ -2,6 +2,8 @@ import { ITEMS, NPCS } from '../data/catalog';
 import { carveSectors, NODES, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
 import { isGrottoWalkable } from '../data/grotto';
 import { defaultRoster, normalizeRoster } from '../data/roster';
+import { START_TEETH, TEETH_MIGRATION_X } from '../data/economy';
+import { isTreeProp, starterTreeProps } from '../data/orchard';
 import { defaultSanctum, doorAt, doorOpen, HALL_EXIT_TILE, isFixture, normalizeSanctum, roomAt, roomUnlocked, DOORS } from '../data/sanctumRooms';
 import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import { SEA_SHORE_DEFS } from '../data/contentFauna';
@@ -20,7 +22,7 @@ import {
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
 /** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery; v8 adds the real-time clock anchor. Older saves load fine: every new field has a default. */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 export { getTideLevel };
 
 export type TileKind =
@@ -254,6 +256,7 @@ export function isTileWalkable(
   if (tile === 'deep_water' || tile === 'cliff' || tile === 'channel') return false;
   const brush = BRUSH_AT.get(`${tx},${ty}`);
   if (brush && nodeUp(state, brush)) return false;
+  if (state.placedProps.some((p) => p.location === 'peninsula' && p.tx === tx && p.ty === ty && isTreeProp(p))) return false;
   if (tile === 'bridge_gap' && !state.bridgeUnlocked) return false;
   if (tile === 'incline_gap' && !state.inclineUnlocked) return false;
   if (tile === 'shallow_water' && getTideLevel(state.day, state.minuteOfDay) === 'high') {
@@ -290,6 +293,7 @@ export function canPlaceProp(state: SaveState, loc: SceneLocation, tx: number, t
     return !DOORS.some((d) => (d.axis === 'x' ? Math.abs(tx - d.tx) <= 1 && ty === d.ty : Math.abs(ty - d.ty) <= 1 && tx === d.tx));
   }
   const tile = PENINSULA_GRID[ty][tx];
+  if (state.placedProps.some((p) => p.location === 'peninsula' && p.tx === tx && p.ty === ty && isTreeProp(p))) return false;
   if (tile === 'shallow_water' || tile === 'channel' || tile === 'plank' || tile === 'bridge_gap' || tile === 'incline_gap') return false;
   const nearDoor = (d: { tx: number; ty: number }): boolean => Math.abs(tx - d.tx) <= 1 && ty >= d.ty && ty <= d.ty + 1;
   if (nearDoor(SANCTUM_DOOR) || nearDoor(RELIQUARY_DOOR)) return false;
@@ -330,6 +334,7 @@ export function createInitialState(): SaveState {
     { uid: 'init_lantern_1', itemId: 'sunken_lantern', location: 'peninsula', tx: 16, ty: 12, rotation: 0 },
     { uid: 'init_lantern_2', itemId: 'sunken_lantern', location: 'peninsula', tx: 19, ty: 14, rotation: 0 },
     { uid: 'init_idol_1', itemId: 'sunken_idol', location: 'peninsula', tx: 17, ty: 3, rotation: 0 },
+    ...starterTreeProps(),
     { uid: 'init_chair_1', itemId: 'warped_armchair', location: 'sanctum', tx: 4, ty: 5, rotation: 1, room: 'hall' },
   ];
 
@@ -340,7 +345,7 @@ export function createInitialState(): SaveState {
     sanity: 88,
     dread: 16,
     devotion: 12,
-    teeth: 30,
+    teeth: START_TEETH,
     pearls: 1,
     manorTier: 0,
     bridgeUnlocked: false,
@@ -354,6 +359,7 @@ export function createInitialState(): SaveState {
       sea_glass: 2,
       whalebone: 1,
       sunken_lantern: 1,
+      sapling_brine_plum: 1,
     },
     donations: [],
     placedProps: starterProps,
@@ -374,6 +380,7 @@ export function createInitialState(): SaveState {
     grottoVisits: 0,
     roster: defaultRoster(),
     sanctum: defaultSanctum(),
+    storage: {},
     clock: defaultClock(1),
   };
 }
@@ -381,6 +388,18 @@ export function createInitialState(): SaveState {
 function stampRoom(p: PlacedProp): PlacedProp {
   if (p.location !== 'sanctum') return p;
   return { ...p, room: p.room ?? roomAt(p.tx, p.ty) ?? 'hall' };
+}
+
+/** v9 -> v10: islands without any fruit trees are given the three wild starters (never over a prop or the player). */
+function addWildTrees(props: PlacedProp[], migrating: boolean): PlacedProp[] {
+  if (!migrating || props.some(isTreeProp)) return props;
+  const taken = new Set(props.filter((p) => p.location === 'peninsula').map((p) => `${p.tx},${p.ty}`));
+  return [...props, ...starterTreeProps().filter((t) => !taken.has(`${t.tx},${t.ty}`))];
+}
+function normalizeStorage(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (raw && typeof raw === 'object') for (const [id, n] of Object.entries(raw as Record<string, unknown>)) if (ITEMS[id] && typeof n === 'number' && n >= 1) out[id] = Math.floor(n);
+  return out;
 }
 
 export function loadState(): SaveState {
@@ -395,10 +414,13 @@ export function loadState(): SaveState {
       inventory: { ...base.inventory, ...(parsed.inventory ?? {}) },
       npcs: { ...base.npcs, ...(parsed.npcs ?? {}) },
       // v8 -> v9: every prop already in the single-room Sanctum now belongs to the Main Hall
-      placedProps: Array.isArray(parsed.placedProps) ? parsed.placedProps.map(stampRoom) : base.placedProps,
+      placedProps: Array.isArray(parsed.placedProps) ? addWildTrees(parsed.placedProps.map(stampRoom), (parsed.version ?? 1) < 10) : base.placedProps,
+      storage: normalizeStorage(parsed.storage),
       donations: Array.isArray(parsed.donations) ? parsed.donations : base.donations,
       // v1 -> v2 migration: new fields fall back to their defaults
       version: SAVE_VERSION,
+      // v9 -> v10 migration: Teeth are Bell-scaled (see data/economy.ts), so an older balance is multiplied once
+      teeth: Number.isFinite(parsed.teeth) ? Math.max(0, Math.round((parsed.teeth as number) * ((parsed.version ?? 1) < 10 ? TEETH_MIGRATION_X : 1))) : base.teeth,
       seasonShift: Number.isFinite(parsed.seasonShift) ? (parsed.seasonShift as number) : 0,
       rodTier: parsed.rodTier === 1 || parsed.rodTier === 2 ? parsed.rodTier : 0,
       records: parsed.records && typeof parsed.records === 'object' ? { ...parsed.records } : {},

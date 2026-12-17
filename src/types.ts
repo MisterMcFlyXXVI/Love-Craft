@@ -82,6 +82,8 @@ export interface PropBehavior {
   whisper?: { lines: string[]; range: number; dread: number };
   /** Uniform model scale override. */
   scale?: number;
+  /** Pass 11: a fruit / spore tree species id (data/orchard.ts). */
+  tree?: string;
   /** Flat floor covering: walkable, drawn flat on the ground. */
   rug?: { color: string; trim: string; kind: 'woven' | 'braid' | 'eye' | 'weeping' | 'stripe' | 'diamond' | 'round' };
 }
@@ -115,6 +117,9 @@ export interface PlacedProp {
   rotation: 0 | 1 | 2 | 3;
   /** v9: the Sanctum room a prop belongs to (older saves are stamped 'hall' on load). */
   room?: RoomId;
+  /** v10: orchard trees (see data/orchard.ts). Day planted (-99 = wild, always mature) and day of the last harvest. */
+  plantedDay?: number;
+  harvestDay?: number;
 }
 
 /** v9: per-room Sanctum state. The Main Hall's floor/wall finishes stay in `roster.finish` (migrated as-is). */
@@ -264,6 +269,8 @@ export interface SaveState {
   roster: RosterSave;
   /** v9: Pass 10 - multi-room Sanctum (per-room finishes, visits, daily interactions). */
   sanctum: SanctumSave;
+  /** v10: Sanctum Storage chest (itemId -> count). */
+  storage: Record<string, number>;
   /** v8: real-time clock anchor (see state/clock.ts). */
   clock: ClockSave;
 }

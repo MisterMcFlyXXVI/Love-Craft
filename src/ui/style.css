@@ -691,3 +691,17 @@ button.eldritch-btn:focus-visible, .chip-btn:focus-visible, .tool-btn:focus-visi
   .room-banner b { font-size: 0.66rem; }
   .room-banner span { font-size: 0.52rem; }
 }
+
+/* ---- Pass 11: big Bell-scale Teeth, sell counter, storage chest ---- */
+.hud-wallet { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.shop-purse { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sell-readout { margin: 0 0 6px; padding: 5px 8px; font-size: 0.78rem; color: #b9a98a; border: 1px dashed rgba(217, 164, 61, 0.35); background: rgba(20, 16, 10, 0.55); }
+.sell-readout.on { color: #ffe08a; border-style: solid; border-color: rgba(255, 216, 119, 0.7); }
+.storage-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.storage-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.storage-row > div:first-child { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.storage-row .eldritch-btn { padding: 4px 8px; font-size: 0.72rem; }
+.storage-meter { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 0.74rem; color: #d9c48a; font-variant-numeric: tabular-nums; }
+.storage-bar { flex: 1; height: 8px; border: 1px solid rgba(217, 164, 61, 0.5); background: rgba(20, 16, 10, 0.8); }
+.storage-bar i { display: block; height: 100%; background: linear-gradient(#e0b84a, #a67c22); }
+@media (max-height: 420px) { .storage-row .eldritch-btn { padding: 2px 6px; font-size: 0.64rem; } .sell-readout { font-size: 0.68rem; padding: 3px 6px; } }
