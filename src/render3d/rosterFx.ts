@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FINISH_BY_ID, MOTE_SPOTS, wispNight } from '../data/roster';
 import type { SaveState } from '../types';
 import { applyGcShader } from './gcShader';
+import { finishTexture } from './finishTextures';
 import { Kit, Tone } from './proceduralModels';
 
 /**
@@ -114,11 +115,14 @@ export function buildAccessory(w: WearDef): THREE.Object3D {
 }
 
 // ---------------------------------------------------------------- rugs
-export function buildRug(kind: 'woven' | 'braid' | 'eye' | 'weeping', color: string, trim: string): THREE.Object3D {
+export function buildRug(kind: 'woven' | 'braid' | 'eye' | 'weeping' | 'stripe' | 'diamond' | 'round', color: string, trim: string): THREE.Object3D {
   const g = new THREE.Group();
   const k = new Kit();
-  k.box([0.98, 0.03, 0.98], [0, 0.02, 0], trim as Tone).box([0.86, 0.04, 0.86], [0, 0.03, 0], color as Tone);
+  if (kind !== 'round') k.box([0.98, 0.03, 0.98], [0, 0.02, 0], trim as Tone).box([0.86, 0.04, 0.86], [0, 0.03, 0], color as Tone);
   if (kind === 'woven') for (let i = -1; i <= 1; i++) k.box([0.7, 0.045, 0.08], [0, 0.04, i * 0.24], trim as Tone);
+  if (kind === 'stripe') for (let i = -2; i <= 2; i++) k.box([0.1, 0.045, 0.82], [i * 0.17, 0.04, 0], i % 2 ? trim as Tone : color as Tone);
+  if (kind === 'diamond') { k.box([0.5, 0.045, 0.5], [0, 0.04, 0], trim as Tone, [0, Math.PI / 4, 0]); k.box([0.26, 0.05, 0.26], [0, 0.045, 0], color as Tone, [0, Math.PI / 4, 0]); }
+  if (kind === 'round') k.cyl(0.46, 0.04, [0, 0.025, 0], trim as Tone, 14, 0.46).cyl(0.4, 0.05, [0, 0.03, 0], color as Tone, 14, 0.4).cyl(0.24, 0.055, [0, 0.035, 0], trim as Tone, 14, 0.24).cyl(0.18, 0.06, [0, 0.04, 0], color as Tone, 14, 0.18);
   if (kind === 'braid') k.cyl(0.3, 0.05, [0, 0.03, 0], trim as Tone, 10, 0.3).cyl(0.18, 0.06, [0, 0.03, 0], color as Tone, 10, 0.18);
   g.add(k.build());
   if (kind === 'eye') {
@@ -163,6 +167,9 @@ export class SanctumFinishFx {
   private floor: THREE.Mesh | null = null;
   private walls: THREE.Mesh | null = null;
   private floorDefault = new THREE.Color('#ffffff');
+  private floorMap: THREE.Texture | null = null;
+  private wallMap: THREE.Texture | null = null;
+  private puddles: THREE.Mesh[] = [];
   private wallDefault = new THREE.Color('#c8a07a');
   constructor(private root: THREE.Group, private W: number) { root.add(this.overlay); }
 
@@ -186,9 +193,19 @@ export class SanctumFinishFx {
     const fd = FINISH_BY_ID[finish.floor], wd = FINISH_BY_ID[finish.wall];
     const fm = this.floor?.material as THREE.MeshLambertMaterial | undefined;
     const wm = this.walls?.material as THREE.MeshLambertMaterial | undefined;
-    if (fm) fm.color.copy(fd ? new THREE.Color(fd.color) : this.floorDefault);
-    if (wm) wm.color.copy(wd ? new THREE.Color(wd.color) : this.wallDefault);
-    this.overlay.clear(); this.eyes = []; this.streaks = [];
+    if (fm && !this.floorMap) this.floorMap = fm.map;
+    if (wm && !this.wallMap) this.wallMap = wm.map;
+    // Pass 7: finishes bring their own 64x64 pattern; no finish restores the original plank / cliff texture and tint
+    if (fm) { fm.map = fd ? finishTexture(fd) : this.floorMap; fm.color.copy(fd ? new THREE.Color('#ffffff') : this.floorDefault); fm.needsUpdate = true; }
+    if (wm) { wm.map = wd ? finishTexture(wd) : this.wallMap; wm.color.copy(wd ? new THREE.Color('#ffffff') : this.wallDefault); wm.needsUpdate = true; }
+    this.overlay.clear(); this.eyes = []; this.streaks = []; this.puddles = [];
+    if (fd?.kind === 'weeping') {
+      for (let i = 0; i < 12; i++) {
+        const m = new THREE.Mesh(new THREE.CircleGeometry(0.2 + (i % 3) * 0.1, 8), basic('#9fb8d8', { transparent: true, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+        m.rotation.x = -Math.PI / 2; m.position.set(2.2 + ((i * 41) % 19) * 0.46, 0.03, 3.4 + ((i * 29) % 9) * 0.62); m.userData.seed = i;
+        this.overlay.add(m); this.puddles.push(m);
+      }
+    }
     if (fd?.kind === 'eyes') for (let i = 0; i < 14; i++) this.eye(2.2 + ((i * 37) % 17) * 0.52, 0, 3.2 + ((i * 53) % 11) * 0.6, false, i, 1);
     if (wd?.kind === 'eyes') for (let i = 0; i < 12; i++) this.eye(1.6 + i * ((this.W - 3.2) / 11), 0.75 + ((i * 7) % 5) * 0.2, 2.02, true, i + 20, 0.85);
     if (wd?.kind === 'weeping') {
@@ -217,6 +234,7 @@ export class SanctumFinishFx {
       e.iris.position.x = ox; e.iris.position.y = oy;
       e.pupil.position.x = ox * 1.4; e.pupil.position.y = oy * 1.4;
     }
+    for (const pd of this.puddles) { const s = 0.8 + Math.sin(t * 0.6 + (pd.userData.seed as number) * 1.3) * 0.25; pd.scale.set(s, s, 1); }
     for (const s of this.streaks) {
       const f = (t * 0.07 + (s.userData.seed as number) * 0.173) % 1;
       s.scale.y = 0.3 + f * 1.1;

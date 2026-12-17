@@ -4,6 +4,7 @@ import { FISH_BY_ID } from './fishCatalog';
 import { EXHIBIT_BY_ID, exhibitOf } from './museum';
 import { projectDone } from './projects';
 import { FURN_IDS } from './furniture';
+import { FINISHES } from './finishes';
 import { genericPieceSvg } from './artGen';
 import { GARMENTS, PIECES, pieceItemId, PIECE_BY_ID } from './rosterItems';
 import { toolTier } from './toolCatalog';
@@ -228,19 +229,8 @@ export const LESSONS = [
 export const LESSONS_NAMES: Record<string, string> = Object.fromEntries(LESSONS.map((l) => [l.id, l.name]));
 
 // ================================================================ Shops: Pip & Pym, Salt-Draper, Stitch-Sisters
-export interface Finish { id: string; slot: 'floor' | 'wall'; name: string; price: number; color: string; kind: 'plain' | 'weeping' | 'eyes'; shop: 'pip' | 'draper'; blurb: string }
-export const FINISHES: Finish[] = [
-  { id: 'floor_ochre_tile', slot: 'floor', name: 'Ochre Hearth-Tile', price: 55, color: '#d9b266', kind: 'plain', shop: 'pip', blurb: 'Warm clay tile, scrubbed to a pleasant shine.' },
-  { id: 'floor_tar_black', slot: 'floor', name: 'Tarred Deck Planks', price: 48, color: '#5a5a62', kind: 'plain', shop: 'pip', blurb: 'Ship-deck black. Very hard to see crumbs on.' },
-  { id: 'wall_sea_green', slot: 'wall', name: 'Sea-Green Papering', price: 52, color: '#8fc0a8', kind: 'plain', shop: 'pip', blurb: 'A cheerful green, with only one stripe that curves.' },
-  { id: 'wall_fog_stripe', slot: 'wall', name: 'Fog-Stripe Wallpaper', price: 46, color: '#cfd6d6', kind: 'plain', shop: 'pip', blurb: 'Pale grey stripes. They sometimes line up differently.' },
-  { id: 'floor_herring', slot: 'floor', name: 'Herringbone Driftboards', price: 70, color: '#c4a478', kind: 'plain', shop: 'draper', blurb: 'Hand-laid and salt-cured. Slightly mismatched on purpose.' },
-  { id: 'wall_barnacle_damask', slot: 'wall', name: 'Barnacle Damask', price: 78, color: '#b9a8c8', kind: 'plain', shop: 'draper', blurb: 'Raised plaster in a pattern of shells. Do not lean on it.' },
-  { id: 'floor_watching', slot: 'floor', name: 'Watching Parquet', price: 120, color: '#8a6a4a', kind: 'eyes', shop: 'draper', blurb: 'Dark parquet with shifting eyes inlaid in the knots. They are only decorative. They are only looking.' },
-  { id: 'wall_weeping', slot: 'wall', name: 'Weeping Wallpaper', price: 110, color: '#6a7a9a', kind: 'weeping', shop: 'draper', blurb: 'Blue-grey damask that slowly runs in streaks. It is not damp. It is sad.' },
-  { id: 'wall_watching', slot: 'wall', name: 'Wallpaper of a Thousand Eyes', price: 150, color: '#9a8a6a', kind: 'eyes', shop: 'draper', blurb: 'Warm ochre flock. Some of the flowers have lids.' },
-];
-export const FINISH_BY_ID: Record<string, Finish> = Object.fromEntries(FINISHES.map((f) => [f.id, f]));
+export { FINISHES, FINISH_BY_ID } from './finishes';
+export type { Finish } from './finishes';
 
 export interface ShopEntry { key: string; itemId?: string; finishId?: string; price: number; pearls?: number; note?: string }
 const PIP_POOL: Array<[string, number]> = [
@@ -256,20 +246,19 @@ export function pipStock(day: number): ShopEntry[] {
   const fo = FURN_IDS.map((id, i) => ({ id, k: hash01(`pipf:${day}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, 8);
   for (const { id } of fo) out.push({ key: `pip:${id}`, itemId: id, price: Math.max(10, Math.round(ITEMS[id].valueTeeth * 2.3)) });
   const fin = FINISHES.filter((f) => f.shop === 'pip');
-  const f = fin[day % fin.length];
-  out.push({ key: `pip:${f.id}`, finishId: f.id, price: f.price });
+  for (let i = 0; i < 3; i++) { const f = fin[(day * 3 + i * 7) % fin.length]; if (!out.some((o) => o.finishId === f.id)) out.push({ key: `pip:${f.id}`, finishId: f.id, price: f.price }); }
   return out;
 }
-/** The Salt-Draper shows 3 finishes + 2 rugs at a time; the unsettling ones are never shown on the first visit. */
+/** The Salt-Draper shows 5 finishes (the unsettling ones are never on the first visit) + 4 rugs at a time. */
 export function draperStock(day: number, owned: string[]): ShopEntry[] {
   const out: ShopEntry[] = [];
+  const pick = <T,>(pool: T[], n: number, salt: string): T[] => pool.map((x, i) => ({ x, k: hash01(`${salt}:${day}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, n).map((o) => o.x);
   const fin = FINISHES.filter((f) => f.shop === 'draper');
-  const base = fin.filter((f) => f.kind === 'plain');
-  const odd = fin.filter((f) => f.kind !== 'plain');
-  out.push({ key: `dr:${base[day % base.length].id}`, finishId: base[day % base.length].id, price: base[day % base.length].price });
-  for (let i = 0; i < 2; i++) { const f = odd[(day + i) % odd.length]; if (!out.some((o) => o.finishId === f.id)) out.push({ key: `dr:${f.id}`, finishId: f.id, price: f.price }); }
-  const rugs = ['rug_tide_woven', 'rug_salt_braid', 'rug_eye_deep', 'rug_weeping'];
-  for (let i = 0; i < 2; i++) { const id = rugs[(day * 3 + i * 2) % rugs.length]; if (!out.some((o) => o.itemId === id)) out.push({ key: `dr:${id}`, itemId: id, price: id.includes('eye') ? 90 : id.includes('weeping') ? 78 : 40 }); }
+  const plain = fin.filter((f) => f.kind === 'plain'), odd = fin.filter((f) => f.kind !== 'plain');
+  const chosen = [...pick(plain.filter((f) => f.slot === 'wall'), 2, 'drw'), ...pick(plain.filter((f) => f.slot === 'floor'), 1, 'drf'), ...pick(odd, 2, 'dro')];
+  for (const f of chosen) if (!out.some((o) => o.finishId === f.id)) out.push({ key: `dr:${f.id}`, finishId: f.id, price: f.price });
+  const rugs = Object.keys(ITEMS).filter((id) => id.startsWith('rug_'));
+  for (const id of pick(rugs, 4, 'drr')) out.push({ key: `dr:${id}`, itemId: id, price: Math.round(ITEMS[id].valueTeeth * 2.4 + (ITEMS[id].prop?.rug?.kind === 'eye' || ITEMS[id].prop?.rug?.kind === 'weeping' ? 20 : 8)) });
   void owned;
   return out;
 }

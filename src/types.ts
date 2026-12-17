@@ -82,7 +82,7 @@ export interface PropBehavior {
   /** Uniform model scale override. */
   scale?: number;
   /** Flat floor covering: walkable, drawn flat on the ground. */
-  rug?: { color: string; trim: string; kind: 'woven' | 'braid' | 'eye' | 'weeping' };
+  rug?: { color: string; trim: string; kind: 'woven' | 'braid' | 'eye' | 'weeping' | 'stripe' | 'diamond' | 'round' };
 }
 
 export type RecipeCategory = 'tools' | 'outdoor' | 'sanctum' | 'trophies';

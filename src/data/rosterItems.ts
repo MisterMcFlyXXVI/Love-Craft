@@ -102,8 +102,8 @@ const wearables: Record<string, ItemDef> = {
 const baitItem = (id: string, name: string, boost: number, casts: number, description: string, color: string, teeth: number): ItemDef => ({
   id, name, category: 'material', rarity: boost > 2 ? 'eldritch' : 'common', description, valueTeeth: Math.round(teeth * 0.4), valuePearls: 0, color, bait: { boost, casts },
 });
-const rug = (id: string, name: string, kind: 'woven' | 'braid' | 'eye' | 'weeping', color: string, trim: string, description: string, rarity: ItemDef['rarity'], teeth: number): ItemDef => ({
-  id, name, category: 'crafted', rarity, placeable: true, devotionBonus: kind === 'woven' || kind === 'braid' ? 3 : 9, description, valueTeeth: Math.round(teeth * 0.4), valuePearls: 0, color,
+const rug = (id: string, name: string, kind: 'woven' | 'braid' | 'eye' | 'weeping' | 'stripe' | 'diamond' | 'round', color: string, trim: string, description: string, rarity: ItemDef['rarity'], teeth: number): ItemDef => ({
+  id, name, category: 'crafted', rarity, placeable: true, devotionBonus: kind === 'eye' || kind === 'weeping' ? 9 : 3, description, valueTeeth: Math.round(teeth * 0.4), valuePearls: 0, color,
   prop: { rug: { color, trim, kind }, ...(kind === 'eye' ? { whisper: { range: 1.8, dread: 0.5, lines: ['...the pattern is looking up...', '...it follows your feet...'] } } : kind === 'weeping' ? { whisper: { range: 1.6, dread: 0.4, lines: ['...it is damp again...', '...do not step on the tears...'] } } : {}) },
 });
 const placed = (id: string, name: string, rarity: ItemDef['rarity'], color: string, description: string, prop: NonNullable<ItemDef['prop']>, devotionBonus = 8): ItemDef =>
@@ -123,6 +123,26 @@ export const ROSTER_ITEMS: Record<string, ItemDef> = {
   rug_salt_braid: rug('rug_salt_braid', 'Salt-Braid Mat', 'braid', '#b08a3c', '#6b4528', 'Rope braided into a spiral. It looks like a clock face if you squint.', 'common', 24),
   rug_eye_deep: rug('rug_eye_deep', 'Eye-of-the-Deep Rug', 'eye', '#2a3a4a', '#d9a43d', 'A great woven pupil in a dark iris. When you walk across it the pupil drifts after you.', 'eldritch', 60),
   rug_weeping: rug('rug_weeping', 'Weeping Runner', 'weeping', '#5a4a6a', '#9fb8d8', 'Sodden wool runner that never dries. The dampness gathers in the shape of tears.', 'eldritch', 52),
+  ...Object.fromEntries(([
+    ['rug_dune_woven', 'Dune-Weave Rug', 'woven', '#c8a870', '#6a4a30', 'Sand-and-brown wool in a ripple pattern.', 28],
+    ['rug_kelp_woven', 'Kelp-Weave Rug', 'woven', '#4a7a58', '#d8cfa8', 'Green wool in a swaying pattern that sways, a little.', 30],
+    ['rug_ember_woven', 'Ember-Weave Rug', 'woven', '#a8582a', '#e8d4a0', 'Rust and gold. A hearth rug for rooms that lack a hearth.', 32],
+    ['rug_harbour_woven', 'Harbour-Weave Rug', 'woven', '#2e3f6a', '#e8e4d8', 'Navy with a cream border of tiny moorings.', 34],
+    ['rug_rope_braid', 'Hemp Rope Mat', 'braid', '#b8986a', '#7a5a32', 'A braided doormat of old mooring rope.', 22],
+    ['rug_sail_braid', 'Sailcloth Braid Mat', 'braid', '#e0d8c0', '#4a6a9a', 'Patched sailcloth braided in blue and white.', 26],
+    ['rug_moss_braid', 'Moss Braid Mat', 'braid', '#6a8a5a', '#3a4a2e', 'A green-wool braid, soft as a lawn.', 24],
+    ['rug_lighthouse_runner', 'Lighthouse Runner', 'stripe', '#e8e4d8', '#b83a32', 'A long red-and-white runner. Always points toward the door.', 34],
+    ['rug_fisher_stripe', 'Fisher-Stripe Runner', 'stripe', '#2e3f6a', '#e8dcb8', 'Navy and cream, like a very tidy sweater on the floor.', 32],
+    ['rug_plum_runner', 'Plum Velvet Runner', 'stripe', '#4b2a5c', '#c8a850', 'Plum and gold. Quietly expensive-looking.', 44],
+    ['rug_harlequin', 'Harlequin Rug', 'diamond', '#3a8a8a', '#d9a43d', 'Teal and ochre diamonds. Playful, in a nautical way.', 38],
+    ['rug_gothic_diamond', 'Blackwood Diamond Rug', 'diamond', '#1e1a22', '#7a5a9a', 'Black wool, violet diamond lattice. Cosy and dire.', 46],
+    ['rug_cottage_diamond', 'Cottage Quilt Rug', 'diamond', '#e8dcc0', '#8aa070', 'A quilted diamond rug in cream and sage.', 36],
+    ['rug_pearl_round', 'Pearl Round Rug', 'round', '#e8e0d0', '#3a8a8a', 'A big round rug the colour of the inside of a shell.', 40],
+    ['rug_hearth_round', 'Hearth Round Rug', 'round', '#6a2a2e', '#d8b45a', 'Oxblood with a gold ring. The cat would like it.', 42],
+    ['rug_tidepool_round', 'Tide-Pool Round Rug', 'round', '#4a7aa8', '#c8e0e8', 'Blue concentric rings. Step onto it and you slow down.', 38],
+  ] as const).map(([id, name, kind, c, t, d, teeth]) => [id, rug(id, name, kind, c, t, d, 'common', teeth)])),
+  rug_blink_runner: rug('rug_blink_runner', 'Blinking Runner', 'eye', '#3a2a5a', '#d9a43d', 'A purple runner with a great gold iris. It blinks when you stop looking.', 'eldritch', 64),
+  rug_tearstain: rug('rug_tearstain', 'Tear-Stained Rug', 'weeping', '#7a8088', '#8aa8c8', 'A grey rug with a slow dark tide-line that never reaches the edge.', 'eldritch', 54),
   astral_lantern: placed('astral_lantern', 'Astral Lantern', 'eldritch', '#9fd6ff', 'Glass pricked with constellations that are not in the sky. Casts a cold white pool of light.', { light: { i: 1.25, radius: 3.0, color: '#bfe4ff', flicker: 0.05 } }, 12),
   void_orrery: placed('void_orrery', 'Void Orrery', 'eldritch', '#6a5aa8', 'Rings of black brass turning around nothing. The nothing is heavier than it should be.', { light: { i: 0.6, radius: 2.0, color: '#b49aff', flicker: 0.1 }, whisper: { range: 2.2, dread: 0.9, lines: ['...one more orbit and I know your name...', '...the centre is hungry...'] } }, 15),
   tidal_censer: placed('tidal_censer', 'Tidal Censer', 'eldritch', '#6ac0a8', 'A hanging censer that smokes in time with the tide. The smoke leans toward the sea.', { light: { i: 0.9, radius: 2.4, color: '#8fe6c8', flicker: 0.16 } }, 14),
