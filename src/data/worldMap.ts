@@ -62,8 +62,44 @@ export const LANDMARKS: Landmark[] = [
   { kind: 'signVault', tx: 73, ty: 40 }, { kind: 'signVault', tx: 73, ty: 43 },
 ];
 
-export type NodeKind = 'dig' | 'tree' | 'brush';
+export type NodeKind = 'dig' | 'tree' | 'brush' | 'weed' | 'branch' | 'boulder';
+/** Pass 14 overgrowth: cleared by hand, gone for good, and counted toward restoring the settlement. */
+export const CLUTTER_KINDS: ReadonlySet<NodeKind> = new Set<NodeKind>(['weed', 'branch', 'boulder']);
 export interface WorldNode { id: string; kind: NodeKind; tx: number; ty: number; /** dig depth class: 0 shore, 1 relic, 2 abyssal */ depth?: 0 | 1 | 2 }
+export type PlotId = 'town_hall' | 'store' | 'home_zadok' | 'home_keziah' | 'home_lavinia';
+export interface PlotSite {
+  id: PlotId; name: string; kind: 'hall' | 'store' | 'home';
+  /** footprint (top-left tile + size, in tiles) */
+  tx: number; ty: number; w: number; h: number; elev: number;
+  /** where the building's front door is (tile-centre units) and where its owner stands */
+  door: { x: number; z: number }; post: { x: number; z: number };
+  /** shown on the ruin's sign */
+  need: string;
+}
+/** Pass 14: sites on the original island that start as overgrown ruins and are restored as you clean up and grow. */
+export const PLOT_SITES: PlotSite[] = [
+  { id: 'town_hall', name: 'Town Hall', kind: 'hall', tx: 27, ty: 8, w: 3, h: 2, elev: 0, door: { x: 28.5, z: 10.5 }, post: { x: 31.5, z: 9.4 }, need: 'Clear 6 patches of overgrowth' },
+  { id: 'store', name: "Wilbur & Whate's Store", kind: 'store', tx: 20, ty: 17, w: 3, h: 2, elev: 0, door: { x: 21.5, z: 19.4 }, post: { x: 21.5, z: 19.6 }, need: 'Clear 12 patches of overgrowth' },
+  { id: 'home_zadok', name: "Zadok's Cottage", kind: 'home', tx: 13, ty: 17, w: 3, h: 2, elev: 0, door: { x: 14.5, z: 19.4 }, post: { x: 14.5, z: 19.7 }, need: 'Clear 8 patches of overgrowth' },
+  { id: 'home_keziah', name: "Keziah's Lookout", kind: 'home', tx: 2, ty: 12, w: 2, h: 2, elev: 1, door: { x: 2.5, z: 14.4 }, post: { x: 2.6, z: 14.7 }, need: 'Devotion 30 or a crossing, and 16 patches cleared' },
+  { id: 'home_lavinia', name: "Lavinia's Lodging", kind: 'home', tx: 25, ty: 17, w: 2, h: 2, elev: 0, door: { x: 25.9, z: 19.4 }, post: { x: 25.9, z: 19.8 }, need: 'Sanctum tier I and 20 patches cleared' },
+];
+export const plotAtTile = (tx: number, ty: number): PlotSite | undefined => PLOT_SITES.find((p) => tx >= p.tx && tx < p.tx + p.w && ty >= p.ty && ty < p.ty + p.h);
+/** Obediah's overlook post, beside the Town Hall site: where the town head stands from the very first day. */
+export const OVERLOOK = { x: 31.5, z: 9.4 };
+
+/** Wild orchard groves in the Brinegrove (species id + centre). The save gets them once (see seedGroves). */
+export const GROVES: Array<{ sp: string; x: number; y: number }> = [
+  { sp: 'brine_plum', x: 70, y: 17 }, { sp: 'pale_fig', x: 68, y: 29 }, { sp: 'lantern_spore', x: 77, y: 26 }, { sp: 'veil_pomegranate', x: 75, y: 34 },
+];
+/** Tree offsets around a grove centre. */
+export const GROVE_OFFS: Array<[number, number]> = [[0, 0], [2, 0], [-2, 1], [1, 2], [3, 2], [-1, 3], [4, 0]];
+
+/** Static, non-interactive cultivation scenery (flowers, spore patches, reeds, stepping stones, fences, lantern posts). */
+export type SceneryKind = 'flower' | 'spore' | 'reed' | 'stepstone' | 'fence' | 'lamp' | 'moss';
+export interface Scenery { kind: SceneryKind; x: number; z: number; rot: number; s: number }
+export const SCENERY: Scenery[] = [];
+
 const dig = (tx: number, ty: number, depth: 0 | 1 | 2 = 0): WorldNode => ({ id: `dig_${tx}_${ty}`, kind: 'dig', tx, ty, depth });
 const tree = (tx: number, ty: number): WorldNode => ({ id: `tree_${tx}_${ty}`, kind: 'tree', tx, ty });
 const brush = (tx: number, ty: number): WorldNode => ({ id: `brush_${tx}_${ty}`, kind: 'brush', tx, ty });
@@ -203,6 +239,8 @@ export function carveSectors(g: TileKind[][]): number[][] {
   for (let y = 0; y <= 9; y++) for (let x = 38; x <= 66; x++) if (t1(x, y)) elev[y][x] = 1;
   paint(g, t2, 'grass', undefined, 42, 0, 58, 5);
   for (let y = 0; y <= 5; y++) for (let x = 42; x <= 58; x++) if (t2(x, y)) elev[y][x] = 2;
+  // the bluff's eastern shoulder reaches the river head, so the waterfall can spill from its lip
+  for (let y = 6; y <= 8; y++) for (let x = 58; x <= 63; x++) { g[y][x] = 'grass'; elev[y][x] = 1; }
   // ruined flagstone floors (circular, so they follow the curve)
   for (const [cx, cy, r, e] of [[44.4, 5.8, 2.4, 1], [55.3, 5.8, 2.4, 1], [50, 1.6, 2.4, 2]] as const) {
     paint(g, (x, y) => Math.hypot(x + 0.5 - cx, y + 0.5 - cy) < r + (vn(x * 0.7, y * 0.7, 33) - 0.5) && elev[y][x] === e, 'cobble', (t) => t === 'grass');
@@ -290,6 +328,64 @@ export function carveSectors(g: TileKind[][]): number[][] {
     if (D4.some(([dx, dy]) => { const t = tag[y + dy]?.[x + dx]; return !!t && t !== tag[y][x] && (g[y + dy][x + dx] === 'shallow_water' || isLandKind(g[y + dy][x + dx])); })) swap.push([x, y]);
   }
   for (const [x, y] of swap) g[y][x] = 'channel';
+
+  generateOvergrowth(g, elev);
   return elev;
+}
+
+/** Deterministic overgrowth (weeds, branch piles, boulders) and cultivation scenery over the finished terrain. */
+function generateOvergrowth(g: TileKind[][], elev: number[][]): void {
+  const near = (x: number, y: number, r: number): boolean => {
+    for (const n of NODES) if (Math.abs(n.tx - x) <= r && Math.abs(n.ty - y) <= r) return true;
+    for (const l of LANDMARKS) if (Math.abs(l.tx - x) <= r && Math.abs(l.ty - y) <= r) return true;
+    for (const l of LADDER_SPOTS) if (Math.abs(l.lower.tx - x) <= r && Math.abs(l.lower.ty - y) <= r) return true;
+    return false;
+  };
+  const reserved = (x: number, y: number): boolean => {
+    if (PLOT_SITES.some((p) => x >= p.tx - 1 && x <= p.tx + p.w && y >= p.ty - 1 && y <= p.ty + p.h + 1)) return true;
+    if (x >= 7 && x <= 11 && y >= 13 && y <= 17) return true;        // atelier plot
+    if (x >= 20 && x <= 25 && y >= 10 && y <= 13) return true;       // tent / Reliquary frontage
+    if (x >= 14 && x <= 16 && y >= 12 && y <= 14) return true;       // workbench
+    if (x >= 26 && x <= 28 && y >= 14 && y <= 18) return true;       // incline rubble
+    if (x >= 22 && x <= 31 && y === 11) return true;                 // pier root
+    return false;
+  };
+  const onIsland = (x: number, y: number): boolean => x < 36 && y < 28;
+  const wild = (x: number, y: number): boolean => !onIsland(x, y) || y <= 5 || x <= 7 || (y >= 17 && y <= 19) || (x >= 28 && y <= 10);
+  const isGrass = (x: number, y: number): boolean => g[y]?.[x] === 'grass';
+  const occupied = new Set<string>();
+  const place = (kind: NodeKind, x: number, y: number): void => { occupied.add(`${x},${y}`); NODES.push({ id: `${kind}_${x}_${y}`, kind, tx: x, ty: y }); };
+  for (let y = 1; y < WORLD_H - 1; y++) for (let x = 1; x < WORLD_W - 1; x++) {
+    if (!isGrass(x, y) || !wild(x, y) || reserved(x, y) || near(x, y, 1)) continue;
+    const dens = !onIsland(x, y) ? (elev[y][x] > 0 ? 0.05 : x >= 52 ? 0.1 : 0.07) : y <= 5 ? 0.13 : 0.11;
+    const r = h2(x, y, 77);
+    if (r >= dens) continue;
+    const q = h2(x, y, 78);
+    let kind: NodeKind = q < 0.52 ? 'weed' : q < 0.84 ? 'branch' : 'boulder';
+    if (kind === 'boulder' && (![[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => isGrass(x + dx, y + dy) && !occupied.has(`${x + dx},${y + dy}`)))) kind = 'weed';
+    place(kind, x, y);
+  }
+  // --- scenery (decor only; never blocks a tile)
+  const sc = (kind: SceneryKind, x: number, z: number, s = 1): void => { SCENERY.push({ kind, x, z, rot: h2(Math.floor(x * 7), Math.floor(z * 7), 91) * 6.28, s: s * (0.85 + h2(Math.floor(x * 5), Math.floor(z * 5), 92) * 0.35) }); };
+  const free = (x: number, y: number): boolean => !occupied.has(`${x},${y}`) && !reserved(x, y) && !near(x, y, 0);
+  for (let y = 1; y < WORLD_H - 1; y++) for (let x = 1; x < WORLD_W - 1; x++) {
+    const t = g[y][x], r = h2(x, y, 95), jx = h2(x, y, 96), jz = h2(x, y, 97);
+    const wet = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const n = g[y + dy]?.[x + dx]; return n === 'channel' || n === 'shallow_water' || n === 'deep_water'; });
+    if (t === 'grass' && free(x, y) && wild(x, y)) {
+      if (r < 0.05) sc('flower', x + 0.2 + jx * 0.6, y + 0.2 + jz * 0.6);
+      else if (r < 0.075 && (x >= 52 || y >= 28 || y <= 5)) sc('spore', x + 0.2 + jx * 0.6, y + 0.2 + jz * 0.6);
+      else if (r < 0.085) sc('moss', x + 0.5, y + 0.5);
+    }
+    if ((t === 'sand' || t === 'grass') && wet && free(x, y) && r > 0.55 && r < 0.72) sc('reed', x + 0.2 + jx * 0.6, y + 0.2 + jz * 0.6);
+    if (t === 'sand' && wet && free(x, y) && r < 0.06 && onIsland(x, y) === false) sc('stepstone', x + 0.2 + jx * 0.6, y + 0.2 + jz * 0.6);
+  }
+  // lantern posts along the new dirt roads, driftwood fences around the groves
+  let lampN = 0;
+  for (let y = 9; y < 58; y++) for (let x = 52; x < 86; x++) {
+    if (g[y][x] === 'sand' && h2(x, y, 98) < 0.045 && lampN < 26 && free(x, y) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g[y + dy][x + dx] === 'grass')) { sc('lamp', x + 0.5, y + 0.5); lampN++; }
+  }
+  for (const gr of GROVES) {
+    for (let a = -4.5; a <= 4.5; a += 1) for (const dz of [-3.0, 5.6]) { const fx = gr.x + a + 0.5, fz = gr.y + dz, ft = g[Math.floor(fz)]?.[Math.floor(fx)]; if (ft === 'grass' || ft === 'sand') sc('fence', fx, fz); }
+  }
 }
 const ORIG_CLIFF_W = 36;
