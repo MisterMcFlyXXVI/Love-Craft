@@ -177,6 +177,8 @@ let perfTune = 0;
 /** Called every frame; while Gideon performs and you are within earshot, the set plays and the song is learned. */
 /** Pass 7: shanties stomp, hymns drone; every track has its own tempo and root. */
 export const playTrack = (t: Track): void => soundEngine.playTune(t.notes, t.tempo, { bass: t.bass, stomp: t.kind === 'shanty' });
+/** Gramophone: which track the Sanctum horn is playing (for the Now Playing bar, Stop and Skip). */
+let gramoNow: string | null = null;
 export function tickPerformance(dt: number, st: SaveState, gx: number, gz: number, ui: Ui): void {
   if (!performanceOn(st.minuteOfDay) || st.location !== 'peninsula') { perfListen = 0; perfTune = 0; return; }
   const d = Math.hypot(st.playerX - gx, st.playerY - gz);
@@ -322,10 +324,17 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
     }
     case 'gramophone': {
       note(`The horn hums when you lean close. It plays any song you have learned from Gideon's evening sets (${st.roster.tracks.length}/${TRACKS.length}).`);
+      const known = TRACKS.filter((t) => st.roster.tracks.includes(t.id));
+      const playing = gramoNow && soundEngine.tuneRemaining() > 0 ? TRACKS.find((t) => t.id === gramoNow) : undefined;
+      if (!playing) gramoNow = null;
+      const bar = card(`<div><strong>${playing ? `Now playing: ${playing.name}` : 'Silent'}</strong> <span class="dim">${playing ? `${Math.ceil(soundEngine.tuneRemaining())}s left` : 'Pick a song below'}</span></div>`, playing ? 'ready' : '');
+      const go = (t: Track): void => { gramoNow = t.id; playTrack(t); st.sanity = Math.min(100, st.sanity + 1); saveState(st); ui.toast(`Playing "${t.name}"...`); ui.rerender(); };
+      if (playing) btn(bar, 'Stop', () => { soundEngine.stopTune(); gramoNow = null; ui.rerender(); }, false);
+      if (known.length > 1) btn(bar, 'Skip ▸', () => { const i = known.findIndex((t) => t.id === gramoNow); go(known[(i + 1) % known.length]); }, true);
       for (const t of TRACKS) {
-        const known = st.roster.tracks.includes(t.id);
-        const c = card(`<div><strong>${known ? t.name : '???'}</strong> <span class="dim">${known ? (t.kind === 'hymn' ? 'hymn' : 'shanty') : 'unlearned'}</span><div class="dim">${known ? t.blurb : 'Stand near Gideon on the plaza from 19:00 to 21:00 and listen.'}</div></div>`);
-        if (known) btn(c, 'Play', () => { playTrack(t); st.sanity = Math.min(100, st.sanity + 1); saveState(st); ui.toast(`Playing "${t.name}"...`); }, true);
+        const isKnown = st.roster.tracks.includes(t.id);
+        const c = card(`<div><strong>${isKnown ? t.name : '???'}</strong> <span class="dim">${isKnown ? (t.kind === 'hymn' ? 'hymn' : 'shanty') : 'unlearned'}</span><div class="dim">${isKnown ? t.blurb : 'Stand near Gideon on the plaza from 19:00 to 21:00 and listen.'}</div></div>`, gramoNow === t.id ? 'ready' : '');
+        if (isKnown) btn(c, gramoNow === t.id ? 'Replay' : 'Play', () => go(t), true);
       }
       break;
     }

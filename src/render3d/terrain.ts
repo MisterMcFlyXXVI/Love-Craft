@@ -98,6 +98,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const shallow = new MeshBuilder();
   const channel = new MeshBuilder();
   const foam = new MeshBuilder();
+  const wet = new MeshBuilder();
 
   const at = (x: number, y: number): TileKind | undefined => (x < 0 || y < 0 || x >= PENINSULA_W || y >= PENINSULA_H ? undefined : PENINSULA_GRID[y][x]);
 
@@ -124,7 +125,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
       switch (t) {
         case 'grass': B.grass.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); break;
         case 'cobble': B.cobble.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); break;
-        case 'sand': B.sand.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); break;
+        case 'sand': B.sand.top(x, y, eh, s); if (e > 0) terraceSides(x, y, e); if (e === 0 && [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dz]) => { const n = at(x + dx, y + dz); return n === 'shallow_water' || n === 'deep_water' || n === 'channel'; })) wet.top(x, y, 0.022, 1); break;
         case 'channel': seabed.top(x, y, -0.09, s); channel.top(x, y, 0, 1); break;
         case 'plank': B.plank.top(x, y, 0.12, 1); break;
         case 'incline_gap': B.plank.top(x, y, 0.12, 1); break;
@@ -202,6 +203,11 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const foamMesh = foamGeo ? new THREE.Mesh(foamGeo, foamMat) : null;
   if (foamMesh) { foamMesh.renderOrder = 2; foamMesh.name = 'foam'; group.add(foamMesh); }
 
+  // Wet sand: the strip of beach the water has just left. Darker and more opaque as the tide comes up.
+  const wetGeo = wet.build();
+  const wetMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#4a3b2a', vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  if (wetGeo) { const wm = new THREE.Mesh(wetGeo, wetMat); wm.renderOrder = 1; wm.name = 'wet-sand'; group.add(wm); }
+
   // Puddles (wet plaza) + tidepools on the west cove sand. Plain wet decals (no reflections).
   const puddles: PuddleDef[] = [
     ...PUDDLES.map((p) => ({ x: p.tx + 0.5, z: p.ty + 0.5, r: 0.68, oil: false })),
@@ -225,6 +231,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
     group, puddles, puddleMeshes,
     setUnlocks(bridgeOn: boolean) { if (bridge) bridge.visible = bridgeOn; },
     update(t, tide01, dread01, waterTint, rain01 = 0, chop01 = 0.1, blood01 = 0, light01 = 1) {
+      wetMat.opacity = 0.14 + tide01 * 0.3 + rain01 * 0.08;
       foamMat.color.setScalar(0.5 + 0.5 * Math.min(1, light01)); // unlit foam must not glow against an overcast sea
       // the waterline follows the real tide continuously: the shallows lie thin at dead low, deep and opaque at full high
       const lift = -0.02 + tide01 * 0.15;

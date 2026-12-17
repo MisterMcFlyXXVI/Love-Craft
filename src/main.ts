@@ -53,6 +53,8 @@ import { EXHIBITS, EXHIBIT_BY_ID, exhibitOf, ExhibitId } from './data/museum';
 import { PortraitOverlay } from './ui/portraitCanvas';
 import { celestialNight, LESSONS, malakorGreeting, performanceOn, syncWisp, trackOn, FINISH_BY_ID, TRACKS, LESSONS_NAMES } from './data/roster';
 import { PIECE_BY_ID, pieceItemId } from './data/rosterItems';
+import { SEA_ALL_IDS } from './data/contentFauna';
+import { barkFor } from './data/banter';
 import { donationBanner, gatherMote, loadBait, malakorReply, nearMote, openInspectOwned, renderLedgerRoster, renderShop, rosterChoices, setShop, tickPerformance, toggleWear, Ui, visitorGreeting, curatorLineNow, setCuratorLine, forgeryCount } from './ui/rosterUi';
 
 const root = document.getElementById('app')!;
@@ -60,6 +62,7 @@ const root = document.getElementById('app')!;
 root.innerHTML = `
   <div class="game-shell" id="game-shell">
     <canvas class="viewport-canvas" id="scene-3d"></canvas>
+    <div class="sky-haze"></div>
     <div class="label-layer" id="label-layer"></div>
 
     <div class="title-screen" id="title-screen">
@@ -77,31 +80,32 @@ root.innerHTML = `
     <div class="hud-top" id="hud-top" style="display:none;">
       <div class="hud-pill">
         <div id="hud-season"><span class="season-dot" id="season-dot"></span><span id="val-season">Salt Fog Spring</span> · Day <b id="val-day">1</b> <i id="val-seasonday">(1/7)</i></div>
-        <div id="hud-clock">Thu 1 Jan · 07:00 · Salt Dawn</div>
+        <div id="hud-clock">Thu 1 Jan · 07:00</div>
         <div id="hud-wx">Low Tide · Clear &amp; Crisp</div>
         <div class="stat-meters">
-          <div>
-            Sanity <span id="val-sanity">88</span>%
+          <div title="Sanity: fades in the dark and the storm; rest, sit and music restore it">
+            Sanity <span id="val-sanity">88</span>
             <div class="meter-bar"><div class="meter-fill" id="bar-sanity" style="width:88%;background:#d8cfb8;"></div></div>
           </div>
-          <div>
-            Dread <span id="val-dread">16</span>%
+          <div title="Dread: the island notices you">
+            Dread <span id="val-dread">16</span>
             <div class="meter-bar"><div class="meter-fill" id="bar-dread" style="width:16%;background:#7a3b2a;"></div></div>
           </div>
-          <div>
-            Devotion <span id="val-devotion">12</span> · Teeth <span id="val-teeth">30</span> · Pearls <span id="val-pearls">1</span>
-          </div>
         </div>
+        <div class="hud-wallet" title="Devotion · Teeth · Pearls">✦ <span id="val-devotion">12</span> &nbsp;🦷 <span id="val-teeth">30</span> &nbsp;◉ <span id="val-pearls">1</span></div>
       </div>
       <div class="hud-actions">
         <button class="eldritch-btn" id="btn-inv">Bag (I)</button>
         <button class="eldritch-btn" id="btn-craft">Craft (C)</button>
-        <button class="eldritch-btn" id="btn-museum">Reliquary (M)</button>
         <button class="eldritch-btn" id="btn-ledger">Ledger (L)</button>
-        <button class="eldritch-btn" id="btn-sigil">Sigil (Q)</button>
-        <button class="eldritch-btn" id="btn-mute">Mute</button>
-        <button class="eldritch-btn" id="btn-save">Save</button>
-        <button class="eldritch-btn" id="btn-season" style="display:none;">Season ▸ (T)</button>
+        <button class="eldritch-btn" id="btn-museum">Reliquary (M)</button>
+        <button class="eldritch-btn" id="btn-menu" aria-expanded="false">Menu ☰</button>
+        <div class="hud-menu" id="hud-menu" style="display:none;">
+          <button class="eldritch-btn" id="btn-sigil">Sigil (Q)</button>
+          <button class="eldritch-btn" id="btn-mute">Mute</button>
+          <button class="eldritch-btn" id="btn-save">Save</button>
+          <button class="eldritch-btn" id="btn-season" style="display:none;">Season ▸ (T)</button>
+        </div>
       </div>
     </div>
 
@@ -214,6 +218,11 @@ let museumTab: 'donate' | 'exhibits' | GuideTab = 'donate';
 let museumFocus: ExhibitId | null = null;
 let craftTab: RecipeCategory = 'tools';
 let craftOnlyNow = false;
+let craftSearch = '';
+let craftKind = 'all';
+let craftGroup = 'all';
+const CRAFT_PAGE = 24;
+let craftShown = CRAFT_PAGE;
 let seatedOn: PlacedProp | null = null;     // the bench / chair the player is sitting on (not saved)
 let whisperTimer = 12;
 
@@ -264,6 +273,32 @@ function currentWeather(): WeatherInfo {
   if (!wxCache || wxCache.key !== key || wxCache.dread !== dr || (wxDebug.weather !== null && wxCache.info.kind !== wxDebug.weather)) wxCache = { key, dread: dr, info: weatherAt(state.day, state.minuteOfDay, getSeason(state), state.dread) };
   return wxCache.info;
 }
+// ---- Pass 9: idle barks (weather / tide / time / Dread aware one-liners over nearby villagers)
+const barks: Record<string, string> = {};
+const barkUntil: Record<string, number> = {};
+const barkNext: Record<string, number> = {};
+let barkCount = 0;
+let barkScan = 0;
+function updateBarks(dt: number): void {
+  for (const id of Object.keys(barks)) if (timeSec > (barkUntil[id] ?? 0)) delete barks[id];
+  barkScan -= dt;
+  if (barkScan > 0) return;
+  barkScan = 1.2;
+  if (state.location !== 'peninsula' || activeModal || activeDialogueNpcId || fishing.active || Object.keys(barks).length) return;
+  for (const def of liveNpcs()) {
+    if (def.homeLocation !== 'peninsula') continue;
+    const a = npcSpot(def);
+    const d = Math.hypot(state.playerX - a.x, state.playerY - a.z);
+    if (d > 4.8 || d < 1.2 || timeSec < (barkNext[def.id] ?? 0)) continue;
+    const arch = PROFILES[def.id]?.archetype ?? (VISITOR_BY_ID[def.id] as { archetype?: string } | undefined)?.archetype;
+    barks[def.id] = barkFor({ archetype: arch, weather: currentWeather().kind, tide: currentTide().level, phase: getTimePhase(state.minuteOfDay), dread: state.dread, n: barkCount++ + def.id.length });
+    barkUntil[def.id] = timeSec + 6.5;
+    barkNext[def.id] = timeSec + 45 + Math.random() * 40;
+    return;
+  }
+}
+let hazeTick = 0;
+const shellEl = document.getElementById('game-shell')!;
 let lastTideLevel: TideLevel | null = null;
 let lastWeatherKind: WeatherKind | null = null;
 /** A new calendar day (the real clock rolled past midnight). */
@@ -475,6 +510,15 @@ document.getElementById('btn-craft')!.addEventListener('click', () => openModal(
 document.getElementById('btn-ledger')!.addEventListener('click', () => openModal('ledger'));
 document.getElementById('btn-museum')!.addEventListener('click', () => { museumTab = 'donate'; openModal('museum'); });
 document.getElementById('btn-sigil')!.addEventListener('click', () => triggerElderSigil());
+{
+  // HUD declutter: the rarely used buttons (Sigil, Mute, Save, debug Season) live behind one Menu button
+  const menuBtn = document.getElementById('btn-menu')!;
+  const menu = document.getElementById('hud-menu')!;
+  const setMenu = (open: boolean): void => { menu.style.display = open ? 'flex' : 'none'; menuBtn.setAttribute('aria-expanded', String(open)); menuBtn.classList.toggle('primary', open); };
+  menuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenu(menu.style.display === 'none'); });
+  menu.addEventListener('click', () => setMenu(false));
+  document.addEventListener('pointerdown', (e) => { if (menu.style.display !== 'none' && !menu.contains(e.target as Node) && e.target !== menuBtn) setMenu(false); });
+}
 document.getElementById('btn-mute')!.addEventListener('click', () => {
   state.muted = !state.muted;
   soundEngine.setMuted(state.muted);
@@ -1744,7 +1788,7 @@ function renderCraft(): void {
     b.className = `eldritch-btn${craftTab === t.id ? ' primary' : ''}`;
     b.dataset.tab = t.id;
     b.textContent = `${t.label}${nowN ? ` · ${nowN}` : ''}`;
-    b.addEventListener('click', () => { craftTab = t.id; renderCraft(); modalContent.scrollTop = 0; });
+    b.addEventListener('click', () => { craftTab = t.id; craftShown = CRAFT_PAGE; renderCraft(); modalContent.scrollTop = 0; });
     tabs.appendChild(b);
   }
   modalContent.appendChild(tabs);
@@ -1759,27 +1803,70 @@ function renderCraft(): void {
   filter.className = `eldritch-btn${craftOnlyNow ? ' primary' : ''}`;
   filter.id = 'craft-filter';
   filter.textContent = craftOnlyNow ? 'Craftable Now: ON' : 'Craftable Now: off';
-  filter.addEventListener('click', () => { craftOnlyNow = !craftOnlyNow; renderCraft(); });
+  filter.addEventListener('click', () => { craftOnlyNow = !craftOnlyNow; craftShown = CRAFT_PAGE; renderCraft(); });
   bar.append(blurb, filter);
   modalContent.appendChild(bar);
 
-  let list = visible.filter((r) => r.category === craftTab);
-  if (craftOnlyNow) list = list.filter((r) => recipeStatus(r).ok);
-  // craftable first, then unlocked-but-missing, then locked
-  const rank = (r: RecipeDef): number => { const st = recipeStatus(r); return st.ok ? 0 : st.lock ? 2 : 1; };
-  list = [...list].sort((a, b) => rank(a) - rank(b));
+  // ---- search / filter / grouping (the Trophies tab alone holds ~240 recipes)
+  const troph = craftTab === 'trophies';
+  const tools = document.createElement('div');
+  tools.className = 'craft-tools';
+  const search = document.createElement('input');
+  search.type = 'search'; search.id = 'craft-search'; search.className = 'craft-search';
+  search.placeholder = troph ? 'Search species or trophy...' : 'Search recipes...';
+  search.value = craftSearch;
+  tools.appendChild(search);
+  const chips = (label: string, opts: Array<[string, string]>, cur: string, set: (v: string) => void): void => {
+    const row = document.createElement('div'); row.className = 'chip-row';
+    const l = document.createElement('span'); l.className = 'dim'; l.textContent = label; row.appendChild(l);
+    for (const [v, text] of opts) {
+      const c = document.createElement('button'); c.className = `chip-btn${cur === v ? ' on' : ''}`; c.textContent = text; c.dataset.v = v;
+      c.addEventListener('click', () => { set(v); renderCraft(); });
+      row.appendChild(c);
+    }
+    tools.appendChild(row);
+  };
+  if (troph) {
+    chips('Type', [['all', 'All'], ['mount', 'Mounts'], ['jar', 'Jars'], ['model', 'Figurines']], craftKind, (v) => { craftKind = v; craftShown = CRAFT_PAGE; });
+    chips('Kind', [['all', 'All'], ['fish', 'Fish'], ['bug', 'Critters'], ['sea', 'Sea']], craftGroup, (v) => { craftGroup = v; craftShown = CRAFT_PAGE; });
+  }
+  modalContent.appendChild(tools);
 
   const grid = document.createElement('div');
   grid.className = 'grid-cards craft-grid';
-  if (!list.length) {
-    const none = document.createElement('p');
-    none.className = 'guide-head';
-    none.textContent = craftOnlyNow
+  const empty = document.createElement('p');
+  empty.className = 'guide-head';
+  const more = document.createElement('button');
+  more.className = 'eldritch-btn craft-more';
+  modalContent.append(empty, grid, more);
+
+  const speciesGroup = (r: RecipeDef): string => { const sp = ITEMS[r.resultId]?.trophyOf; return !sp ? 'other' : SEA_ALL_IDS.includes(sp) ? 'sea' : ITEMS[sp]?.category === 'fish' ? 'fish' : 'bug'; };
+  const fill = (): void => {
+    const q = craftSearch.trim().toLowerCase();
+    let list = visible.filter((r) => r.category === craftTab);
+    if (craftOnlyNow) list = list.filter((r) => recipeStatus(r).ok);
+    if (q) list = list.filter((r) => r.name.toLowerCase().includes(q) || r.description.toLowerCase().includes(q));
+    if (troph && craftKind !== 'all') list = list.filter((r) => ITEMS[r.resultId]?.trophyKind === craftKind);
+    if (troph && craftGroup !== 'all') list = list.filter((r) => speciesGroup(r) === craftGroup);
+    // craftable first, then unlocked-but-missing, then locked
+    const rank = (r: RecipeDef): number => { const st = recipeStatus(r); return st.ok ? 0 : st.lock ? 2 : 1; };
+    list = [...list].sort((a, b) => rank(a) - rank(b));
+    grid.innerHTML = '';
+    empty.textContent = list.length ? `${list.length} recipe${list.length === 1 ? '' : 's'}` : q ? `Nothing matches "${craftSearch}".` : craftOnlyNow
       ? 'Nothing here is craftable with what you carry. Comb the beach, cast a line, sweep a net.'
-      : craftTab === 'trophies' ? 'Catch something first: every species in your Field Guide unlocks a Mounted Trophy and a Specimen Jar.' : 'No recipes.';
-    modalContent.appendChild(none);
-  }
-  for (const r of list) {
+      : troph ? 'Catch something first: every species in your Field Guide unlocks a Mounted Trophy, a Specimen Jar and a Figurine.' : 'No recipes.';
+    const shown = list.slice(0, craftShown);
+    more.style.display = list.length > shown.length ? '' : 'none';
+    more.textContent = `Show more (${list.length - shown.length} left)`;
+    more.onclick = () => { craftShown += CRAFT_PAGE; fill(); };
+    for (const r of shown) grid.appendChild(craftCard(r));
+  };
+  search.addEventListener('input', () => { craftSearch = search.value; craftShown = CRAFT_PAGE; fill(); });
+  fill();
+  modalContent.scrollTop = keepScroll;
+}
+
+function craftCard(r: RecipeDef): HTMLDivElement {
     const st = recipeStatus(r);
     const result = ITEMS[r.resultId];
     const card = document.createElement('div');
@@ -1812,10 +1899,7 @@ function renderCraft(): void {
       renderCraft();
     });
     card.appendChild(btn);
-    grid.appendChild(card);
-  }
-  modalContent.appendChild(grid);
-  modalContent.scrollTop = keepScroll;
+    return card;
 }
 
 /** The Reliquary: donate specimens (one by one or all new), and read the Field Guide tabs. */
@@ -1968,17 +2052,18 @@ function updateHud(): void {
   const mm = Math.floor(state.minuteOfDay % 60);
   const timeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
   const clockEl = document.getElementById('hud-clock')!;
-  const clockTxt = `${dateLabel(gameNowMs())} · ${timeStr} · ${getPhaseLabel(phase)}`;
-  if (clockEl.textContent !== clockTxt) clockEl.textContent = clockTxt;
+  const clockTxt = `${dateLabel(gameNowMs())} · ${timeStr}`;
+  if (clockEl.textContent !== clockTxt) { clockEl.textContent = clockTxt; clockEl.title = getPhaseLabel(phase); }
   const wxEl = document.getElementById('hud-wx')!;
-  const wxTxt = `${tideName(ti.level)} Tide ${ti.incoming ? '▲' : '▼'} · ${weatherName(wxi.kind, state.dread)}`;
+  const wxTxt = `${tideName(ti.level)} ${ti.incoming ? '▲' : '▼'} · ${weatherName(wxi.kind, state.dread)}`;
   if (wxEl.textContent !== wxTxt) {
     wxEl.textContent = wxTxt;
     wxEl.title = `${tideName(ti.next)} tide in ${fmtDuration(ti.minsToChange)}. Weather may shift in ${fmtDuration(wxi.minsToShift)} (next: ${weatherName(wxi.next, state.dread)}).`;
     wxEl.dataset.wx = wxi.kind;
   }
   const seasonNow = getSeason(state);
-  document.getElementById('val-season')!.textContent = SEASON_INFO[seasonNow].name;
+  document.getElementById('val-season')!.textContent = SEASON_INFO[seasonNow].short;
+  document.getElementById('val-season')!.title = SEASON_INFO[seasonNow].name;
   document.getElementById('val-day')!.textContent = String(state.day);
   document.getElementById('val-seasonday')!.textContent = `(${getSeasonDay(state)}/${DAYS_PER_SEASON})`;
   (document.getElementById('season-dot') as HTMLElement).style.background = SEASON_INFO[seasonNow].color;
@@ -2235,6 +2320,7 @@ function tick(now: number): void {
     }
 
     updateLurkers(dt);
+    updateBarks(dt);
     soundEngine.updateAmbience(state.dread, timeSec);
     soundEngine.updateWeather(state.location === 'peninsula' ? currentWeather().kind : 'clear', state.location === 'peninsula' ? currentTide().height : 0.4);
     updateHud();
@@ -2283,8 +2369,10 @@ function tick(now: number): void {
       traverse: trav ? { kind: trav.plan.kind, p: Math.min(1, trav.t / trav.plan.dur) } : null,
       toolTiers: ownedToolTiers(),
       ownsLadder: (state.inventory.ladder ?? 0) > 0,
+      barks,
     };
     world.render(rc, vw, vh);
+    if (started && (hazeTick += 1) % 6 === 0) { shellEl.style.setProperty('--sky', world.skyHex); shellEl.style.setProperty('--haze', String(world.skyHaze)); }
     if (started && !readyPublished) {
       readyPublished = true;
       // Contract with scripts/verify_3d.mjs: set once the first real 3D frame of the game has been drawn.

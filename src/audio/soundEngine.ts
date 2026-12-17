@@ -14,6 +14,8 @@ class SoundEngine {
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private surfTide = 1;
+  private tuneBus: GainNode | null = null;
+  private tuneEndsAt = 0;
   private muted = false;
   private started = false;
   private lastCreakAt = 0;
@@ -317,10 +319,31 @@ class SoundEngine {
     });
   }
 
+  /** Stop whatever song is playing (gramophone Stop / Skip): fade the song bus out and drop it. */
+  public stopTune(): void {
+    if (!this.ctx || !this.tuneBus) { this.tuneBus = null; return; }
+    const bus = this.tuneBus;
+    this.tuneBus = null;
+    bus.gain.cancelScheduledValues(this.ctx.currentTime);
+    bus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    window.setTimeout(() => bus.disconnect(), 400);
+  }
+
+  /** Seconds of the current song left (0 when nothing is playing). */
+  public tuneRemaining(): number {
+    if (!this.ctx || !this.tuneBus) return 0;
+    return Math.max(0, this.tuneEndsAt - this.ctx.currentTime);
+  }
+
   /** Pass 6: Gideon's songbook. Plays a short melody (Hz list) as plucked triangle notes with a soft sine octave. */
   public playTune(notes: number[], tempo = 0.28, opts?: { bass?: number; stomp?: boolean }): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
+    this.stopTune(); // a new song replaces the old one instead of piling on top of it
     const t0 = this.ctx.currentTime;
+    const bus = this.ctx.createGain();
+    bus.connect(this.masterGain);
+    this.tuneBus = bus;
+    this.tuneEndsAt = t0 + notes.length * tempo + tempo * 2;
     // Pass 7: optional drone under every fourth note, and a soft boot-stomp on the beat for shanties
     if (opts?.bass || opts?.stomp) {
       for (let i = 0; i < notes.length; i++) {
@@ -329,13 +352,13 @@ class SoundEngine {
           const o = this.ctx.createOscillator(); const g = this.ctx.createGain();
           o.type = 'sine'; o.frequency.setValueAtTime(opts.bass, at);
           g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.09, at + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, at + tempo * 4);
-          o.connect(g); g.connect(this.masterGain); o.start(at); o.stop(at + tempo * 4.1);
+          o.connect(g); g.connect(bus); o.start(at); o.stop(at + tempo * 4.1);
         }
         if (opts.stomp && i % 2 === 0) {
           const o = this.ctx.createOscillator(); const g = this.ctx.createGain();
           o.type = 'square'; o.frequency.setValueAtTime(70, at); o.frequency.exponentialRampToValueAtTime(40, at + 0.08);
           g.gain.setValueAtTime(0.06, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.1);
-          o.connect(g); g.connect(this.masterGain); o.start(at); o.stop(at + 0.12);
+          o.connect(g); g.connect(bus); o.start(at); o.stop(at + 0.12);
         }
       }
     }
@@ -350,7 +373,7 @@ class SoundEngine {
         g.gain.setValueAtTime(0.0001, at);
         g.gain.linearRampToValueAtTime(vol, at + 0.02);
         g.gain.exponentialRampToValueAtTime(0.0001, at + tempo * 1.9);
-        osc.connect(g); g.connect(this.masterGain);
+        osc.connect(g); g.connect(bus);
         osc.start(at); osc.stop(at + tempo * 2);
       }
     });
