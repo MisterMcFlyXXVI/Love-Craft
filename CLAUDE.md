@@ -183,3 +183,14 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - Gramophone: "Now playing" card with **Stop / Skip**; `soundEngine.playTune` owns a `tuneBus`, `stopTune()` fades it.
 - Barks: `data/banter.ts` `barkFor` (archetype x phase x Dread, reuses weather/tide remarks); `main.updateBarks` shows ~6.5s speech under NPC labels (`RenderContext.barks`).
 - Graphics: `render3d/ambientFx.ts` (cloud shadows, water glints), wet-sand strip in `terrain.ts` (tide/rain driven), `.sky-haze` CSS gradient fed by `--sky/--haze`, pulsing rings under sea/storm wash-up pickups, 1.5x face wearables (eyepatch/spectacles/mask), larger figurines on a brass-plated plinth.
+
+## Multi-room Sanctum (Pass 10)
+- **One interior scene, a floorplan of rooms** (`src/data/sanctumRooms.ts`, 32x21 tiles, location stays `'sanctum'`). The Main Hall keeps its old coordinates (x1..12,y2..10, front door tile 7,11) so old props never move;
+  Study & Archive (x14..21) and Kitchen & Larder (x23..30) open at manor tier 1, Bedchamber (below the Study) and Ritual Cellar (below the Kitchen) at tier 2. `DOORS` are one-tile gaps (`doorOpen` = both rooms unlocked; a locked door is
+  non-walkable, drawn as a barred slab, E toasts what to buy). `roomAt/roomNear`, `FIXTURES` (solid furniture, never walkable or placeable), `ROOM_SPOTS` (one E interaction per room: Archive Desk, Salt Stove, Four-Poster, Chalk Circle; daily ones pay once per real day via `sanctum.daily`).
+- **Save v9**: `sanctum {finish, target, visited, daily}` (`normalizeSanctum`); `PlacedProp.room` stamped on load for old props (`stampRoom` -> `roomAt ?? 'hall'`). The Hall's floor/wall finish stays in `roster.finish`; other rooms use `sanctum.finish[room]` (`finishOf/setFinish`).
+  Salt-Draper / Pip shops show a "Decorate:" room chip row (`sanctum.target`). Placement, rotate and stash are unchanged (coordinate-based, any room).
+- **Render**: `render3d/sanctumPlan.ts` builds a group per room (`sanctum-floor-<room>` / `sanctum-walls-<room>`, default tint per room in `ROOM_LOOK`, vertex-coloured Kit furniture, archway/barred-door meshes) and `plan.setTier()` hides locked rooms.
+  `SanctumFinishFx` is one instance per room (rect-aware eyes/weeping). Camera frames the current room (centre + 45% follow, `curRoom`); `ROOMS[].mood` eases sun/hemi/tint per room and drives passive Dread/Sanity drift in `main.tickRoom`
+  (kitchen/bedchamber soothe, cellar creeps Dread up to 48 and opens wall eyes at Dread 38/52/66). Room banner + fade in `main.enterRoom`.
+- Hooks: `&room=hall|study|kitchen|bedchamber|cellar` (raises the tier as needed, stands you in the room), `&roomfinish=study:floorId:wallId;cellar::wallId`, plus `&tier=0..2`.

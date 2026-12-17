@@ -1,3 +1,4 @@
+import { finishOf, finishTarget, ROOM_BY_ID, setFinish, unlockedRooms } from '../data/sanctumRooms';
 import type { SfxKind } from '../audio/soundEngine';
 import { soundEngine } from '../audio/soundEngine';
 import { SLOT_LABEL, WEAR_SLOTS } from '../data/wardrobe';
@@ -268,6 +269,17 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
 
   if (inspect) { renderInspect(ui, card, btn); return; }
   purse();
+  if ((shopId === 'salt_draper' || shopId === 'pip_pym') && st.manorTier > 0) {
+    // finishes go into whichever room is chosen here
+    const row = document.createElement('div'); row.className = 'chip-row room-target';
+    const lab = document.createElement('span'); lab.className = 'dim'; lab.textContent = 'Decorate:'; row.appendChild(lab);
+    for (const r of unlockedRooms(st.manorTier)) {
+      const b = document.createElement('button'); b.className = `chip-btn${finishTarget(st) === r.id ? ' on' : ''}`; b.textContent = r.name;
+      b.addEventListener('click', () => { st.sanctum.target = r.id; saveState(st); ui.rerender(); });
+      row.appendChild(b);
+    }
+    root.appendChild(row);
+  }
 
   const buyEntry = (e: ShopEntry, quip: string): void => {
     if (st.roster.boughtDay !== st.day) { st.roster.boughtDay = st.day; st.roster.bought = []; }
@@ -291,7 +303,8 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
     const desc = fin ? fin.blurb : it?.description ?? '';
     const swatch = fin ? `<span class="swatch" style="background:${fin.color}"></span>` : '';
     const c = card(`<div>${swatch}<strong>${title}</strong>${e.note ? ` <span class="dim">${e.note}</span>` : ''}<div class="dim">${desc}</div><div>${e.price} Teeth${!fin ? ` · ${left > 0 ? `${left} left` : 'sold out'}` : ''}</div></div>`, left <= 0 && !fin ? 'locked' : '');
-    if (fin && owned) btn(c, st.roster.finish[fin.slot] === fin.id ? 'Applied' : 'Apply to Sanctum', () => { st.roster.finish[fin.slot] = fin.id; saveState(st); ui.toast(`${fin.name} applied. Step into your Sanctum to see it.`); ui.rerender(); }, true, st.roster.finish[fin.slot] === fin.id);
+    const tgt = finishTarget(st), tgtName = ROOM_BY_ID[tgt].name;
+    if (fin && owned) btn(c, finishOf(st, tgt)[fin.slot] === fin.id ? `Applied (${tgtName})` : `Apply to ${tgtName}`, () => { setFinish(st, tgt, fin.slot, fin.id); saveState(st); ui.toast(`${fin.name} applied to the ${tgtName}. Step into your Sanctum to see it.`); ui.rerender(); }, true, finishOf(st, tgt)[fin.slot] === fin.id);
     else btn(c, 'Buy', () => buyEntry(e, quip), true, (!fin && left <= 0) || st.teeth < e.price);
     if (it?.wear && (st.inventory[it.id] ?? 0) > 0) btn(c, wornNow ? 'Take off' : 'Wear', () => { toggleWear(st, it.id); saveState(st); ui.rerender(); }, false);
   };

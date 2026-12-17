@@ -103,6 +103,9 @@ export interface RecipeDef {
   description: string;
 }
 
+/** Sanctum rooms (Pass 10). The Main Hall is the original single room; the rest unlock with the manor tier. */
+export type RoomId = 'hall' | 'study' | 'kitchen' | 'bedchamber' | 'cellar';
+
 export interface PlacedProp {
   uid: string;
   itemId: string;
@@ -110,6 +113,20 @@ export interface PlacedProp {
   tx: number;
   ty: number;
   rotation: 0 | 1 | 2 | 3;
+  /** v9: the Sanctum room a prop belongs to (older saves are stamped 'hall' on load). */
+  room?: RoomId;
+}
+
+/** v9: per-room Sanctum state. The Main Hall's floor/wall finishes stay in `roster.finish` (migrated as-is). */
+export interface SanctumSave {
+  /** Finishes for the other rooms (floorId / wallId, '' = the room's default). */
+  finish: Partial<Record<RoomId, { floor: string; wall: string }>>;
+  /** Room the Draper / Pip finishes are applied to. */
+  target: RoomId;
+  /** Rooms the player has stepped into (first-visit lines). */
+  visited: RoomId[];
+  /** Day of the last use of each room's daily interaction (larder broth, archive reading, cellar circle). */
+  daily: Partial<Record<RoomId, number>>;
 }
 
 export interface WorldPickup {
@@ -245,6 +262,8 @@ export interface SaveState {
   grottoVisits: number;
   /** v7: Pass 6 - special NPC roster (curios, shops, wardrobe, songbook, lessons, Soul-Motes). */
   roster: RosterSave;
+  /** v9: Pass 10 - multi-room Sanctum (per-room finishes, visits, daily interactions). */
+  sanctum: SanctumSave;
   /** v8: real-time clock anchor (see state/clock.ts). */
   clock: ClockSave;
 }

@@ -46,6 +46,9 @@ import { ALTAR_READ_R, GROTTO_ALTAR, GROTTO_EXIT, GROTTO_GLOWS, GROTTO_NODES, NO
 import { animateRug, buildAccessory, buildTop, buildCloak, buildHat, buildRug, buildStall, buildWisp, MoteFx, SanctumFinishFx, WearDef } from './rosterFx';
 import { performanceOn } from '../data/roster';
 import { buildInterior, buildPeninsulaTerrain, CLIFF_HEIGHT, PeninsulaTerrain } from './terrain';
+import { buildSanctumPlan, ROOM_LOOK, SanctumPlan } from './sanctumPlan';
+import { DOORS, doorOpen, finishOf, MANOR_FOR_TIER, ROOMS, ROOM_BY_ID, ROOM_SPOTS, roomNear, roomUnlocked, SANCTUM_H, SANCTUM_W } from '../data/sanctumRooms';
+import type { RoomId } from '../types';
 
 export interface RenderContext {
   state: SaveState;
@@ -175,7 +178,11 @@ export class World3D {
   private placedGroup = new THREE.Group();
   private placedSig = '';
   private rugs: THREE.Object3D[] = [];
-  private sanctumFx!: SanctumFinishFx;
+  private sanctumFx = new Map<RoomId, SanctumFinishFx>();
+  private plan!: SanctumPlan;
+  private curRoom: RoomId = 'hall';
+  private planTier = -1;
+  private roomMood = { sun: 1, hemi: 1, tint: new THREE.Color('#ffd9a0'), mix: 0 };
   private motes = new MoteFx();
   private wearSig = '';
   private wearCloak = new THREE.Group();
@@ -214,7 +221,7 @@ export class World3D {
   private hemi = new THREE.HemisphereLight('#bfe0ff', '#6b5a3a', 1);
   private playerLight = new THREE.PointLight('#ffb866', 30, 10, 1.6);
   private poolLights = [new THREE.PointLight('#ffb866', 0, 7, 1.6), new THREE.PointLight('#ffb866', 0, 7, 1.6)];
-  private lightSources: Array<{ x: number; z: number; loc: Loc; i: number; seed: number; color?: string; flick?: number }> = [];
+  private lightSources: Array<{ x: number; z: number; loc: Loc; i: number; seed: number; color?: string; flick?: number; room?: RoomId }> = [];
   private poolDecals: Array<{ mesh: THREE.Mesh; loc: Loc; seed: number; flick?: number }> = [];
   private beam!: THREE.Mesh;
   private beacon!: THREE.PointLight;
@@ -393,7 +400,6 @@ export class World3D {
     this.scene.add(this.placedGroup);
 
     this.buildSanctum();
-    this.sanctumFx = new SanctumFinishFx(this.roots.sanctum, INTERIOR_W);
     this.roots.peninsula.add(this.motes.group);
     this.buildReliquary();
     this.buildGrotto();
@@ -414,7 +420,9 @@ export class World3D {
 
   private buildSanctum(): void {
     const r = this.roots.sanctum;
-    r.add(buildInterior('sanctum'));
+    this.plan = buildSanctumPlan();
+    r.add(this.plan.group);
+    for (const room of ROOMS) this.sanctumFx.set(room.id, new SanctumFinishFx(this.plan.rooms[room.id], room.id, room, ROOM_LOOK[room.id]));
     const cot = P.cot();
     this.place(cot, SANCTUM_REST_POS.tx + 0.5, SANCTUM_REST_POS.ty + 0.4);
     const mirror = P.mirrorFrame();
@@ -428,8 +436,21 @@ export class World3D {
     const hearth = hk.build();
     this.place(hearth, 10.5, 2.3);
     r.add(hearth);
-    this.lightSources.push({ x: 10.5, z: 3.0, loc: 'sanctum', i: 1.3, seed: 3 });
+    this.lightSources.push({ x: 10.5, z: 3.0, loc: 'sanctum', i: 1.3, seed: 3, room: 'hall' });
     this.poolDecal(r, 'sanctum', 10.5, 3.4, 2.2);
+    // the new rooms: a lamp pool each (the cellar's is a cold green)
+    for (const room of ROOMS) {
+      if (room.id === 'hall') continue;
+      const L = room.light;
+      this.lightSources.push({ x: L.x, z: L.z, loc: 'sanctum', i: L.i, seed: 10 + ROOMS.indexOf(room), color: L.color, flick: room.id === 'cellar' ? 0.14 : 0.08, room: room.id });
+      this.poolDecal(this.plan.rooms[room.id], 'sanctum', L.x, L.z + 0.4, 2.3, L.color ?? '#ffb25a');
+    }
+    // the cellar watches you once Dread climbs: eyes open in the stone
+    const cw = this.plan.rooms.cellar;
+    this.fx.addEye(cw, [27.0, 1.15, 12.04], 0.16, 38);
+    this.fx.addEye(cw, [24.6, 0.9, 12.04], 0.09, 52, 0.25);
+    this.fx.addEye(cw, [29.4, 1.0, 12.04], 0.1, 66, -0.2);
+    this.fx.addEye(this.plan.rooms.study, [18.0, 1.78, 2.04], 0.12, 58);
     // mirror's false reflection: two ochre eyes that lag the player
     for (const s of [-1, 1]) {
       const e = new THREE.Mesh(new THREE.IcosahedronGeometry(0.045, 0), applyGcShader(new THREE.MeshBasicMaterial({ color: '#ffd877' })));
@@ -558,7 +579,7 @@ export class World3D {
   /** Screen -> tile coordinates under the rolling-log bend (nearest tile centre in bent-projected space). */
   pickTile(cx: number, cy: number, loc: Loc): { wx: number; wy: number } {
     const nx = (cx / (this.vw || 1)) * 2 - 1, ny = -(cy / (this.vh || 1)) * 2 + 1;
-    const [W, H] = loc === 'peninsula' ? [PENINSULA_W, PENINSULA_H] : [INTERIOR_W, INTERIOR_H];
+    const [W, H] = loc === 'peninsula' ? [PENINSULA_W, PENINSULA_H] : loc === 'sanctum' ? [SANCTUM_W, SANCTUM_H] : [INTERIOR_W, INTERIOR_H];
     let best = Infinity, bx = 0, by = 0;
     const v = new THREE.Vector3();
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -632,6 +653,16 @@ export class World3D {
     if (peninsulaOn) this.hemi.color.lerp(sl.hemiTint, sl.hemiMix * daylight);
     this.hemi.groundColor.set(sky.hemiGround);
     this.hemi.intensity = sky.hemiI * (peninsulaOn ? 0.55 + Math.min(1, wl.lightMul) * 0.45 : 1) * (1 + rc.flash * 0.8);
+    if (loc === 'sanctum') {
+      if (this.planTier !== state.manorTier) { this.planTier = state.manorTier; this.plan.setTier(state.manorTier); }
+      this.curRoom = roomNear(state.playerX, state.playerY, this.curRoom);
+      const mo = ROOM_BY_ID[this.curRoom].mood, k = 1 - Math.exp(-dt * 2.5), rm = this.roomMood;
+      rm.sun += (mo.sun - rm.sun) * k; rm.hemi += (mo.hemi - rm.hemi) * k; rm.mix += (mo.tintMix - rm.mix) * k;
+      rm.tint.lerp(this.tmpCol.set(mo.tint), k);
+      this.sun.intensity *= rm.sun;
+      this.hemi.intensity *= rm.hemi;
+      this.hemi.color.lerp(rm.tint, rm.mix);
+    }
     if (loc === 'reliquary') { sallow.lerp(new THREE.Color('#1c2a14'), this.museum.tint * 0.6); (this.scene.background as THREE.Color).copy(sallow); fog.color.copy(sallow); this.hemi.color.lerp(new THREE.Color('#b8d08a'), this.museum.tint * 0.45); }
     // an overcast day lights the lanterns a little earlier
     const night = peninsulaOn ? Math.min(1, sky.lantern + (1 - Math.min(1, wl.lightMul)) * 0.55) : sky.lantern;
@@ -686,6 +717,12 @@ export class World3D {
 
     // --- camera rig: fixed yaw, ~50deg pitch, crest of the rolling log at the player
     const want = this.tmpV.set(state.playerX, 0.35 + ph, state.playerY);
+    if (loc === 'sanctum') {
+      // each room is framed on its own: the camera favours the room's centre and only drifts toward the player
+      const R = ROOM_BY_ID[this.curRoom], cx = (R.x0 + R.x1 + 1) / 2, cz = (R.y0 + R.y1 + 1) / 2 + 0.5;
+      want.x = cx + THREE.MathUtils.clamp((state.playerX - cx) * 0.45, -2.2, 2.2);
+      want.z = cz + THREE.MathUtils.clamp((state.playerY - cz) * 0.45, -2.0, 2.0);
+    }
     if (!this.camInit) { this.camTarget.copy(want); this.camInit = true; } else this.camTarget.lerp(want, 1 - Math.exp(-dt * 7));
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * this.camDist, this.camTarget.z + Math.cos(PITCH) * this.camDist);
     const shake = this.fishFx.shake;
@@ -882,7 +919,7 @@ export class World3D {
       const fl = d.flick ?? 0.06;
       m.opacity = (0.16 + night * 0.38) * (0.9 + Math.sin(t * 9 + d.seed) * fl + Math.sin(t * 17 + d.seed * 2) * fl * 0.5 + Math.sin(t * 29 + d.seed * 3) * fl * 0.35);
     }
-    const near = this.lightSources.filter((l) => l.loc === loc)
+    const near = this.lightSources.filter((l) => l.loc === loc && (!l.room || roomUnlocked(state.manorTier, l.room)))
       .map((l) => ({ l, d: Math.hypot(l.x - state.playerX, l.z - state.playerY) }))
       .sort((a, b) => a.d - b.d).slice(0, 2);
     this.poolLights.forEach((pl, i) => {
@@ -1017,8 +1054,10 @@ export class World3D {
       const wp = r.getWorldPosition(this.tmpV);
       animateRug(r, t, state.playerX, state.playerY, wp.x, wp.z);
     }
-    this.sanctumFx.apply(state.roster.finish);
-    this.sanctumFx.update(t, state.playerX, state.playerY, loc === 'sanctum');
+    for (const [id, fx] of this.sanctumFx) {
+      fx.apply(finishOf(state, id));
+      fx.update(t, state.playerX, state.playerY, loc === 'sanctum' && roomUnlocked(state.manorTier, id));
+    }
     this.motes.update(state, t, loc === 'peninsula');
   }
 
@@ -1137,7 +1176,7 @@ export class World3D {
       const sub = bark ? `<em class="bark">“${bark}”</em>` : d < 2.0 ? '<i>E · Talk</i>' : vis ? `<em>${vis.role}</em>` : perf ? '<em>Performing ♪</em>' : kind !== 'idle' && kind !== 'visitor' ? `<em>${HOBBY_LABEL[kind]}</em>` : '';
       this.labels.show(`npc-${def.id}`, `<b>${def.name}</b>${sub}`, d < 2.0 ? 'near' : '', s.x, s.y);
     }
-    const spots: Array<{ key: string; text: string; x: number; z: number; r: number; y: number; show: boolean }> = [
+    const spots: Array<{ key: string; text: string; x: number; z: number; r: number; y: number; show: boolean; hint?: string }> = [
       { key: 'door-sanctum', text: 'Sanctum', x: SANCTUM_DOOR.tx + 0.5, z: SANCTUM_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
       { key: 'door-reliquary', text: 'The Reliquary', x: RELIQUARY_DOOR.tx + 0.5, z: RELIQUARY_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
       { key: 'workbench', text: 'Workbench', x: WORKBENCH_POS.tx + 0.5, z: WORKBENCH_POS.ty + 0.5, r: 2.2, y: 1.3, show: loc === 'peninsula' },
@@ -1145,6 +1184,13 @@ export class World3D {
       { key: 'g-exit', text: 'Back to the Surface', x: GROTTO_EXIT.tx + 0.5, z: GROTTO_EXIT.ty + 0.6, r: 3.0, y: 1.2, show: loc === 'grotto' },
       { key: 'g-altar', text: 'The Sunken Colossus', x: GROTTO_ALTAR.tx + 0.5, z: GROTTO_ALTAR.ty + 1.2, r: ALTAR_READ_R, y: 1.4, show: loc === 'grotto' },
       ...EXHIBITS.map((ex) => ({ key: `ex-${ex.id}`, text: `${ex.name} (${this.museum.counts[ex.id].shown}/${ex.cap})`, x: ex.stand.x, z: ex.stand.y, r: ex.radius, y: 1.5, show: loc === 'reliquary' })),
+      ...DOORS.map((d) => {
+        const inFrom = this.curRoom === d.from;
+        const open = doorOpen(state.manorTier, d);
+        const dest = ROOM_BY_ID[inFrom ? d.to : d.from];
+        return { key: `door-${d.id}`, text: open ? `${dest.name}` : `Locked · ${MANOR_FOR_TIER[ROOM_BY_ID[d.to].tier].split(' ').pop()}`, x: d.tx + 0.5, z: d.ty + 0.5, r: 2.5, y: d.axis === 'x' ? 1.75 : 1.3, show: loc === 'sanctum' && roomUnlocked(state.manorTier, d.from), hint: open ? '' : 'E' };
+      }),
+      ...ROOM_SPOTS.map((sp) => ({ key: `spot-${sp.id}`, text: sp.label, x: sp.tx + 0.5, z: sp.ty + 0.5, r: 2.2, y: 1.2, show: loc === 'sanctum' && roomUnlocked(state.manorTier, sp.room) })),
       { key: 'cot', text: 'Rest', x: SANCTUM_REST_POS.tx + 0.5, z: SANCTUM_REST_POS.ty + 0.5, r: 2.4, y: 1.1, show: loc === 'sanctum' },
     ];
     for (const sp of spots) {
@@ -1152,7 +1198,7 @@ export class World3D {
       const d = Math.hypot(state.playerX - sp.x, state.playerY - sp.z);
       if (d > sp.r) continue;
       const s = this.screenOf(pv.set(sp.x, sp.y, sp.z));
-      if (s.ok) this.labels.show(sp.key, `<b>${sp.text}</b><i>E</i>`, 'prompt near', s.x, s.y);
+      if (s.ok) this.labels.show(sp.key, `<b>${sp.text}</b>${sp.hint === '' ? '' : '<i>E</i>'}`, 'prompt near', s.x, s.y);
     }
     if (loc === 'grotto') {
       for (const nd of GROTTO_NODES) {
