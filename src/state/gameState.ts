@@ -4,6 +4,7 @@ import { isGrottoWalkable } from '../data/grotto';
 import { defaultRoster, normalizeRoster } from '../data/roster';
 import { START_TEETH, TEETH_MIGRATION_X } from '../data/economy';
 import { isTreeProp, starterTreeProps } from '../data/orchard';
+import { ATELIER_POS, atelierBuilt, defaultUnlocks, normalizeUnlocks, reliquaryStage } from '../data/unlocks';
 import { defaultSanctum, doorAt, doorOpen, HALL_EXIT_TILE, isFixture, normalizeSanctum, roomAt, roomUnlocked, DOORS } from '../data/sanctumRooms';
 import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import { SEA_SHORE_DEFS } from '../data/contentFauna';
@@ -22,7 +23,7 @@ import {
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
 /** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery; v8 adds the real-time clock anchor. Older saves load fine: every new field has a default. */
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 export { getTideLevel };
 
 export type TileKind =
@@ -49,7 +50,7 @@ export const INTERIOR_W = 14;
 export const INTERIOR_H = 12;
 
 export const SANCTUM_DOOR = { tx: 13, ty: 12 };
-export const RELIQUARY_DOOR = { tx: 20, ty: 12 };
+export const RELIQUARY_DOOR = { tx: 21, ty: 12 };
 export const WORKBENCH_POS = { tx: 15, ty: 13 };
 export const LIGHTHOUSE_POS = { tx: 7, ty: 8 };
 export const SUNKEN_BOAT_POS = { tx: 10, ty: 22 };
@@ -265,7 +266,9 @@ export function isTileWalkable(
 
   // Building footprints (Sanctum at 12..14, 10..11; Reliquary at 19..21, 10..11)
   if (tx >= 12 && tx <= 14 && ty >= 10 && ty <= 11) return false;
-  if (tx >= 19 && tx <= 21 && ty >= 10 && ty <= 11) return false;
+  if (tx >= RELIQUARY_DOOR.tx - 1 && tx <= RELIQUARY_DOOR.tx + 1 && ty >= 10 && ty <= 11 && reliquaryStage(state) >= 2) return false;
+  if (tx >= RELIQUARY_DOOR.tx - 1 && tx <= RELIQUARY_DOOR.tx + 1 && ty === 11 && reliquaryStage(state) < 2) return false; // the tent's table row
+  if (atelierBuilt(state) && tx >= ATELIER_POS.tx - 1 && tx <= ATELIER_POS.tx + 1 && ty >= ATELIER_POS.ty - 1 && ty <= ATELIER_POS.ty) return false;
   if (tx === WORKBENCH_POS.tx && ty === WORKBENCH_POS.ty) return false;
 
   const blockedByProp = state.placedProps.some(
@@ -381,6 +384,7 @@ export function createInitialState(): SaveState {
     roster: defaultRoster(),
     sanctum: defaultSanctum(),
     storage: {},
+    unlocks: defaultUnlocks(false),
     clock: defaultClock(1),
   };
 }
@@ -416,6 +420,8 @@ export function loadState(): SaveState {
       // v8 -> v9: every prop already in the single-room Sanctum now belongs to the Main Hall
       placedProps: Array.isArray(parsed.placedProps) ? addWildTrees(parsed.placedProps.map(stampRoom), (parsed.version ?? 1) < 10) : base.placedProps,
       storage: normalizeStorage(parsed.storage),
+      // v10 -> v11: an older save keeps every NPC and building it already had
+      unlocks: normalizeUnlocks(parsed.unlocks, (parsed.version ?? 1) < 11),
       donations: Array.isArray(parsed.donations) ? parsed.donations : base.donations,
       // v1 -> v2 migration: new fields fall back to their defaults
       version: SAVE_VERSION,
@@ -483,14 +489,12 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
   const wx = weatherAt(state.day, state.minuteOfDay, getSeason(state), state.dread).kind;
   const list: WorldPickup[] = [];
   const shoreSpots: Array<[number, number, string]> = [
+    // Pass 12: a sparse, readable strand (one find per stretch of beach) instead of a wall of clutter
     [9, 21, 'driftwood'],
-    [12, 22, 'sea_glass'],
     [15, 21, 'whalebone'],
-    [19, 22, 'driftwood'],
     [22, 21, 'sea_glass'],
     [26, 21, 'rusted_relic'],
     [4, 19, 'sea_glass'],
-    [5, 21, 'whalebone'],
     [13, 23, 'void_egg'],
     [17, 2, 'void_egg'],
     [21, 3, 'rusted_relic'],
@@ -542,7 +546,7 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
     return pool[0].id;
   };
   const bugSpots: Array<[number, number]> = [
-    [11, 9], [23, 15], [14, 17], [20, 16], [7, 14], [16, 4], [9, 19], [26, 13], [5, 18],
+    [11, 9], [23, 15], [7, 14], [16, 4], [26, 13], [5, 18],
     [38, 14], [47, 15], [40, 26], [22, 31], [30, 38], [44, 6], [52, 3], [4, 10],
   ];
   // Rain and fog drive the crawlers out of their holes: a few extra spots
@@ -565,7 +569,7 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
   // Pass 7: sea creatures wash up at the waterline (tidepool cove, strand, shoals). Low and rising tides bring the most.
   const seaPool = SEA_SHORE_DEFS.filter((b) => b.seasons.includes(season) && b.phases.includes(phase) && tideIn(b.tides, tide) && ITEMS[b.id]);
   const seaTotal = seaPool.reduce((a, b) => a + b.weight, 0);
-  const seaSpots: Array<[number, number]> = [[5, 20], [8, 21], [11, 22], [14, 22], [18, 22], [21, 22], [3, 17], [39, 18], [47, 29], [21, 31], [18, 37]];
+  const seaSpots: Array<[number, number]> = [[5, 20], [11, 22], [18, 22], [3, 17], [39, 18], [47, 29], [21, 31], [18, 37]];
   // The tide decides how much the strand gives back: low shows everything, falling most, rising some, high nothing.
   const seaKeep = (idx: number): boolean => (tide === 'low' ? true : tide === 'falling' ? idx % 3 !== 2 : tide === 'rising' ? idx % 2 === 0 : false);
   if (seaPool.length) {

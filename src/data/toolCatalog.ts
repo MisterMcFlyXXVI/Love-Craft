@@ -24,7 +24,7 @@ export const TOOL_MATERIALS: Record<string, ItemDef> = {
   clam: { id: 'clam', name: 'Mud Clam', category: 'forage', rarity: 'common', description: 'Dug from the wet sand. It clicks quietly when you are not looking.', valueTeeth: 6, valuePearls: 0, color: '#c9b79c' },
   pearl_oyster: { id: 'pearl_oyster', name: 'Pearl Oyster', category: 'forage', rarity: 'uncommon', description: 'Heavy for its size. Something round and cold rolls inside.', valueTeeth: 14, valuePearls: 1, color: '#e6e0d4' },
   blight_sap: { id: 'blight_sap', name: 'Blight Sap', category: 'material', rarity: 'eldritch', description: 'Ochre ooze from cursed brush. It crawls toward the nearest warm hand.', valueTeeth: 12, valuePearls: 0, color: '#c4aa4a' },
-  ancient_coin: { id: 'ancient_coin', name: 'Ancient Coin', category: 'relic', rarity: 'uncommon', museumWing: 'lithic', description: 'Stamped with a face that is not quite a face. Mordecai would love to see it.', valueTeeth: 16, valuePearls: 0, color: '#c8b370' },
+  ancient_coin: { id: 'ancient_coin', name: 'Ancient Coin', category: 'relic', rarity: 'uncommon', museumWing: 'lithic', description: 'Stamped with a face that is not quite a face. Armitage would love to see it.', valueTeeth: 16, valuePearls: 0, color: '#c8b370' },
 };
 
 const tool = (id: string, name: string, kind: NonNullable<ItemDef['toolKind']>, tier: 0 | 1 | 2, description: string, color: string): ItemDef =>
@@ -46,10 +46,10 @@ export const TOOL_ITEMS: Record<string, ItemDef> = {
 /** Blueprints: bought from or earned with the villagers, shown as a lock on the Recipe Book entry until owned. */
 export interface BlueprintDef { id: string; name: string; npc: 'malakor' | 'barnaby' | 'mordecai'; teeth?: number; items?: Array<[string, number]>; manorReq?: 0 | 1 | 2; blurb: string }
 export const BLUEPRINTS: BlueprintDef[] = [
-  { id: 'vaulting_pole', name: 'Vaulting Pole Plans', npc: 'malakor', teeth: COSTS.bpVault, blurb: 'Malakor sells the tide-charts that show which channels hold your weight.' },
-  { id: 'ladder', name: 'Ladder Plans', npc: 'barnaby', items: [['driftwood', 3], ['rusted_relic', 1]], blurb: 'Barnaby knows the bluffs: bring him timber and a relic for the hook-brackets.' },
+  { id: 'vaulting_pole', name: 'Vaulting Pole Plans', npc: 'malakor', teeth: COSTS.bpVault, blurb: 'Obediah Marsh sells the tide-charts that show which channels hold your weight.' },
+  { id: 'ladder', name: 'Ladder Plans', npc: 'barnaby', items: [['driftwood', 3], ['rusted_relic', 1]], blurb: 'Zadok knows the bluffs: bring him timber and a relic for the hook-brackets.' },
   { id: 'whisper_net', name: 'Whisper Net Pattern', npc: 'malakor', teeth: COSTS.bpWhisperNet, manorReq: 1, blurb: 'A pattern for silk that listens. Requires the Salt-Timber Cottage.' },
-  { id: 'grave_shovel', name: 'Grave-Iron Casting', npc: 'mordecai', items: [['ancient_coin', 2]], blurb: 'Mordecai melts down two ancient coins for the casting.' },
+  { id: 'grave_shovel', name: 'Grave-Iron Casting', npc: 'mordecai', items: [['ancient_coin', 2]], blurb: 'Armitage melts down two ancient coins for the casting.' },
   { id: 'void_axe', name: 'Void-Edge Forging', npc: 'malakor', teeth: COSTS.bpVoidAxe, manorReq: 1, blurb: 'A blade that cuts what you were about to see.' },
 ];
 export const hasBlueprint = (s: Pick<SaveState, 'blueprints'>, id: string): boolean => s.blueprints.includes(id);

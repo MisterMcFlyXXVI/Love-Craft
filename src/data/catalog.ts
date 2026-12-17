@@ -380,7 +380,7 @@ const BASE_RECIPES: RecipeDef[] = [
 export const NPCS: NpcDef[] = [
   {
     id: 'barnaby',
-    name: 'Barnaby',
+    name: 'Zadok',
     title: 'Insomnia-Ridden Lighthouse Keeper',
     portraitUrl: './assets/portraits/barnaby.png',
     homeLocation: 'peninsula',
@@ -396,7 +396,7 @@ export const NPCS: NpcDef[] = [
   },
   {
     id: 'vespera',
-    name: 'Vespera',
+    name: 'Keziah',
     title: 'Coastal Taxidermist',
     portraitUrl: './assets/portraits/vespera.png',
     homeLocation: 'peninsula',
@@ -412,7 +412,7 @@ export const NPCS: NpcDef[] = [
   },
   {
     id: 'gideon',
-    name: 'Gideon',
+    name: 'Lavinia',
     title: 'Choirboy with Gills',
     portraitUrl: './assets/portraits/gideon.png',
     homeLocation: 'peninsula',
@@ -428,7 +428,7 @@ export const NPCS: NpcDef[] = [
   },
   {
     id: 'mordecai',
-    name: 'Archivist Mordecai',
+    name: 'Curator Armitage',
     title: 'Curator of The Reliquary',
     portraitUrl: './assets/portraits/mordecai.png',
     homeLocation: 'reliquary',
@@ -444,7 +444,7 @@ export const NPCS: NpcDef[] = [
   },
   {
     id: 'malakor',
-    name: 'Broker Malakor',
+    name: 'Broker Obediah Marsh',
     title: 'Eldritch Landlord & Tithe-Collector',
     portraitUrl: './assets/portraits/malakor.png',
     homeLocation: 'peninsula',

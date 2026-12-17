@@ -29,13 +29,13 @@ export const PROJECTS: ProjectDef[] = [
   {
     id: 'tidewatch_obelisk', name: "The Tidewatcher's Obelisk",
     blurb: 'A standing stone for the plaza, to remind the sea whose land this is.',
-    reward: 'A permanent obelisk by the plaza, +30 Devotion, and Mordecai\'s Grave-Iron blueprint.',
+    reward: 'A permanent obelisk by the plaza, +30 Devotion, and Armitage\'s Grave-Iron blueprint.',
     steps: [
       { label: 'Quarry the stone', need: [['whalebone', 3], ['rusted_relic', 2]] },
       { label: 'Inscribe the coins', need: [['ancient_coin', 2], ['shell_chitin', 4]] },
       { label: 'Set the eye', need: [['ocular_lens', 2], ['blight_sap', 2]], teeth: 6_000 },
     ],
-    locked: (s) => (s.manorTier >= 1 ? '' : 'Needs the Salt-Timber Cottage (Broker Malakor).'),
+    locked: (s) => (s.manorTier >= 1 ? '' : 'Needs the Salt-Timber Cottage (Broker Obediah Marsh).'),
   },
   {
     id: 'abyssal_seal', name: 'Unseal the Abyssal Grotto',

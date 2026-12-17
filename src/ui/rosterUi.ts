@@ -1,3 +1,4 @@
+import { PIP_FULL_SOLD, pipFull } from '../data/unlocks';
 import { COSTS, fmtT } from '../data/economy';
 import { finishOf, finishTarget, ROOM_BY_ID, setFinish, unlockedRooms } from '../data/sanctumRooms';
 import type { SfxKind } from '../audio/soundEngine';
@@ -18,7 +19,7 @@ import { addItem, removeItem, saveState } from '../state/gameState';
 import type { SaveState } from '../types';
 
 /**
- * Pass 6 UI: the shop modal for every specialist, their dialogue buttons, the Mordecai / Malakor / Vespera / Gideon extensions,
+ * Pass 6 UI: the shop modal for every specialist, their dialogue buttons, the Armitage / Obediah Marsh / Keziah / Lavinia extensions,
  * the Hollow Wisp and the Ledger sections. Everything reads and writes the one save object through `Ui`.
  */
 export interface Ui {
@@ -52,17 +53,17 @@ export function visitorGreeting(npcId: string, st: SaveState): string | null {
   const dr = st.dread;
   switch (npcId) {
     case 'pip_pym': return dr < 40
-      ? "Pip: Welcome, welcome, Groundskeeper! Pym: ...to the Tide-Clerks' stall! Pip: Everything is priced fairly. Pym: Fairly... whatever the sea decides fair is."
-      : "Pip: Do not mind the damp. Pym: It is not damp. Pip: It is... breathing. Pym: Anyway! Today's wares are on the plank!";
+      ? "Wilbur: Welcome, welcome, Groundskeeper! Whate: ...to the Tide-Clerks' stall! Wilbur: Everything is priced fairly. Whate: Fairly... whatever the sea decides fair is."
+      : "Wilbur: Do not mind the damp. Whate: It is not damp. Wilbur: It is... breathing. Whate: Anyway! Today's wares are on the plank!";
     case 'maren_selene': {
       const r = st.roster.selene;
-      return `Maren: Cloaks, slickers, hoods! Everything for the discerning haunted. ${r >= 6 ? 'Selene: ...Welcome back. I kept the good thread for you.' : r >= 3 ? 'Selene: ...hello.' : r >= 1 ? 'Selene glances up for half a second.' : 'Selene: ...'}`;
+      return `Asenath: Cloaks, slickers, hoods! Everything for the discerning haunted. ${r >= 6 ? 'Waite: ...Welcome back. I kept the good thread for you.' : r >= 3 ? 'Waite: ...hello.' : r >= 1 ? 'Waite glances up for half a second.' : 'Waite: ...'}`;
     }
     case 'salt_draper': return dr < 50
-      ? 'The Salt-Draper unrolls a sample without a word. It is, honestly, lovely. "Rugs. Papers. Boards. Take your time. Everything I weave is a little bit awake."'
-      : 'The Salt-Draper unrolls a sample. The pattern has an eye in it. "It was not there when I wove it. It likes you. Ask for the rest."';
-    case 'vex': return 'Vex: LEGS! WINGS! CARAPACE! Bring me what you netted: I pay one and a half times what the sea thinks it is worth. And I make mounts. Jars. Little glass coffins for beautiful things.';
-    case 'orin': return 'Orin leans on his oar. "Fish, friend. Show me what the tide gave you. One and a half times the dock rate. And I can have the best of it mounted on a plank, if you want a keepsake."';
+      ? 'The Delapore unrolls a sample without a word. It is, honestly, lovely. "Rugs. Papers. Boards. Take your time. Everything I weave is a little bit awake."'
+      : 'The Delapore unrolls a sample. The pattern has an eye in it. "It was not there when I wove it. It likes you. Ask for the rest."';
+    case 'vex': return 'Tillinghast: LEGS! WINGS! CARAPACE! Bring me what you netted: I pay one and a half times what the sea thinks it is worth. And I make mounts. Jars. Little glass coffins for beautiful things.';
+    case 'orin': return 'Wilcox leans on his oar. "Fish, friend. Show me what the tide gave you. One and a half times the dock rate. And I can have the best of it mounted on a plank, if you want a keepsake."';
     case 'wisp': {
       const w = st.roster.wisp;
       const got = w.night === wispNight(st.day, st.minuteOfDay) ? w.got.length : 0;
@@ -80,7 +81,7 @@ export function rosterChoices(npcId: string, mk: MkBtn, ui: Ui): void {
     case 'maren_selene':
       mk('Browse the garments', () => ui.openShop('maren_selene'), true);
       mk('Open my Wardrobe', () => ui.openShop('wardrobe'), false);
-      mk(st.roster.seleneDay === st.day ? 'Selene has said all she will today' : 'Sit with Selene a while', () => seleneChat(ui));
+      mk(st.roster.seleneDay === st.day ? 'Waite has said all she will today' : 'Sit with Waite a while', () => seleneChat(ui));
       break;
     case 'salt_draper': mk('See rugs, papers and boards', () => ui.openShop('salt_draper'), true); break;
     case 'vex': mk('Sell critters (1.5x) and commission jars', () => ui.openShop('vex'), true); break;
@@ -101,7 +102,7 @@ export function rosterChoices(npcId: string, mk: MkBtn, ui: Ui): void {
   }
 }
 
-// ---------------------------------------------------------------- Mordecai
+// ---------------------------------------------------------------- Armitage
 function mordecaiChoices(mk: MkBtn, ui: Ui): void {
   const st = ui.st();
   mk('Ask about natural history...', () => tangent(0, ui));
@@ -112,7 +113,7 @@ function mordecaiChoices(mk: MkBtn, ui: Ui): void {
       if (info.fake) {
         if (!st.roster.refused.includes(id)) st.roster.refused.push(id);
         saveState(st);
-        ui.say('mordecai', `He lifts the loupe, sets it down, and takes off his spectacles. "No. No, no. Look: ${info.piece.marks.map((m) => `${m.key.toLowerCase()} should be '${m.real}'`).join('; ')}. This is a forgery. A good one, I will grant you. The Reliquary does not accept it. I would not even accept it as a doorstop. You may sell it to Quillon Vane: he will say it belonged to a duke."`);
+        ui.say('mordecai', `He lifts the loupe, sets it down, and takes off his spectacles. "No. No, no. Look: ${info.piece.marks.map((m) => `${m.key.toLowerCase()} should be '${m.real}'`).join('; ')}. This is a forgery. A good one, I will grant you. The Reliquary does not accept it. I would not even accept it as a doorstop. You may sell it to Pickman: he will say it belonged to a duke."`);
       } else {
         if (!st.roster.appraised.includes(id)) st.roster.appraised.push(id);
         saveState(st);
@@ -145,7 +146,7 @@ export function donationBanner(itemId: string): { line: string; rattled: boolean
   return { line: r.line, rattled: r.mood === 'rattled' };
 }
 
-// ---------------------------------------------------------------- Malakor
+// ---------------------------------------------------------------- Obediah Marsh
 function malakorChoices(mk: MkBtn, ui: Ui): void {
   const st = ui.st();
   mk('Review the Plan (milestone checklist)', () => ui.openLedger());
@@ -160,12 +161,12 @@ export function malakorReply(st: SaveState): string {
   return `${MALAKOR_BUY_REPLIES[(st.roster.instalments + st.manorTier + st.pearls) % MALAKOR_BUY_REPLIES.length]} ${malakorNag(st)}`;
 }
 
-// ---------------------------------------------------------------- Vespera and Gideon
+// ---------------------------------------------------------------- Keziah and Lavinia
 function vesperaChoices(mk: MkBtn, ui: Ui): void {
   const st = ui.st();
   const n = celestialNight(st.day, st.minuteOfDay);
   if (n < 0) return;
-  if (st.roster.lessons >= LESSONS.length) { mk('Thank Vespera for the three lessons', () => ui.say('vespera', 'The stars have taught you what they will. Do not ask for a fourth. The fourth asks for you.')); return; }
+  if (st.roster.lessons >= LESSONS.length) { mk('Thank Keziah for the three lessons', () => ui.say('vespera', 'The stars have taught you what they will. Do not ask for a fourth. The fourth asks for you.')); return; }
   if (st.roster.lessonNight === n) { mk("Tonight's lesson is already learned", () => ui.say('vespera', 'One star per night, darling. They are jealous creatures.')); return; }
   mk("Ask for tonight's celestial lesson", () => {
     const lesson = LESSONS[st.roster.lessons];
@@ -173,13 +174,13 @@ function vesperaChoices(mk: MkBtn, ui: Ui): void {
     st.roster.lessons += 1; st.roster.lessonNight = n;
     st.dread = Math.min(100, st.dread + 4);
     saveState(st); sfx('choir'); ui.flash(0.4);
-    ui.toast(`Vespera teaches you the ${lesson.name}! Craft it at the Workbench.`);
+    ui.toast(`Keziah teaches you the ${lesson.name}! Craft it at the Workbench.`);
     ui.say('vespera', lesson.line);
   }, true);
 }
 let perfListen = 0;
 let perfTune = 0;
-/** Called every frame; while Gideon performs and you are within earshot, the set plays and the song is learned. */
+/** Called every frame; while Lavinia performs and you are within earshot, the set plays and the song is learned. */
 /** Pass 7: shanties stomp, hymns drone; every track has its own tempo and root. */
 export const playTrack = (t: Track): void => soundEngine.playTune(t.notes, t.tempo, { bass: t.bass, stomp: t.kind === 'shanty' });
 /** Gramophone: which track the Sanctum horn is playing (for the Now Playing bar, Stop and Skip). */
@@ -195,8 +196,8 @@ export function tickPerformance(dt: number, st: SaveState, gx: number, gz: numbe
   if (perfListen > 14 && st.roster.setDay !== st.day) {
     st.roster.setDay = st.day;
     st.sanity = Math.min(100, st.sanity + 6); st.dread = Math.max(0, st.dread - 4);
-    if (!st.roster.tracks.includes(tr.id)) { st.roster.tracks.push(tr.id); ui.toast(`Gideon's set: you learned "${tr.name}"! (${st.roster.tracks.length}/${TRACKS.length}) +6 Sanity`); sfx('fanfare'); }
-    else ui.toast(`Gideon finishes "${tr.name}". You know it already, but it still helps. +6 Sanity`);
+    if (!st.roster.tracks.includes(tr.id)) { st.roster.tracks.push(tr.id); ui.toast(`Lavinia's set: you learned "${tr.name}"! (${st.roster.tracks.length}/${TRACKS.length}) +6 Sanity`); sfx('fanfare'); }
+    else ui.toast(`Lavinia finishes "${tr.name}". You know it already, but it still helps. +6 Sanity`);
     saveState(st);
   }
 }
@@ -212,15 +213,15 @@ function gideonChoices(mk: MkBtn, ui: Ui): void {
   if (!st.roster.tracks.length) mk('Ask about the evening set', () => ui.say('gideon', 'Every evening from seven to nine I take the plaza, darling! Each night a different song: shanty or hymn. Stand near. Listen. It will teach itself.'));
 }
 
-// ---------------------------------------------------------------- Selene, Wisp
+// ---------------------------------------------------------------- Waite, Wisp
 function seleneChat(ui: Ui): void {
   const st = ui.st();
-  if (st.roster.seleneDay === st.day) { ui.say('maren_selene', 'Maren: She has said everything she is going to say today! Selene: ...'); return; }
+  if (st.roster.seleneDay === st.day) { ui.say('maren_selene', 'Asenath: She has said everything she is going to say today! Waite: ...'); return; }
   st.roster.seleneDay = st.day;
   st.roster.selene += 1;
   const lore = SELENE_LORE[Math.min(st.roster.selene - 1, SELENE_LORE.length - 1)];
   const un = SELENE_UNLOCKS[st.roster.selene];
-  if (un) ui.toast(`Selene warms to you: ${un} is now in the garment stall.`);
+  if (un) ui.toast(`Waite warms to you: ${un} is now in the garment stall.`);
   saveState(st); sfx('pickup');
   ui.say('maren_selene', `${lore}${un ? ` (Custom vestment unlocked: ${un}.)` : ''}`);
 }
@@ -258,7 +259,7 @@ export function gatherMote(st: SaveState, ui: Ui): boolean {
 const dayStock = (st: SaveState, key: string): number => (st.roster.boughtDay === st.day ? st.roster.bought.filter((k) => k === key).length : 0);
 function stockOf(e: ShopEntry): number { const it = e.itemId ? ITEMS[e.itemId] : null; return it && (it.category === 'material' || it.bait || it.prop?.tree) ? 3 : 1; }
 function shopTitle(id: string): string {
-  switch (id) { case 'quillon': return "Quillon's Rare Pieces"; case 'pip_pym': return "Pip & Pym's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Salt-Draper's Looms"; case 'vex': return "Vex's Chitin Tent"; case 'orin': return "Orin's Fish Dock"; case 'wardrobe': return 'Wardrobe'; case 'gramophone': return 'Sanctum Gramophone'; case 'storage': return 'Sanctum Storage Chest'; default: return 'Stall'; }
+  switch (id) { case 'quillon': return "Pickman's Rare Pieces"; case 'pip_pym': return "Wilbur & Whate's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Delapore's Looms"; case 'vex': return "Tillinghast's Chitin Tent"; case 'orin': return "Wilcox's Fish Dock"; case 'wardrobe': return 'Wardrobe'; case 'gramophone': return 'Sanctum Gramophone'; case 'storage': return 'Sanctum Storage Chest'; default: return 'Stall'; }
 }
 export const hasShopHere = (id: string): boolean => !!VISITOR_BY_ID[id];
 
@@ -290,6 +291,7 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
     if (dayStock(st, e.key) >= stockOf(e)) { ui.toast('Sold out for today.'); return; }
     if (st.teeth < e.price) { ui.toast(`Need ${fmtT(e.price)} Teeth.`); return; }
     st.teeth -= e.price;
+    if (e.itemId?.startsWith('wear_')) st.unlocks.clothesBought++;
     if (e.itemId) addItem(st, e.itemId, 1);
     if (e.finishId && !st.roster.finishesOwned.includes(e.finishId)) st.roster.finishesOwned.push(e.finishId);
     st.roster.bought.push(e.key);
@@ -315,7 +317,7 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
 
   switch (shopId) {
     case 'quillon': {
-      note("Mordecai's catalogue is pinned to the stall: every genuine piece has three marks. Compare them against the piece under the loupe. Quillon swears everything is genuine. Quillon swears a lot.");
+      note("Armitage's catalogue is pinned to the stall: every genuine piece has three marks. Compare them against the piece under the loupe. Pickman swears everything is genuine. Pickman swears a lot.");
       for (const o of rareStock(st.day)) {
         const p = PIECE_BY_ID[o.pieceId];
         const c = card(`<div class="piece-row">${pieceSvg(o.pieceId, o.differs, 112)}<div><strong>${p.name}</strong><div class="dim">${p.blurb}</div><div>${fmtT(o.price)} Teeth</div></div></div>`);
@@ -328,7 +330,7 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
           if (st.teeth < o.price) { ui.toast(`Need ${fmtT(o.price)} Teeth.`); return; }
           st.teeth -= o.price; addItem(st, pieceItemId(o.pieceId, o.fake), 1); st.roster.bought.push(key);
           saveState(st); sfx('craft');
-          ui.toast(`Quillon wraps ${p.name} in velvet. "Provenance beyond question. Do not take it to Mordecai."`);
+          ui.toast(`Pickman wraps ${p.name} in velvet. "Provenance beyond question. Do not take it to Armitage."`);
           ui.rerender();
         }, true, sold || st.teeth < o.price);
       }
@@ -344,12 +346,14 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
       }
       root.appendChild(tabRow);
       if (pipTab === 'sell') { renderSellCounter(root, st, ui); break; }
-      note('Pip: Today\'s wares! Pym: ...are as follows! Pip: Limited stock. Pym: Extremely limited! Pip: And the plank is made of stock.');
-      for (const e of pipStock(st.day)) entryCard(e, 'Pip: Sold! Pym: ...to the very fine person! Pip: Please come again. Pym: Not tomorrow. Pip: We are not here tomorrow.');
+      note('Wilbur: Today\'s wares! Whate: ...are as follows! Wilbur: Limited stock. Whate: Extremely limited! Wilbur: And the plank is made of stock.');
+      const full = pipFull(st);
+      if (!full) note(`A modest early stall: staples and saplings only. Sell ${fmtT(PIP_FULL_SOLD - st.unlocks.sold)} more Teeth of goods at the Sell counter (or raise the Sanctum to a Cottage) and the full shop opens.`);
+      for (const e of full ? pipStock(st.day) : pipStock(st.day).filter((x) => !x.finishId && !x.itemId?.startsWith('furn_') && !x.itemId?.startsWith('wear_')).slice(0, 5)) entryCard(e, 'Wilbur: Sold! Whate: ...to the very fine person! Wilbur: Please come again. Whate: Not tomorrow. Wilbur: We are not here tomorrow.');
       break;
     }
     case 'gramophone': {
-      note(`The horn hums when you lean close. It plays any song you have learned from Gideon's evening sets (${st.roster.tracks.length}/${TRACKS.length}).`);
+      note(`The horn hums when you lean close. It plays any song you have learned from Lavinia's evening sets (${st.roster.tracks.length}/${TRACKS.length}).`);
       const known = TRACKS.filter((t) => st.roster.tracks.includes(t.id));
       const playing = gramoNow && soundEngine.tuneRemaining() > 0 ? TRACKS.find((t) => t.id === gramoNow) : undefined;
       if (!playing) gramoNow = null;
@@ -359,7 +363,7 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
       if (known.length > 1) btn(bar, 'Skip ▸', () => { const i = known.findIndex((t) => t.id === gramoNow); go(known[(i + 1) % known.length]); }, true);
       for (const t of TRACKS) {
         const isKnown = st.roster.tracks.includes(t.id);
-        const c = card(`<div><strong>${isKnown ? t.name : '???'}</strong> <span class="dim">${isKnown ? (t.kind === 'hymn' ? 'hymn' : 'shanty') : 'unlearned'}</span><div class="dim">${isKnown ? t.blurb : 'Stand near Gideon on the plaza from 19:00 to 21:00 and listen.'}</div></div>`, gramoNow === t.id ? 'ready' : '');
+        const c = card(`<div><strong>${isKnown ? t.name : '???'}</strong> <span class="dim">${isKnown ? (t.kind === 'hymn' ? 'hymn' : 'shanty') : 'unlearned'}</span><div class="dim">${isKnown ? t.blurb : 'Stand near Lavinia on the plaza from 19:00 to 21:00 and listen.'}</div></div>`, gramoNow === t.id ? 'ready' : '');
         if (isKnown) btn(c, gramoNow === t.id ? 'Replay' : 'Play', () => go(t), true);
       }
       break;
@@ -386,26 +390,26 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
       break;
     }
     case 'maren_selene': {
-      note(`Selene's regard: ${st.roster.selene} (${st.roster.selene >= 6 ? 'she hums while she sews' : st.roster.selene >= 3 ? 'she nods when you arrive' : 'she keeps her eyes on the hem'}). Chat with her in dialogue to warm her up.`);
-      for (const e of stitchStock(st.day, st.roster.selene)) entryCard(e, 'Maren: A splendid choice! Selene: ...it will suit you.');
+      note(`Waite's regard: ${st.roster.selene} (${st.roster.selene >= 6 ? 'she hums while she sews' : st.roster.selene >= 3 ? 'she nods when you arrive' : 'she keeps her eyes on the hem'}). Chat with her in dialogue to warm her up.`);
+      for (const e of stitchStock(st.day, st.roster.selene)) entryCard(e, 'Asenath: A splendid choice! Waite: ...it will suit you.');
       const locked = GARMENTS.filter((g) => g.rapport > st.roster.selene);
-      if (locked.length) note(`Selene is still working on ${locked.length} custom vestment${locked.length > 1 ? 's' : ''} for you.`);
+      if (locked.length) note(`Waite is still working on ${locked.length} custom vestment${locked.length > 1 ? 's' : ''} for you.`);
       break;
     }
     case 'salt_draper': {
-      note('The Salt-Draper does not haggle. The prices are what the pattern costs.');
-      for (const e of draperStock(st.day, st.roster.finishesOwned)) entryCard(e, 'The Salt-Draper nods once. Behind you, something on the loom shifts to face you.');
+      note('The Delapore does not haggle. The prices are what the pattern costs.');
+      for (const e of draperStock(st.day, st.roster.finishesOwned)) entryCard(e, 'The Delapore nods once. Behind you, something on the loom shifts to face you.');
       break;
     }
     case 'vex':
     case 'orin': {
       const bug = shopId === 'vex';
-      note(bug ? `Vex pays ${BUY_RATE}x for any critter you netted. Sell below.` : `Orin pays ${BUY_RATE}x for any fish you landed. Sell below.`);
+      note(bug ? `Tillinghast pays ${BUY_RATE}x for any critter you netted. Sell below.` : `Wilcox pays ${BUY_RATE}x for any fish you landed. Sell below.`);
       const sellable = Object.keys(st.inventory).filter((id) => (st.inventory[id] ?? 0) > 0 && ITEMS[id]?.category === (bug ? 'bug' : 'fish'));
       if (sellable.length) {
         const total = sellable.reduce((s, id) => s + critterBuyPrice(id) * (st.inventory[id] ?? 0), 0);
         const c = card(`<div><strong>Sell everything</strong><div class="dim">${sellable.length} kind${sellable.length > 1 ? 's' : ''} for ${fmtT(total)} Teeth.</div></div>`);
-        btn(c, `Sell All (+${fmtT(total)})`, () => { for (const id of sellable) { const q = st.inventory[id] ?? 0; for (let i = 0; i < q; i++) removeItem(st, id, 1); } st.teeth += total; saveState(st); sfx('pickup'); ui.toast(`${bug ? 'Vex' : 'Orin'} pays ${total} Teeth (x${BUY_RATE}).`); ui.rerender(); });
+        btn(c, `Sell All (+${fmtT(total)})`, () => { for (const id of sellable) { const q = st.inventory[id] ?? 0; for (let i = 0; i < q; i++) removeItem(st, id, 1); } st.teeth += total; saveState(st); sfx('pickup'); ui.toast(`${bug ? 'Tillinghast' : 'Wilcox'} pays ${total} Teeth (x${BUY_RATE}).`); ui.rerender(); });
         for (const id of sellable) {
           const price = critterBuyPrice(id);
           const c2 = card(`<div><strong>${nm(id)}</strong> ×${st.inventory[id]} <span class="dim">base ${fmtT(ITEMS[id].valueTeeth)}T → <b class="ok">${fmtT(price)}T</b></span></div>`);
@@ -440,7 +444,7 @@ function renderInspect(ui: Ui, card: (h: string, c?: string) => HTMLDivElement, 
   const c = card(`<div class="piece-row">${pieceSvg(ins.pieceId, ins.differs, 150)}<div><strong>${p.name}</strong><div class="dim">Under the loupe:</div>${p.marks.map((m, i) => `<div class="mark"><b>${m.key}:</b> ${ins.differs[i] ? m.fake : m.real}</div>`).join('')}</div></div>`);
   const ref = document.createElement('div');
   ref.className = 'catalogue';
-  ref.innerHTML = `<b>Mordecai's catalogue (genuine):</b> ${p.marks.map((m) => `${m.key}: ${m.real}`).join(' · ')}`;
+  ref.innerHTML = `<b>Armitage's catalogue (genuine):</b> ${p.marks.map((m) => `${m.key}: ${m.real}`).join(' · ')}`;
   c.appendChild(ref);
   btn(c, 'Put the loupe down', () => { inspect = null; ui.rerender(); }, false);
 }
@@ -473,11 +477,11 @@ export function renderLedgerRoster(root: HTMLElement, st: SaveState): void {
   const h = (t: string): void => { const e = document.createElement('h3'); e.className = 'ledger-h'; e.textContent = t; root.appendChild(e); };
   const card = (html: string, cls = ''): void => { const c = document.createElement('div'); c.className = `card-tile craft-card ${cls}`; c.innerHTML = html; root.appendChild(c); };
   const plan = malakorPlan(st);
-  h("Malakor's Plan");
+  h("Obediah Marsh's Plan");
   card(`<div><strong>${plan.filter((m) => m.done).length}/${plan.length} milestones</strong><div class="plan">${plan.map((m) => `<div class="${m.done ? 'ok' : 'miss'}">${m.done ? '☑' : '☐'} ${m.label}${m.done ? '' : ` <span class="dim">· ${m.hint}</span>`}</div>`).join('')}</div><div class="dim">${malakorNag(st)}</div></div>`);
   h('Evenings & Celestial Nights');
   const tr = trackOn(st.day);
   const next = (() => { for (let i = 0; i < 14; i++) if (celestialNight(st.day + i, 1260) >= 0) return i; return -1; })();
-  card(`<div><strong>Gideon's Evening Set</strong> <span class="dim">19:00-21:00 · today: "${tr.name}" (${tr.kind})</span><div class="dim">Songbook: ${st.roster.tracks.length}/${TRACKS.length} learned${st.roster.tracks.length ? ' — ' + st.roster.tracks.map((id) => TRACKS.find((t) => t.id === id)?.name).join(', ') : ''}</div></div>`, performanceOn(st.minuteOfDay) ? 'ready' : '');
-  card(`<div><strong>Vespera's Celestial Nights</strong> <span class="dim">every 7th night, 19:30 to 05:00</span><div class="dim">Lessons learned ${st.roster.lessons}/${LESSONS.length}. ${celestialNight(st.day, st.minuteOfDay) >= 0 ? '<b class="ok">The stars are aligned tonight.</b>' : next === 0 ? 'Tonight.' : `Next in ${next} day${next === 1 ? '' : 's'}.`}</div></div>`);
+  card(`<div><strong>Lavinia's Evening Set</strong> <span class="dim">19:00-21:00 · today: "${tr.name}" (${tr.kind})</span><div class="dim">Songbook: ${st.roster.tracks.length}/${TRACKS.length} learned${st.roster.tracks.length ? ' — ' + st.roster.tracks.map((id) => TRACKS.find((t) => t.id === id)?.name).join(', ') : ''}</div></div>`, performanceOn(st.minuteOfDay) ? 'ready' : '');
+  card(`<div><strong>Keziah's Celestial Nights</strong> <span class="dim">every 7th night, 19:30 to 05:00</span><div class="dim">Lessons learned ${st.roster.lessons}/${LESSONS.length}. ${celestialNight(st.day, st.minuteOfDay) >= 0 ? '<b class="ok">The stars are aligned tonight.</b>' : next === 0 ? 'Tonight.' : `Next in ${next} day${next === 1 ? '' : 's'}.`}</div></div>`);
 }

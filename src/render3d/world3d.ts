@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { ATELIER_POS, atelierBuilt, npcHome, npcUnlocked, reliquaryStage, TENT_SPOT } from '../data/unlocks';
+import { buildAtelier, buildFieldPost } from './campModels';
 import { ITEMS, NPCS } from '../data/catalog';
 import {
   getSeason,
@@ -15,10 +17,11 @@ import {
   SUNKEN_BOAT_POS,
   tileHeight,
   WORKBENCH_POS,
+  isTileWalkable,
 } from '../state/gameState';
 import { NODES } from '../data/worldMap';
 import { HOBBY_LABEL, spotOf } from '../data/villagers';
-import { VISITORS, VISITOR_BY_ID, visitorsPresent } from '../data/visitors';
+import { VISITORS, VISITOR_BY_ID, visitorsPresent, visitorSpotFor } from '../data/visitors';
 import { CAUSEWAY_LAMP_TILES, OBELISK_TILE, projectDone } from '../data/projects';
 import { FishSim, SimEvent } from '../state/fishSim';
 import { FishingState, LurkerEntity, NpcDef, SaveState, WorldPickup } from '../types';
@@ -34,6 +37,7 @@ import { loadModel, MODEL_NAMES, ModelName } from './models';
 import * as P from './propModels';
 import { Kit, Tone } from './proceduralModels';
 import { buildTree } from './orchardModels';
+import { dressUp, twinDress, type Dress } from './npcDress';
 import { isTreeProp, treeReady, treeSpeciesOf, treeYoung } from '../data/orchard';
 import { SeasonFx } from './seasonFx';
 import { WeatherFx } from './weatherFx';
@@ -114,37 +118,6 @@ function mixSky(a: Sky, b: Sky, f: number): Sky {
   };
 }
 
-// ---- NPC dressing (overlays on the shared villager body) ----
-interface Dress { coat: string; hat?: 'beanie' | 'pointed' | 'cap' | 'scholar' | 'top'; hatColor?: string; extra?: 'beard' | 'glasses' | 'trim' | 'wisp' }
-const DRESS: Record<string, Dress> = {
-  barnaby: { coat: '#6b7a4a', hat: 'beanie', hatColor: '#a8532f', extra: 'beard' },
-  vespera: { coat: '#5a3d6e', hat: 'pointed', hatColor: '#3b2a4c' },
-  gideon: { coat: '#8a6a3a', hat: 'cap', hatColor: '#3f4f6a' },
-  mordecai: { coat: '#4a3a2c', hat: 'scholar', hatColor: '#2d3134', extra: 'glasses' },
-  malakor: { coat: '#232a30', hat: 'top', hatColor: '#111417', extra: 'trim' },
-};
-
-for (const v of VISITORS) DRESS[v.id] = v.look as Dress;
-
-function dressUp(def: NpcDef, override?: Dress): THREE.Object3D {
-  const d = override ?? DRESS[def.id] ?? { coat: '#555566' };
-  const k = new Kit();
-  k.cyl(0.285, 0.4, [0, 0.45, 0], d.coat as Tone, 6, 0.225);
-  if (def.id === 'vespera' || def.id === 'mordecai' || def.id === 'malakor') k.cyl(0.33, 0.34, [0, 0.3, -0.02], d.coat as Tone, 6, 0.3); // long robe/coat skirt
-  if (d.extra === 'trim') k.box([0.1, 0.4, 0.04], [0, 0.45, 0.27], '#d9a43d');
-  switch (d.hat) {
-    case 'beanie': k.cyl(0.4, 0.22, [0, 1.3, -0.02], d.hatColor as Tone, 7, 0.3).blob(0.07, [0, 1.46, 0], '#efe4c4', [1, 1, 1], 0); break;
-    case 'pointed': k.cyl(0.55, 0.07, [0, 1.2, 0], d.hatColor as Tone, 8).cyl(0.34, 0.7, [0, 1.58, 0], d.hatColor as Tone, 7, 0.02); break;
-    case 'cap': k.cyl(0.41, 0.18, [0, 1.27, -0.02], d.hatColor as Tone, 7, 0.34).box([0.34, 0.04, 0.22], [0, 1.2, 0.34], d.hatColor as Tone); break;
-    case 'scholar': k.cyl(0.44, 0.07, [0, 1.25, 0], d.hatColor as Tone, 4, 0.44, [0, Math.PI / 4, 0]).cyl(0.3, 0.14, [0, 1.17, 0], d.hatColor as Tone, 7); break;
-    case 'top': k.cyl(0.5, 0.05, [0, 1.23, 0], d.hatColor as Tone, 8).cyl(0.3, 0.55, [0, 1.5, 0], d.hatColor as Tone, 8, 0.27).box([0.62, 0.08, 0.3], [0, 1.31, 0.01], '#d9a43d').cyl(0.31, 0.06, [0, 1.38, 0], '#d9a43d', 8); break;
-    default: break;
-  }
-  if (d.extra === 'beard') k.blob(0.2, [0, 0.82, 0.22], '#efe4c4', [1, 1.1, 0.7], 1);
-  if (d.extra === 'glasses') { k.cyl(0.085, 0.03, [-0.16, 1.0, 0.43], '#d9a43d', 8, 0.085, [Math.PI / 2, 0, 0]); k.cyl(0.085, 0.03, [0.16, 1.0, 0.43], '#d9a43d', 8, 0.085, [Math.PI / 2, 0, 0]); }
-  return k.build();
-}
-
 class LabelLayer {
   private els = new Map<string, HTMLDivElement>();
   private used = new Set<string>();
@@ -162,7 +135,7 @@ class LabelLayer {
   end(): void { for (const [k, el] of this.els) if (!this.used.has(k)) el.style.display = 'none'; }
 }
 
-interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean }
+interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean; root?: Loc; roam?: { ox: number; oz: number; gx: number; gz: number; wait: number; on: boolean } }
 interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh; ring?: THREE.Mesh }
 
 export class World3D {
@@ -311,10 +284,20 @@ export class World3D {
     pen.add(sanctum, this.manorExtras);
     this.blob(pen, 13.5, 11.1, 1.9, 0, 0.35);
     const reli = this.reskin(this.inst('reliquary'), this.matRoof);
-    this.place(reli, 20.5, 11.0, 0, 0, 1.95);
+    const RX = RELIQUARY_DOOR.tx + 0.5;
+    this.place(reli, RX, 11.0, 0, 0, 1.95);
     reli.name = 'reliquary-exterior';
+    this.reliBuilding = reli;
     pen.add(reli);
-    this.blob(pen, 20.5, 11.1, 1.8, 0, 0.35);
+    this.reliBlob = this.blob(pen, RX, 11.1, 1.8, 0, 0.35);
+    for (const st of [0, 1] as const) {
+      const post = buildFieldPost(st); post.position.set(RX, 0, 11.0); post.scale.setScalar(1.25); post.visible = false;
+      pen.add(post); this.reliPost[st] = post;
+    }
+    this.postBlob = this.blob(pen, RX, 11.1, 1.5, 0, 0.35);
+    const at = buildAtelier(); at.position.set(ATELIER_POS.tx + 0.5, 0, ATELIER_POS.ty - 0.1); at.scale.setScalar(1.2); at.visible = false;
+    pen.add(at); this.atelierMesh = at;
+    this.atelierBlob = this.blob(pen, ATELIER_POS.tx + 0.5, ATELIER_POS.ty, 1.9, 0, 0.35); this.atelierBlob.visible = false;
     // Dread growth on the buildings: eyes on the roofs, tendrils at the walls
     this.fx.addEye(sanctum, [0, 1.58, 0.88], 0.17, 48);
     this.fx.addEye(sanctum, [-0.55, 1.2, 0.86], 0.09, 66, 0.3);
@@ -504,7 +487,7 @@ export class World3D {
     group.add(body);
     if (vis?.twin) {
       twin = new THREE.Group();
-      twin.add(this.inst('villager'), dressUp(def, vis.twin as Dress));
+      twin.add(this.inst('villager'), dressUp(def, twinDress(def.id, vis.twin as Dress)));
       twin.scale.setScalar(1.0);
       body.position.x = -0.42; twin.position.x = 0.42;
       group.add(twin);
@@ -533,6 +516,7 @@ export class World3D {
     const ch = new Kit();
     ch.cyl(0.43, 0.15, [0, 1.26, -0.04], '#3b6b66', 7, 0.3).box([0.34, 0.06, 0.12], [0, 1.2, 0.33], '#3b6b66');
     this.defCloak.add(ck.build()); this.defHat.add(ch.build());
+    this.defHat.position.y = 0.07; this.wearHat.position.y = 0.07;   // the sculpted head sits a touch higher than the old chibi
     body.add(this.defCloak, this.defHat, this.wearCloak, this.wearHat, this.wearTop, this.wearAcc);
     body.scale.setScalar(1.1);
     visual.add(body);
@@ -570,7 +554,7 @@ export class World3D {
     this.vw = vw; this.vh = vh;
     this.renderer.setSize(vw, vh, false);
     const aspect = vw / vh;
-    const W = aspect < 1 ? 11.5 : 14.5;                              // world tiles across the screen at the player's depth
+    const W = aspect < 1 ? 12.6 : 15.6;                              // world tiles across the screen at the player's depth
     const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(W / (2 * 20 * aspect))), 34, 52);
     this.camera.fov = fov;
     this.camera.aspect = aspect;
@@ -755,6 +739,7 @@ export class World3D {
     this.updatePoolLights(loc, t, night, state);
     this.updateMirror(rc, d01);
     this.updatePickups(rc, loc, t);
+    if (loc === 'peninsula') this.syncUnlocks(rc.state);
     this.updateNpcs(rc, loc, dt, t);
     this.updateLurkers(rc, dt, t);
     this.updateFishing(rc, dt, t);
@@ -988,19 +973,85 @@ export class World3D {
     for (const [uid, v] of this.pickups) if (!seen.has(uid)) { this.pickupGroup.remove(v.obj, v.shadow); if (v.ring) this.pickupGroup.remove(v.ring); this.pickups.delete(uid); }
   }
 
+  private reliBuilding: THREE.Object3D | null = null;
+  private reliBlob: THREE.Object3D | null = null;
+  private postBlob: THREE.Object3D | null = null;
+  private reliPost: THREE.Object3D[] = [];
+  private atelierMesh: THREE.Object3D | null = null;
+  private atelierBlob: THREE.Object3D | null = null;
+  /** Pass 12: show the Reliquary as tent / field post / building and the Atelier plot as the save progresses. */
+  private syncUnlocks(state: SaveState): void {
+    const st = reliquaryStage(state);
+    if (this.reliBuilding) this.reliBuilding.visible = st >= 2;
+    if (this.reliBlob) this.reliBlob.visible = st >= 2;
+    this.reliPost[0].visible = st === 0; this.reliPost[1].visible = st === 1;
+    if (this.postBlob) this.postBlob.visible = st < 2;
+    const at = atelierBuilt(state);
+    if (this.atelierMesh) this.atelierMesh.visible = at;
+    if (this.atelierBlob) this.atelierBlob.visible = at;
+  }
+  private npcHomeOf(id: string): Loc { return (NPCS.find((n) => n.id === id) ?? VISITOR_BY_ID[id]).homeLocation; }
   private noteT = new Map<string, number>();
+  /** Wander offset around an NPC's spot. Returns the effective spot (base + offset). */
+  private roamTarget(a: Actor, id: string, base: { x: number; z: number; kind: string; face: number }, vis: unknown, rc: RenderContext, dt: number, t: number): { x: number; z: number; kind: string; face: number } {
+    const w = a.roam ?? (a.roam = { ox: 0, oz: 0, gx: 0, gz: 0, wait: 1 + (a.seed % 3), on: false });
+    const still = !!vis || a.wisp || base.kind !== 'idle' || id === 'mordecai' || (id === 'gideon' && performanceOn(rc.state.minuteOfDay));
+    const pdx = rc.state.playerX - (base.x + w.ox), pdz = rc.state.playerY - (base.z + w.oz);
+    const pd = Math.hypot(pdx, pdz);
+    if (still || pd < 2.6) { // stop and face the player when approached or talking
+      w.on = false; w.gx = w.ox; w.gz = w.oz; if (still) { w.ox *= 0.9; w.oz *= 0.9; }
+      return { ...base, x: base.x + w.ox, z: base.z + w.oz };
+    }
+    if (!w.on) {
+      w.wait -= dt;
+      if (w.wait <= 0) {
+        for (let k = 0; k < 6; k++) {
+          const ang = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 1.1;
+          const gx = Math.cos(ang) * r, gz = Math.sin(ang) * r;
+          const tx = base.x + gx, tz = base.z + gz;
+          if (!this.roamOk(tx, tz, a, rc)) continue;
+          w.gx = gx; w.gz = gz; w.on = true; break;
+        }
+        w.wait = 2 + Math.random() * 4;
+      }
+    } else {
+      const dx = w.gx - w.ox, dz = w.gz - w.oz, d = Math.hypot(dx, dz);
+      const step = 0.55 * dt;
+      if (d <= step) { w.ox = w.gx; w.oz = w.gz; w.on = false; w.wait = 2.5 + Math.random() * 4; }
+      else {
+        const nx = w.ox + (dx / d) * step, nz = w.oz + (dz / d) * step;
+        if (this.roamOk(base.x + nx, base.z + nz, a, rc)) { w.ox = nx; w.oz = nz; } else { w.on = false; w.wait = 1; }
+      }
+    }
+    void t;
+    return { ...base, x: base.x + w.ox, z: base.z + w.oz, kind: w.on ? 'walk' : base.kind };
+  }
+  private roamOk(x: number, z: number, a: Actor, rc: RenderContext): boolean {
+    const tx = Math.floor(x), ty = Math.floor(z);
+    if (!isTileWalkable(rc.state, 'peninsula', tx, ty)) return false;
+    if (Math.hypot(rc.state.playerX - x, rc.state.playerY - z) < 1.4) return false;
+    for (const o of this.npcActors.values()) if (o !== a && o.group.visible && Math.hypot(o.x - x, o.z - z) < 0.9) return false;
+    for (const p of rc.state.placedProps ?? []) if (Math.abs(p.tx + 0.5 - x) < 0.7 && Math.abs(p.ty + 0.5 - z) < 0.7) return false;
+    return true;
+  }
   private updateNpcs(rc: RenderContext, loc: Loc, dt: number, t: number): void {
     const { state } = rc;
     const here = new Set(visitorsPresent(state, state.minuteOfDay).map((v) => v.id));
     for (const def of [...NPCS, ...VISITORS]) {
       const a = this.npcActors.get(def.id)!;
       const vis = VISITOR_BY_ID[def.id];
-      const show = (!vis || here.has(def.id)) && def.homeLocation === loc;
+      const home = npcHome(state, def);
+      const show = (vis ? here.has(def.id) : npcUnlocked(state, def.id)) && home === loc;
       a.group.visible = show; a.shadow.visible = show;
       if (!show) continue;
+      if ((a.root ?? this.npcHomeOf(def.id)) !== home) { this.roots[home].add(a.group); this.roots[home].add(a.shadow); a.root = home; }
       const rt = state.npcs[def.id];
-      const sp = vis ? { x: vis.spot.x, z: vis.spot.z, kind: 'idle' as const, face: 1.57 } : spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay);
-      if (vis && !a.group.userData.placed) { a.x = sp.x; a.z = sp.z; a.group.userData.placed = true; }
+      const base = vis ? { x: visitorSpotFor(vis, state).x, z: visitorSpotFor(vis, state).z, kind: 'idle' as const, face: 1.57 }
+        : def.id === 'mordecai' && home === 'peninsula' ? { x: TENT_SPOT.x, z: TENT_SPOT.z, kind: 'idle' as const, face: -1.57 }
+        : spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay);
+      if (vis && !a.group.userData.placed) { a.x = base.x; a.z = base.z; a.group.userData.placed = true; }
+      // gentle roaming: idle villagers amble between nearby walkable waypoints and pause
+      const sp = this.roamTarget(a, def.id, base, vis, rc, dt, t);
       const dx = sp.x - a.x, dz = sp.z - a.z;
       const moving = Math.hypot(dx, dz) > 0.02;
       a.x += dx * (1 - Math.exp(-dt * 4)); a.z += dz * (1 - Math.exp(-dt * 4));
@@ -1024,7 +1075,9 @@ export class World3D {
       }
       if (a.wisp) { y = 0.35 + Math.sin(t * 1.3 + a.seed) * 0.14; rx = 0; rz = Math.sin(t * 0.8) * 0.06; }
       if (def.id === 'gideon' && performanceOn(state.minuteOfDay) && !moving) { rz = Math.sin(t * 3.2 + a.seed) * 0.16; y += Math.abs(Math.sin(t * 3.2)) * 0.03; }
-      a.body.position.y = y; a.body.rotation.x = rx; a.body.rotation.z = rz; a.body.scale.set(1.1, 1.1 * sy, 1.1);
+      // breathing: a slow chest swell, a little stronger while paused
+      const br = Math.sin(t * 1.7 + a.seed);
+      a.body.position.y = y; a.body.rotation.x = rx; a.body.rotation.z = rz; a.body.scale.set(1.1 * (1 + br * 0.006), 1.1 * sy * (1 + br * 0.014), 1.1 * (1 + br * 0.006));
       if (a.twin) {
         const pdz2 = Math.sin(t * 1.9 + 1.2 + a.seed);
         a.twin.rotation.y = faceY(a.heading) + Math.sin(t * 0.7) * 0.1;
@@ -1165,9 +1218,9 @@ export class World3D {
     const pv = new THREE.Vector3();
     const hereNow = new Set(visitorsPresent(state, state.minuteOfDay).map((v) => v.id));
     for (const def of [...NPCS, ...VISITORS]) {
-      if (def.homeLocation !== loc) continue;
+      if (npcHome(state, def) !== loc) continue;
       const vis = VISITOR_BY_ID[def.id];
-      if (vis && !hereNow.has(def.id)) continue;
+      if (vis ? !hereNow.has(def.id) : !npcUnlocked(state, def.id)) continue;
       const a = this.npcActors.get(def.id)!;
       const d = Math.hypot(state.playerX - a.x, state.playerY - a.z);
       if (d > 6.5) continue;
@@ -1182,7 +1235,7 @@ export class World3D {
     }
     const spots: Array<{ key: string; text: string; x: number; z: number; r: number; y: number; show: boolean; hint?: string }> = [
       { key: 'door-sanctum', text: 'Sanctum', x: SANCTUM_DOOR.tx + 0.5, z: SANCTUM_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
-      { key: 'door-reliquary', text: 'The Reliquary', x: RELIQUARY_DOOR.tx + 0.5, z: RELIQUARY_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
+      { key: 'door-reliquary', text: 'The Reliquary', x: RELIQUARY_DOOR.tx + 0.5, z: RELIQUARY_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' && reliquaryStage(state) >= 2 },
       { key: 'workbench', text: 'Workbench', x: WORKBENCH_POS.tx + 0.5, z: WORKBENCH_POS.ty + 0.5, r: 2.2, y: 1.3, show: loc === 'peninsula' },
       { key: 'exit', text: 'Exit', x: INTERIOR_EXIT_POS.tx + 0.5, z: INTERIOR_EXIT_POS.ty + 0.5, r: 2.2, y: 0.9, show: loc === 'sanctum' || loc === 'reliquary' },
       { key: 'g-exit', text: 'Back to the Surface', x: GROTTO_EXIT.tx + 0.5, z: GROTTO_EXIT.ty + 0.6, r: 3.0, y: 1.2, show: loc === 'grotto' },

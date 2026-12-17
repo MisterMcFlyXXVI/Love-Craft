@@ -335,7 +335,7 @@ class SoundEngine {
     return Math.max(0, this.tuneEndsAt - this.ctx.currentTime);
   }
 
-  /** Pass 6: Gideon's songbook. Plays a short melody (Hz list) as plucked triangle notes with a soft sine octave. */
+  /** Pass 6: Lavinia's songbook. Plays a short melody (Hz list) as plucked triangle notes with a soft sine octave. */
   public playTune(notes: number[], tempo = 0.28, opts?: { bass?: number; stomp?: boolean }): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     this.stopTune(); // a new song replaces the old one instead of piling on top of it

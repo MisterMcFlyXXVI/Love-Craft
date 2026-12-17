@@ -162,16 +162,16 @@ export function errandFor(state: Pick<SaveState, 'day'>, id: string, itemName: (
 // ---------------------------------------------------------------- friendship milestones (blueprints, materials, keepsakes)
 export interface Milestone { id: string; npcId: string; affinity: number; text: string; items?: Array<[string, number]>; blueprint?: string }
 export const MILESTONES: Milestone[] = [
-  { id: 'barnaby:5', npcId: 'barnaby', affinity: 5, text: 'Barnaby presses a coil of rope into your hands.', items: [['timber', 2]] },
-  { id: 'barnaby:10', npcId: 'barnaby', affinity: 10, text: 'Barnaby unrolls a stained sheet: ladder plans. "You will need to see the bluffs."', blueprint: 'ladder' },
-  { id: 'vespera:6', npcId: 'vespera', affinity: 6, text: 'Vespera slides a jar toward you: "A little something with a lot of eyes."', items: [['ocular_lens', 1]] },
-  { id: 'vespera:11', npcId: 'vespera', affinity: 11, text: 'Vespera copies out a silk pattern in brown ink: the Whisper Net.', blueprint: 'whisper_net' },
-  { id: 'gideon:6', npcId: 'gideon', affinity: 6, text: 'Gideon hums a verse and presses a pearl oyster into your palm.', items: [['pearl_oyster', 1]] },
-  { id: 'gideon:12', npcId: 'gideon', affinity: 12, text: 'Gideon gives you a hand-lettered score: the tide-charts for the Vaulting Pole.', blueprint: 'vaulting_pole' },
-  { id: 'mordecai:6', npcId: 'mordecai', affinity: 6, text: 'Mordecai logs your devotion and hands over a spare coin.', items: [['ancient_coin', 1]] },
-  { id: 'mordecai:11', npcId: 'mordecai', affinity: 11, text: 'Mordecai produces a casting mould: the Grave-Iron blueprint.', blueprint: 'grave_shovel' },
-  { id: 'malakor:6', npcId: 'malakor', affinity: 6, text: 'Malakor "forgives" part of your debt, in brass.', items: [['brass_scrap', 3]] },
-  { id: 'malakor:12', npcId: 'malakor', affinity: 12, text: 'Malakor slides the Void-Edge forging across the desk. "Do not make me regret this."', blueprint: 'void_axe' },
+  { id: 'barnaby:5', npcId: 'barnaby', affinity: 5, text: 'Zadok presses a coil of rope into your hands.', items: [['timber', 2]] },
+  { id: 'barnaby:10', npcId: 'barnaby', affinity: 10, text: 'Zadok unrolls a stained sheet: ladder plans. "You will need to see the bluffs."', blueprint: 'ladder' },
+  { id: 'vespera:6', npcId: 'vespera', affinity: 6, text: 'Keziah slides a jar toward you: "A little something with a lot of eyes."', items: [['ocular_lens', 1]] },
+  { id: 'vespera:11', npcId: 'vespera', affinity: 11, text: 'Keziah copies out a silk pattern in brown ink: the Whisper Net.', blueprint: 'whisper_net' },
+  { id: 'gideon:6', npcId: 'gideon', affinity: 6, text: 'Lavinia hums a verse and presses a pearl oyster into your palm.', items: [['pearl_oyster', 1]] },
+  { id: 'gideon:12', npcId: 'gideon', affinity: 12, text: 'Lavinia gives you a hand-lettered score: the tide-charts for the Vaulting Pole.', blueprint: 'vaulting_pole' },
+  { id: 'mordecai:6', npcId: 'mordecai', affinity: 6, text: 'Armitage logs your devotion and hands over a spare coin.', items: [['ancient_coin', 1]] },
+  { id: 'mordecai:11', npcId: 'mordecai', affinity: 11, text: 'Armitage produces a casting mould: the Grave-Iron blueprint.', blueprint: 'grave_shovel' },
+  { id: 'malakor:6', npcId: 'malakor', affinity: 6, text: 'Obediah Marsh "forgives" part of your debt, in brass.', items: [['brass_scrap', 3]] },
+  { id: 'malakor:12', npcId: 'malakor', affinity: 12, text: 'Obediah Marsh slides the Void-Edge forging across the desk. "Do not make me regret this."', blueprint: 'void_axe' },
 ];
 
 /** Live idle position of a villager (tile space, centre of tile + hobby offset). `kind` drives the idle animation. */

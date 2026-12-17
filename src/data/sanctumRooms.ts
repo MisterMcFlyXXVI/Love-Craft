@@ -3,7 +3,7 @@ import type { RoomId, SaveState, SanctumSave } from '../types';
 /**
  * Pass 10: the Sanctum is a floorplan of rooms in ONE interior scene (location 'sanctum'). The Main Hall keeps its
  * original coordinates, so props placed in a single-room save simply stay where they were; every other room lies
- * east / south of it. Rooms unlock with the manor tier (Malakor's tithe milestones).
+ * east / south of it. Rooms unlock with the manor tier (Obediah Marsh's tithe milestones).
  *
  *   Hall (x1..12) | Study (x14..21) | Kitchen (x23..30)      y2..10
  *                 | Bedchamber      | Cellar               y12..19

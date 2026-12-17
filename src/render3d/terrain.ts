@@ -213,11 +213,33 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
     ...PUDDLES.map((p) => ({ x: p.tx + 0.5, z: p.ty + 0.5, r: 0.68, oil: false })),
     ...TIDEPOOLS.map((p) => ({ ...p, oil: true })),
   ];
+  /** Irregular multi-lobed pool: wavy, scalloped perimeter, stretched per pool. `grow` > 1 makes the wider wet-sand rim. */
+  const poolGeo = (r: number, seed: number, grow = 1): THREE.BufferGeometry => {
+    const N = 36, asp = 0.78 + ((seed * 37) % 7) * 0.07, rot = seed * 1.3;
+    const pos: number[] = [0, 0, 0], uv: number[] = [0.5, 0.5], idx: number[] = [];
+    for (let j = 0; j < N; j++) {
+      const a = (j / N) * Math.PI * 2;
+      const w = 1 + 0.2 * Math.sin(3 * a + seed * 2.1) + 0.12 * Math.sin(5 * a + seed * 1.3 + 1) + 0.07 * Math.sin(8 * a + seed * 0.7);
+      const rr = r * w * grow;
+      const x = Math.cos(a + rot) * rr, y = Math.sin(a + rot) * rr * asp;       // built in XY: the mesh is laid flat below
+      pos.push(x, y, 0); uv.push(0.5 + x / (2 * r * 1.35), 0.5 + y / (2 * r * 1.35));
+    }
+    for (let j = 0; j < N; j++) idx.push(0, 1 + j, 1 + ((j + 1) % N));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
   const puddleMeshes = puddles.map((p, i) => {
     const mat = applyGcShader(new THREE.MeshBasicMaterial({
       map: shTex, color: p.oil ? '#8fb0b8' : '#7d97a2', transparent: true, opacity: 0.9, depthWrite: false,
     }), { oil: p.oil });
-    const m = new THREE.Mesh(new THREE.CircleGeometry(p.r, 20), mat);
+    const m = new THREE.Mesh(poolGeo(p.r, i + 1), mat);
+    // a darker, wider rim of wet ground gives the pool a soft edge falloff instead of a hard disc
+    const rimMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#4d4a3c', transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    const rim = new THREE.Mesh(poolGeo(p.r, i + 4, 1.22), rimMat);
+    rim.position.z = -0.004; rim.renderOrder = 2;
+    m.add(rim);
     m.rotation.x = -Math.PI / 2;
     m.position.set(p.x, 0.035, p.z);
     m.renderOrder = 3;

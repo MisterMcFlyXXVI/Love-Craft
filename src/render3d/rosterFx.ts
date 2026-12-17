@@ -118,7 +118,7 @@ export function buildAccessory(w: WearDef): THREE.Object3D {
     const s = 1.5;
     g.add(built);
     g.scale.setScalar(s);
-    g.position.set(0, 1.05 * (1 - s), 0.37 * (1 - s));
+    g.position.set(0, 1.05 * (1 - s) + 0.07, 0.37 * (1 - s));
     return g;
   }
   return built;

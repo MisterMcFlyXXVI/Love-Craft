@@ -1,9 +1,9 @@
 import type { Piece } from './rosterItems';
 
 /**
- * Pass 7 art catalogue: sixteen more pieces for Quillon and Mordecai's galleries (paintings, carvings, idols), each built from a
+ * Pass 7 art catalogue: sixteen more pieces for Pickman and Armitage's galleries (paintings, carvings, idols), each built from a
  * motif + three marks. Nine are forgeable. A forgery gets at least one mark wrong, and the wrong mark is drawn in the loupe SVG:
- * an inverted sigil, a sixth finger, an eye that has blinked, a miscounted row of lanterns... Mordecai's catalogue lists the real marks.
+ * an inverted sigil, a sixth finger, an eye that has blinked, a miscounted row of lanterns... Armitage's catalogue lists the real marks.
  * Ids are plain lowercase letters only (the piece_<id>[_fake] item-id regexes depend on it).
  */
 type Tell = { key: string; real: string; fake: string; draw?: 'sigil' | 'hand' | 'blink' | 'count' };
