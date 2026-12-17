@@ -2608,6 +2608,7 @@ requestAnimationFrame(tick);
       state.playerY = py ?? INTERIOR_EXIT_POS.ty - 1.5;
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
+    if (q.has('overview')) { (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW = Number(q.get('overview')) || 70; }
     if (q.has('bag')) window.setTimeout(() => openModal('inventory'), 400);
     if (q.has('wheel')) window.setTimeout(() => toolWheel?.toggle(), 400);
     if (q.has('unlock')) {
