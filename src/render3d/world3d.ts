@@ -82,10 +82,9 @@ export interface RenderContext {
   /** Player height above the sea (terrace level + traversal arc). */
   playerH?: number;
   /** Active traversal (pole vault / ladder climb), p = 0..1. */
-  traverse?: { kind: 'vault' | 'ladder'; p: number } | null;
+  traverse?: { kind: 'vault' | 'ladder'; p: number; spot?: string } | null;
   /** Owned tool tiers (0..2) and traversal tools, for tool meshes and ladder visibility. */
   toolTiers?: { net: number; shovel: number; axe: number };
-  ownsLadder?: boolean;
   /** Pass 9: idle one-liners floating over villagers (npc id -> text). */
   barks?: Record<string, string>;
 }
@@ -691,7 +690,7 @@ export class World3D {
       p.body.rotation.x = -0.25 + tv.p * 0.5;
     } else p.body.rotation.x = tv && tv.kind === 'ladder' ? -0.12 : 0;
     if (tv && tv.kind === 'ladder') p.body.position.y += Math.abs(Math.sin(tv.p * 14)) * 0.05;
-    this.decor.setLadderOwned(!!rc.ownsLadder);
+    this.decor.setLadders(state.installedLadders, rc.traverse?.kind === 'ladder' ? rc.traverse.spot ?? null : null);
     this.decor.setPoleTaken((state.inventory.vaulting_pole ?? 0) > 0);
     this.decor.sync(state);
     this.frontier.sync(state);

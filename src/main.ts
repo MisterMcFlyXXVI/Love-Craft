@@ -5,7 +5,7 @@ import { soundEngine } from './audio/soundEngine';
 import { ITEMS, RECIPES } from './data/catalog';
 import { RECIPE_TABS, rollBugDrops, rollFishDrops } from './data/craftCatalog';
 import { ownsTool, AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
-import { CLUTTER_KINDS, LADDER_SPOTS, LANDMARKS, LAYOUT, NODES, PLOT_SITES, PlotSite, sectorAt, VAULT_CROSSINGS, WorldNode } from './data/worldMap';
+import { CLUTTER_KINDS, ladderKey, LADDER_SPOTS, LANDMARKS, LAYOUT, NODES, PLOT_SITES, PlotSite, sectorAt, VAULT_CROSSINGS, WorldNode } from './data/worldMap';
 import { ARCHETYPE_LABEL, errandFor, giftLevel, GIFT_AFFINITY, greetingFor, MILESTONES, moodOf, MOOD_LABEL, PROFILES, spotOf } from './data/villagers';
 import { GATE_HINT, TENT_SPOT, clearedCount, homeTile, newMilestones, npcHome, plotBuilt, reliquaryStage, villagersActive, visitorUnlocked } from './data/unlocks';
 import { CURIO_BUYS, curioStock, daysUntil, isVisitorHere, LAMPLIGHTER_WARD, MARROW_STEPS, progressOf, VISITORS, VISITOR_BY_ID, visitorsPresent, visitorSpotFor } from './data/visitors';
@@ -789,6 +789,14 @@ function performContextAction(): void {
     const plan = planTraverse(state, aimAngle);
     if (plan) {
       if (plan.missing) { showToast(plan.missing); return; }
+      if (plan.install && plan.spot) {
+        removeItem(state, 'fixed_ladder', 1);
+        state.installedLadders.push(plan.spot);
+        soundEngine.playSfx('craft');
+        showToast('Fixed Ladder bolted to the rock. Anyone can climb here now.');
+        saveState(state);
+        return;
+      }
       startTraverse(plan);
       return;
     }
@@ -2629,9 +2637,8 @@ function tick(now: number): void {
       netSwingTimer,
       flash: flashIntensity,
       playerH,
-      traverse: trav ? { kind: trav.plan.kind, p: Math.min(1, trav.t / trav.plan.dur) } : null,
+      traverse: trav ? { kind: trav.plan.kind, p: Math.min(1, trav.t / trav.plan.dur), spot: trav.plan.spot } : null,
       toolTiers: ownedToolTiers(),
-      ownsLadder: (state.inventory.ladder ?? 0) > 0,
       barks,
     };
     world.render(rc, vw, vh);
@@ -2743,6 +2750,10 @@ requestAnimationFrame(tick);
       for (const k of String(q.get('tools')).split(',')) if (T[k]) addItem(state, T[k], 1);
     }
     if (q.has('bp')) state.blueprints = BLUEPRINTS.map((b) => b.id);
+    if (q.has('ladders')) { // ladders=all | 0,2,... (LADDER_SPOTS indexes): installed Fixed Ladders
+      const v = String(q.get('ladders'));
+      state.installedLadders = LADDER_SPOTS.filter((_, i) => v === 'all' || v.split(',').map(Number).includes(i)).map(ladderKey);
+    }
     if (q.has('tool')) { const tl = q.get('tool') as ToolId; if (['net', 'shovel', 'axe', 'rod', 'lantern'].includes(tl)) { refreshToolButtons(); selectTool(tl); } }
     lastSeason = getSeason(state);
     pickups = spawnPickups(state);

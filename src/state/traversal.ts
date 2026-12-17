@@ -1,4 +1,4 @@
-import { LADDER_SPOTS, rampAt } from '../data/worldMap';
+import { ladderKey, LADDER_SPOTS, rampAt } from '../data/worldMap';
 import { ownsTool } from '../data/toolCatalog';
 import { isTileWalkable, PENINSULA_GRID, tileElev, tileHeight } from './gameState';
 import type { SaveState } from '../types';
@@ -14,6 +14,9 @@ export interface TraversePlan {
   label: string;
   /** Set when the way is blocked only because the tool is missing. */
   missing?: string;
+  /** Ladder plans: the spot's key. With `install`, E bolts a Fixed Ladder there instead of climbing. */
+  spot?: string;
+  install?: boolean;
 }
 
 /** Cardinal direction nearest to the aim angle. */
@@ -40,7 +43,11 @@ export function planTraverse(state: SaveState, aim: number): TraversePlan | null
           fromH: tileHeight(a.tx, a.ty), toH: tileHeight(b.tx, b.ty), dur: 1.5 + Math.abs(tileHeight(b.tx, b.ty) - tileHeight(a.tx, a.ty)) * 0.4, dx, dz, gap: 0,
           label: up ? `E: Climb the ladder up to ${s.name} (${elev} -> ${elev + 1} ht)` : `E: Climb down from ${s.name} (${elev} -> ${elev - 1} ht)`,
         };
-        if (!ownsTool(state, 'ladder')) plan.missing = 'Brass ladder brackets. You need a Portable Ladder: fell Hardwood in the Area 4 forest to build one.';
+        plan.spot = ladderKey(s);
+        const fixed = state.installedLadders.includes(plan.spot);
+        if (!fixed && (state.inventory.fixed_ladder ?? 0) > 0) { plan.install = true; plan.label = `E: Install a Fixed Ladder here (permanent, ${elev} <-> ${up ? elev + 1 : elev - 1} ht)`; }
+        else if (!fixed && !ownsTool(state, 'ladder')) plan.missing = 'Brass ladder brackets, but no ladder. Carry a Portable Ladder (Hardwood from the Area 4 forest), or install a Fixed Ladder here later.';
+        else if (fixed) plan.label = up ? `E: Climb the fixed ladder up to ${s.name}` : `E: Climb down the fixed ladder from ${s.name}`;
         return plan;
       }
     }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LADDER_SPOTS, LANDMARKS, Landmark, NODES, WorldNode } from '../data/worldMap';
+import { ladderKey, LADDER_SPOTS, LANDMARKS, Landmark, NODES, WorldNode } from '../data/worldMap';
 import { nodeUp, tileHeight } from '../state/gameState';
 import type { SaveState } from '../types';
 import { applyGcShader } from './gcShader';
@@ -219,8 +219,13 @@ export class WorldDecor {
     this.grottoEyes.forEach((e) => e.scale.set(open ? 1.6 : 1, open ? 2.2 : 1.4, 0.5));
   }
 
-  /** Show the Ladder on its terrace faces once the player owns one. */
-  setLadderOwned(owned: boolean): void { for (const l of this.ladders) l.visible = owned; }
+  /**
+   * No ladder stands on a cliff by default (only the brass brackets). An installed Fixed Ladder stays for good;
+   * the Portable Ladder only appears at the spot being climbed, for the length of the climb.
+   */
+  setLadders(installed: readonly string[], climbing: string | null): void {
+    LADDER_SPOTS.forEach((s, i) => { const k = ladderKey(s); const l = this.ladders[i]; if (l) l.visible = installed.includes(k) || climbing === k; });
+  }
   /** The pole leaves its rack once the player has it. */
   setPoleTaken(taken: boolean): void { if (this.rackPole) this.rackPole.visible = !taken; }
 

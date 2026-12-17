@@ -117,6 +117,8 @@ export const LAYOUT = {
 /** The grotto mouth after snapping to the cliff foot. */
 export const GROTTO_TILE = { tx: 57, ty: 41 };
 export interface LadderSpot { lower: { tx: number; ty: number }; upper: { tx: number; ty: number }; name: string }
+/** Stable id of a ladder spot (its lower tile), used for installed Fixed Ladders in the save. */
+export const ladderKey = (s: LadderSpot): string => `${s.lower.tx},${s.lower.ty}`;
 /**
  * Ladder sites: an approximate tile, the two tiers it joins (always one apart) and the side the upper tier lies on.
  * buildIsland snaps each to the nearest straight stretch of that cliff, so a ladder always spans exactly one tier.

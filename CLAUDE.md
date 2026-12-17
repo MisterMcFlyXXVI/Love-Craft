@@ -246,6 +246,9 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   The south river runs at sea level under the **Broken Bridge** (`bridge_gap`, repair at the Workbench for 2 Pearls) between Area 1 and Area 2.
 - Traversal: ladders (`LADDER_SPOTS`, snapped to straight cliff faces at build) only join tiers that differ by exactly 1 (0-1 Mid-Ledge, 1-2 Area 5 x2, 2-3 Summit, 1-2 Pond). Vault crossings (`VAULT_CROSSINGS`) span the rivers incl. Area 4 <-> Area 3 both ways;
   the Vaulting Pole is taken from the rack in Area 2 (`LAYOUT.poleRack`). Stairs (`RAMPS`, continuous height, `canStep` uses edge heights) join Area 2 to the SE 1 ht terrace for free. The Ladder blueprint/recipe need **Hollow Hardwood** from Area 4's hardwood trees.
+  **Ladders**: no ladder stands on any cliff at the start (brass brackets only). The Portable Ladder is a carried tool (blueprint with your first Hardwood) and only appears during a climb.
+  Later, the **Fixed Ladder Kit** (blueprint from Zadok once the Cottage stands; Workbench, 6 Hardwood + 2 Brass + 2 Timber) is installed with E at a bracketed cliff: `save.installedLadders`
+  (`ladderKey` = lower tile), a permanent ladder anyone can climb without the tool. Hook `&ladders=all|0,2`.
   **No wading**: shallows, rivers and ponds are never walkable. Rounded (cut) land corners are water too: `cornerCuts`/`inCutCorner` in `gameState.ts` are shared by `terrain.ts` and movement,
   which also probes a 0.32-tile body radius so the avatar never hangs over water. `pruneUnreachable` drops nodes in cut-off pockets and exports `REACH` (pickups spawn only on reachable tiles).
 - Terrain (`terrain.ts`): cliff walls down to the lower ground/water, chamfered convex corners and filled concave corners (also on the shallow rim), stepped stone stairs, raised fresh-water mesh, broken vs repaired bridge.
