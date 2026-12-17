@@ -810,8 +810,8 @@ export class World3D {
     const isFish = ITEMS[sid]?.category === 'fish' || isSea(sid);
     if (it.trophyKind === 'model') {
       g.add(new Kit().cyl(0.3, 0.12, [0, 0.06, 0], 'timberDark', 8, 0.27).cyl(0.26, 0.04, [0, 0.14, 0], 'plank', 8, 0.24).build());
-      if (isFish) { const f = fishMesh(sid); const sea = isSea(sid); f.scale.setScalar(sea ? 0.42 : Math.min(0.5, fishDisplayLength(sid, false) * 1.0)); f.position.set(0, sea ? 0.16 : 0.32, 0); f.rotation.set(0, 0.6, sea ? 0 : 0.18); g.add(f); }
-      else { const rig = P.bugRig(sid, (ITEMS[sid]?.color ?? '#aaaaaa') as Tone); rig.group.scale.setScalar(1.7); rig.group.position.set(0, 0.16, 0); rig.group.rotation.y = 0.6; g.add(rig.group); }
+      if (isFish) { const f = fishMesh(sid); const sea = isSea(sid); f.scale.setScalar(sea ? 0.62 : Math.min(0.72, fishDisplayLength(sid, false) * 1.45)); f.position.set(0, sea ? 0.16 : 0.4, 0); f.rotation.set(0, 0.6, sea ? 0 : 0.18); g.add(f); }
+      else { const rig = P.bugRig(sid, (ITEMS[sid]?.color ?? '#aaaaaa') as Tone); rig.group.scale.setScalar(2.5); rig.group.position.set(0, 0.16, 0); rig.group.rotation.y = 0.6; g.add(rig.group); }
       return g;
     }
     if (it.trophyKind === 'jar') {

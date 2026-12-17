@@ -2265,6 +2265,7 @@ requestAnimationFrame(tick);
     if (q.has('tracks')) state.roster.tracks = q.get('tracks') === 'all' ? TRACKS.map((t) => t.id) : String(q.get('tracks')).split(',').filter((id) => TRACKS.some((t) => t.id === id));
     if (q.has('rapport')) state.roster.selene = Number(q.get('rapport')) || 0;
     if (q.has('motes')) { const n = Number(q.get('motes')) || 0; syncWisp(state); state.roster.wisp.got = Array.from({ length: Math.min(5, n) }, (_, i) => i); }
+    if (q.has('teeth')) state.teeth = Math.max(0, Number(q.get('teeth')) || 0);
     if (q.has('wear')) for (const id of String(q.get('wear')).split(',')) if (ITEMS[id]?.wear) { addItem(state, id, 1); toggleWear(state, id); }
     if (q.has('finish')) { const [f, w] = String(q.get('finish')).split(','); for (const id of [f, w]) { const fd = id ? FINISH_BY_ID[id] : undefined; if (fd) { state.roster.finishesOwned.push(id); state.roster.finish[fd.slot] = id; } } }
     if (q.has('shop')) { const id = String(q.get('shop')); setShop(id, null); openModal('shop'); }
