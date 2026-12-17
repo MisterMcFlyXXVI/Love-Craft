@@ -29,9 +29,11 @@ export interface ItemDef {
   /** Fishing rod tier granted when this tool is equipped (0 driftwood, 1 barnacle-iron, 2 abyssal sinew). */
   rodTier?: 0 | 1 | 2;
   /** Pass 6: wearable (Stitch-Sisters). One cloak and one hat can be worn at a time. */
-  wear?: { slot: 'cloak' | 'hat'; color: string; accent: string; style: string };
+  wear?: { slot: 'cloak' | 'hat' | 'top' | 'accessory'; color: string; accent: string; style: string };
   /** Pass 6: fishing bait. Use from the Bag: the next `casts` casts draw fish in `boost` times faster. */
   bait?: { boost: number; casts: number };
+  /** Pass 7: generated furniture (set + shape), drawn by render3d/furnitureModels.ts. */
+  furn?: { set: string; shape: string; place: 'in' | 'out' };
   spriteKey?: string;
   animatedFrames?: number;
   devotionBonus?: number;
@@ -257,7 +259,7 @@ export interface RosterSave {
   /** Stitch-Sisters: visits where Selene spoke to you, outfit worn, and Sanctum finishes owned / applied. */
   selene: number;
   seleneDay: number;
-  worn: { cloak: string; hat: string };
+  worn: { cloak: string; hat: string; top: string; accessory: string };
   finishesOwned: string[];
   finish: { floor: string; wall: string };
   /** Pip & Pym / Vex / Orin: purchases made today (day -> shop stock keys bought). */

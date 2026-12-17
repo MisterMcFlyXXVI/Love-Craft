@@ -58,6 +58,11 @@ export function buildCloak(w: WearDef): THREE.Object3D {
   switch (w.style) {
     case 'slicker': k.cyl(0.34, 0.6, [0, 0.46, -0.01], w.color as Tone, 6, 0.24).box([0.56, 0.5, 0.06], [0, 0.5, -0.28], w.color as Tone, [0.16, 0, 0]).box([0.5, 0.05, 0.05], [0, 0.82, 0.24], w.accent as Tone).blob(0.04, [0, 0.62, 0.3], w.accent as Tone, [1, 1, 1], 0); break;
     case 'mantle': k.cyl(0.36, 0.6, [0, 0.45, -0.01], w.color as Tone, 6, 0.22).cyl(0.4, 0.07, [0, 0.12, -0.02], w.accent as Tone, 6, 0.4).box([0.14, 0.62, 0.06], [0, 0.5, 0.26], w.accent as Tone).box([0.6, 0.55, 0.06], [0, 0.5, -0.29], w.color as Tone, [0.18, 0, 0]); break;
+    case 'cape': k.cyl(0.36, 0.3, [0, 0.7, -0.02], w.color as Tone, 7, 0.25).box([0.56, 0.34, 0.05], [0, 0.6, -0.3], w.color as Tone, [0.14, 0, 0]).cyl(0.28, 0.07, [0, 0.86, -0.01], w.accent as Tone, 7, 0.27); break;
+    case 'poncho': k.cyl(0.46, 0.5, [0, 0.55, 0], w.color as Tone, 4, 0.15, [0, Math.PI / 4, 0]).cyl(0.47, 0.06, [0, 0.31, 0], w.accent as Tone, 4, 0.47, [0, Math.PI / 4, 0]); break;
+    case 'coat': k.cyl(0.38, 0.66, [0, 0.42, 0], w.color as Tone, 6, 0.3).box([0.54, 0.18, 0.1], [0, 0.78, 0.2], w.accent as Tone).box([0.54, 0.52, 0.06], [0, 0.5, -0.3], w.color as Tone, [0.14, 0, 0]); for (let i = 0; i < 3; i++) k.blob(0.03, [0.05, 0.45 + i * 0.1, 0.29], '#d8b45a', [1, 1, 1], 0); break;
+    case 'shawl': k.cyl(0.32, 0.26, [0, 0.76, -0.02], w.color as Tone, 7, 0.23).cyl(0.34, 0.05, [0, 0.62, -0.02], w.accent as Tone, 7, 0.34).box([0.5, 0.4, 0.05], [0, 0.55, -0.29], w.color as Tone, [0.12, 0, 0]); break;
+    case 'robe': k.cyl(0.43, 0.84, [0, 0.42, -0.01], w.color as Tone, 7, 0.26).cyl(0.44, 0.07, [0, 0.06, -0.01], w.accent as Tone, 7, 0.44).box([0.07, 0.8, 0.04], [0, 0.46, 0.27], w.accent as Tone).box([0.6, 0.7, 0.06], [0, 0.46, -0.3], w.color as Tone, [0.14, 0, 0]); break;
     default: k.cyl(0.33, 0.55, [0, 0.46, -0.01], w.color as Tone, 6, 0.22).cyl(0.37, 0.12, [0, 0.14, -0.03], w.accent as Tone, 6, 0.33).box([0.54, 0.54, 0.06], [0, 0.5, -0.28], w.color as Tone, [0.18, 0, 0]); break;
   }
   return k.build();
@@ -69,7 +74,41 @@ export function buildHat(w: WearDef): THREE.Object3D {
     case 'souwester': k.cyl(0.5, 0.06, [0, 1.19, -0.04], w.color as Tone, 8).cyl(0.34, 0.2, [0, 1.28, -0.02], w.color as Tone, 7, 0.28).box([0.5, 0.05, 0.5], [0, 1.15, -0.34], w.color as Tone, [-0.4, 0, 0]); break;
     case 'cap': k.cyl(0.41, 0.18, [0, 1.27, -0.02], w.color as Tone, 7, 0.34).box([0.34, 0.04, 0.22], [0, 1.2, 0.34], w.color as Tone).box([0.1, 0.06, 0.04], [0, 1.28, 0.4], w.accent as Tone); break;
     case 'crown': k.cyl(0.4, 0.14, [0, 1.3, 0], w.color as Tone, 8, 0.38); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.cyl(0.07, 0.2 + (i % 2) * 0.08, [Math.cos(a) * 0.33, 1.46, Math.sin(a) * 0.33], w.accent as Tone, 4, 0.01); } break;
+    case 'wool': k.cyl(0.4, 0.22, [0, 1.27, -0.02], w.color as Tone, 7, 0.32).cyl(0.42, 0.08, [0, 1.17, -0.02], w.accent as Tone, 7, 0.42).blob(0.08, [0, 1.46, -0.02], w.accent as Tone, [1, 1, 1], 0); break;
+    case 'beret': k.blob(0.32, [0.06, 1.28, -0.02], w.color as Tone, [1.35, 0.38, 1.35], 0).cyl(0.4, 0.05, [0, 1.17, -0.02], w.color as Tone, 8, 0.4).box([0.04, 0.07, 0.04], [0.06, 1.4, -0.02], w.accent as Tone); break;
+    case 'tricorn': k.cyl(0.3, 0.12, [0, 1.28, -0.02], w.color as Tone, 7, 0.27).cyl(0.62, 0.04, [0, 1.2, -0.02], w.color as Tone, 3, 0.62, [0, 0.52, 0]).box([0.5, 0.04, 0.05], [0, 1.2, 0.3], w.accent as Tone).box([0.04, 0.2, 0.04], [0.22, 1.42, -0.02], w.accent as Tone, [0, 0, -0.5]); break;
+    case 'flat': k.cyl(0.42, 0.1, [0, 1.24, -0.02], w.color as Tone, 8, 0.4).box([0.34, 0.04, 0.2], [0, 1.2, 0.33], w.accent as Tone); break;
+    case 'bandana': k.cyl(0.41, 0.1, [0, 1.17, -0.02], w.color as Tone, 8, 0.41).cyl(0.37, 0.12, [0, 1.25, -0.02], w.color as Tone, 8, 0.3).box([0.12, 0.12, 0.08], [0, 1.18, -0.42], w.accent as Tone).box([0.05, 0.24, 0.03], [0.07, 1.04, -0.44], w.color as Tone, [0, 0, 0.2]).box([0.05, 0.24, 0.03], [-0.07, 1.04, -0.44], w.color as Tone, [0, 0, -0.2]); break;
+    case 'bonnet': k.cyl(0.44, 0.3, [0, 1.2, -0.05], w.color as Tone, 7, 0.36).cyl(0.44, 0.06, [0, 1.07, 0.1], w.accent as Tone, 7, 0.44).box([0.5, 0.08, 0.05], [0, 1.0, 0.36], w.accent as Tone); break;
+    case 'mitre': k.cyl(0.36, 0.14, [0, 1.2, -0.02], w.accent as Tone, 6, 0.36).cyl(0.34, 0.5, [0, 1.52, -0.02], w.color as Tone, 4, 0.18).box([0.06, 0.46, 0.06], [0, 1.5, 0.24], w.accent as Tone).blob(0.06, [0, 1.8, -0.02], w.accent as Tone, [1, 1, 1], 0); break;
+    case 'cultist': k.cyl(0.46, 0.82, [0, 1.36, -0.04], w.color as Tone, 6, 0.05).cyl(0.44, 0.14, [0, 1.02, -0.07], w.color as Tone, 6, 0.4).box([0.34, 0.06, 0.05], [0, 1.02, 0.35], '#0e0c12').box([0.04, 0.4, 0.04], [0, 1.38, 0.28], w.accent as Tone); break;
     default: k.cyl(0.43, 0.15, [0, 1.26, -0.04], w.color as Tone, 7, 0.3); break;
+  }
+  return k.build();
+}
+export function buildTop(w: WearDef): THREE.Object3D {
+  const k = new Kit(); const c = w.color as Tone, a = w.accent as Tone;
+  switch (w.style) {
+    case 'sweater': k.cyl(0.3, 0.46, [0, 0.5, 0], c, 7, 0.26).cyl(0.3, 0.07, [0, 0.52, 0], a, 7, 0.3).cyl(0.31, 0.06, [0, 0.3, 0], a, 7, 0.31).cyl(0.2, 0.1, [0, 0.77, 0], a, 7, 0.2); break;
+    case 'vest': k.cyl(0.29, 0.4, [0, 0.5, 0], c, 7, 0.25).box([0.05, 0.38, 0.05], [0, 0.5, 0.27], a); for (let i = 0; i < 3; i++) k.blob(0.03, [0.06, 0.4 + i * 0.1, 0.28], '#d8b45a', [1, 1, 1], 0); break;
+    case 'tunic': k.cyl(0.3, 0.52, [0, 0.46, 0], c, 6, 0.25).cyl(0.31, 0.06, [0, 0.4, 0], a, 6, 0.31).box([0.1, 0.1, 0.05], [0.22, 0.34, 0.2], a); break;
+    case 'smock': k.cyl(0.34, 0.5, [0, 0.44, 0], c, 8, 0.24).box([0.16, 0.12, 0.04], [0, 0.36, 0.3], a).box([0.5, 0.04, 0.04], [0, 0.66, 0.2], a); break;
+    case 'jerkin': k.cyl(0.29, 0.38, [0, 0.5, 0], c, 6, 0.26); for (let i = 0; i < 4; i++) k.box([0.12, 0.016, 0.03], [0, 0.36 + i * 0.09, 0.28], a); break;
+    case 'habit': k.cyl(0.34, 0.62, [0, 0.4, 0], c, 6, 0.25).cyl(0.35, 0.05, [0, 0.12, 0], a, 6, 0.35).box([0.14, 0.14, 0.03], [0, 0.56, 0.27], a, [0, 0, 0.78]).blob(0.025, [0, 0.56, 0.29], '#ffd877', [1, 1, 1], 0); break;
+    default: k.cyl(0.3, 0.44, [0, 0.5, 0], c, 7, 0.26); break;
+  }
+  return k.build();
+}
+export function buildAccessory(w: WearDef): THREE.Object3D {
+  const k = new Kit(); const c = w.color as Tone, a = w.accent as Tone;
+  switch (w.style) {
+    case 'scarf': k.cyl(0.27, 0.12, [0, 0.84, 0], c, 7, 0.25).box([0.1, 0.4, 0.05], [0.14, 0.6, 0.27], c).box([0.1, 0.05, 0.055], [0.14, 0.5, 0.27], a).box([0.1, 0.05, 0.055], [0.14, 0.66, 0.27], a); break;
+    case 'pendant': k.box([0.2, 0.02, 0.02], [0, 0.82, 0.25], '#2a2018', [0, 0, 0.5]).box([0.2, 0.02, 0.02], [0, 0.82, 0.25], '#2a2018', [0, 0, -0.5]).blob(0.07, [0, 0.7, 0.3], c, [1, 1.1, 0.6], 0).blob(0.03, [0, 0.7, 0.34], a, [1, 1, 1], 0); break;
+    case 'eyepatch': k.box([0.15, 0.12, 0.03], [0.1, 1.07, 0.36], '#14100c').cyl(0.4, 0.025, [0, 1.12, -0.03], a, 8, 0.4); break;
+    case 'spectacles': for (const s of [-1, 1]) k.cyl(0.08, 0.03, [s * 0.1, 1.07, 0.37], a, 8, 0.08, [Math.PI / 2, 0, 0]); k.box([0.06, 0.015, 0.02], [0, 1.08, 0.37], a); break;
+    case 'charm': k.cyl(0.05, 0.1, [0.34, 0.36, 0.1], a, 5, 0.05).box([0.1, 0.12, 0.1], [0.34, 0.27, 0.1], c).blob(0.045, [0.34, 0.27, 0.1], '#ffd877', [1, 1, 1], 0).box([0.015, 0.14, 0.015], [0.3, 0.4, 0.1], '#2a2018'); break;
+    case 'mask': k.box([0.42, 0.22, 0.05], [0, 1.03, 0.37], c).box([0.1, 0.06, 0.02], [-0.1, 1.07, 0.4], '#0e0c12').box([0.1, 0.06, 0.02], [0.1, 1.07, 0.4], '#0e0c12').box([0.12, 0.1, 0.04], [0, 0.94, 0.39], a); break;
+    default: k.blob(0.07, [0, 0.7, 0.3], c, [1, 1, 1], 0); break;
   }
   return k.build();
 }

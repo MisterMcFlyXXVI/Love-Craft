@@ -1539,6 +1539,10 @@ function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 
 
   if (kind === 'inventory') {
     modalTitle.textContent = 'Groundskeeper Satchel';
+    const wrow = document.createElement('div'); wrow.className = 'btn-row';
+    const wbtn = document.createElement('button'); wbtn.className = 'eldritch-btn primary'; wbtn.textContent = `Wardrobe (${Object.keys(state.inventory).filter((i) => ITEMS[i]?.wear).length})`;
+    wbtn.addEventListener('click', () => { setShop('wardrobe'); openModal('shop'); });
+    wrow.appendChild(wbtn); modalContent.appendChild(wrow);
     const entries = Object.entries(state.inventory);
     if (entries.length === 0) {
       modalContent.innerHTML = '<p>Your satchel is empty. Comb the beach, cast a line, or sweep a net.</p>';

@@ -3,6 +3,8 @@ import { ITEMS } from './catalog';
 import { FISH_BY_ID } from './fishCatalog';
 import { EXHIBIT_BY_ID, exhibitOf } from './museum';
 import { projectDone } from './projects';
+import { FURN_IDS } from './furniture';
+import { genericPieceSvg } from './artGen';
 import { GARMENTS, PIECES, pieceItemId, PIECE_BY_ID } from './rosterItems';
 import { toolTier } from './toolCatalog';
 
@@ -21,7 +23,7 @@ const pick = <T>(arr: T[], key: string): T => arr[Math.floor(hash01(key) * arr.l
 export function defaultRoster(): RosterSave {
   return {
     appraised: [], refused: [], tracks: [], setDay: 0, lessons: 0, lessonNight: -1, selene: 0, seleneDay: -1,
-    worn: { cloak: '', hat: '' }, finishesOwned: [], finish: { floor: '', wall: '' }, boughtDay: -1, bought: [], commissioned: [],
+    worn: { cloak: '', hat: '', top: '', accessory: '' }, finishesOwned: [], finish: { floor: '', wall: '' }, boughtDay: -1, bought: [], commissioned: [],
     bait: { boost: 1, casts: 0 }, wisp: { night: -1, got: [], choice: '' }, tangents: 0, instalments: 0,
   };
 }
@@ -35,7 +37,7 @@ export function normalizeRoster(raw: unknown): RosterSave {
   return {
     appraised: strs(r.appraised), refused: strs(r.refused), tracks: strs(r.tracks), setDay: num(r.setDay, 0), lessons: Math.max(0, Math.min(3, num(r.lessons, 0))), lessonNight: num(r.lessonNight, -1),
     selene: num(r.selene, 0), seleneDay: num(r.seleneDay, -1),
-    worn: { cloak: typeof r.worn?.cloak === 'string' ? r.worn.cloak : '', hat: typeof r.worn?.hat === 'string' ? r.worn.hat : '' },
+    worn: { cloak: typeof r.worn?.cloak === 'string' ? r.worn.cloak : '', hat: typeof r.worn?.hat === 'string' ? r.worn.hat : '', top: typeof r.worn?.top === 'string' ? r.worn.top : '', accessory: typeof r.worn?.accessory === 'string' ? r.worn.accessory : '' },
     finishesOwned: strs(r.finishesOwned), finish: { floor: typeof r.finish?.floor === 'string' ? r.finish.floor : '', wall: typeof r.finish?.wall === 'string' ? r.finish.wall : '' },
     boughtDay: num(r.boughtDay, -1), bought: strs(r.bought), commissioned: strs(r.commissioned),
     bait: { boost: num(r.bait?.boost, 1), casts: num(r.bait?.casts, 0) },
@@ -46,12 +48,16 @@ export function normalizeRoster(raw: unknown): RosterSave {
 
 // ================================================================ Quillon: genuine pieces and forgeries
 export interface RareOffer { pieceId: string; fake: boolean; price: number; differs: boolean[] }
-/** Two rare pieces per visit; about 45% are forgeries, and a forgery gets at least one mark wrong. Same day -> same stock. */
+/** Three rare pieces per visit; about 45% are forgeries, and a forgery gets at least one mark wrong. Same day -> same stock. */
 export function rareStock(day: number): RareOffer[] {
   const first = Math.floor(hash01(`rare:${day}`) * PIECES.length);
-  const ids = [PIECES[first].id, PIECES[(first + 2 + (day % 3)) % PIECES.length].id];
+  const ids: string[] = [];
+  for (let step = 0; ids.length < 3 && step < PIECES.length; step++) {
+    const id = PIECES[(first + step * (3 + (day % 4))) % PIECES.length].id;
+    if (!ids.includes(id)) ids.push(id);
+  }
   return ids.map((pieceId) => {
-    const fake = hash01(`fake:${day}:${pieceId}`) < 0.45;
+    const fake = PIECE_BY_ID[pieceId].fakeable !== false && hash01(`fake:${day}:${pieceId}`) < 0.45;
     const differs = PIECE_BY_ID[pieceId].marks.map((_, i) => fake && hash01(`mark:${day}:${pieceId}:${i}`) < 0.55);
     if (fake && !differs.some(Boolean)) differs[Math.floor(hash01(`mk:${day}:${pieceId}`) * differs.length)] = true;
     return { pieceId, fake, price: Math.round(PIECE_BY_ID[pieceId].price * (fake ? 1 : 1)), differs };
@@ -70,6 +76,7 @@ export function ownedMarks(itemId: string): { pieceId: string; fake: boolean; di
 export function pieceSvg(pieceId: string, differs: boolean[], size = 150): string {
   const p = PIECE_BY_ID[pieceId];
   if (!p) return '';
+  if (p.motif) return genericPieceSvg(p, differs, size);
   const val = (i: number): string => (differs[i] ? p.marks[i].fake : p.marks[i].real);
   const col = p.color;
   if (p.kind === 'painting') {
@@ -245,6 +252,9 @@ export function pipStock(day: number): ShopEntry[] {
   const out: ShopEntry[] = [];
   const order = PIP_POOL.map((p, i) => ({ p, k: hash01(`pip:${day}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, 6);
   for (const { p } of order) out.push({ key: `pip:${p[0]}`, itemId: p[0], price: p[1] });
+  // Pass 7: six pieces of furniture from the rotating 144-piece catalogue, one seat/light/storage each when possible
+  const fo = FURN_IDS.map((id, i) => ({ id, k: hash01(`pipf:${day}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, 8);
+  for (const { id } of fo) out.push({ key: `pip:${id}`, itemId: id, price: Math.max(10, Math.round(ITEMS[id].valueTeeth * 2.3)) });
   const fin = FINISHES.filter((f) => f.shop === 'pip');
   const f = fin[day % fin.length];
   out.push({ key: `pip:${f.id}`, finishId: f.id, price: f.price });
@@ -264,7 +274,9 @@ export function draperStock(day: number, owned: string[]): ShopEntry[] {
   return out;
 }
 export function stitchStock(day: number, rapport: number): ShopEntry[] {
-  const base = GARMENTS.filter((g) => g.rapport === 0).map((g, i) => ({ g, k: hash01(`st:${day}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, 4).map((x) => x.g);
+  // two garments per slot per day (hat, top, cloak, accessory), rotating over the whole wardrobe
+  const open = GARMENTS.filter((g) => g.rapport === 0);
+  const base = (['hat', 'top', 'cloak', 'accessory'] as const).flatMap((slot) => open.filter((g) => ITEMS[g.id]?.wear?.slot === slot).map((g, i) => ({ g, k: hash01(`st:${day}:${slot}:${i}`) })).sort((a, b) => a.k - b.k).slice(0, 2).map((x) => x.g));
   const vest = GARMENTS.filter((g) => g.rapport > 0 && rapport >= g.rapport);
   return [...base, ...vest].map((g) => ({ key: `st:${g.id}`, itemId: g.id, price: g.price, note: g.rapport ? 'Custom vestment' : undefined }));
 }

@@ -1,5 +1,6 @@
 import type { SfxKind } from '../audio/soundEngine';
 import { soundEngine } from '../audio/soundEngine';
+import { SLOT_LABEL, WEAR_SLOTS } from '../data/wardrobe';
 import { SEA_ALL_IDS } from '../data/contentFauna';
 import { ITEMS } from '../data/catalog';
 import { BUG_DEFS, FISH_DEFS } from '../data/fishCatalog';
@@ -73,6 +74,7 @@ export function rosterChoices(npcId: string, mk: MkBtn, ui: Ui): void {
     case 'pip_pym': mk("Browse the Tide-Clerks' wares", () => ui.openShop('pip_pym'), true); break;
     case 'maren_selene':
       mk('Browse the garments', () => ui.openShop('maren_selene'), true);
+      mk('Open my Wardrobe', () => ui.openShop('wardrobe'), false);
       mk(st.roster.seleneDay === st.day ? 'Selene has said all she will today' : 'Sit with Selene a while', () => seleneChat(ui));
       break;
     case 'salt_draper': mk('See rugs, papers and boards', () => ui.openShop('salt_draper'), true); break;
@@ -246,7 +248,7 @@ export function gatherMote(st: SaveState, ui: Ui): boolean {
 const dayStock = (st: SaveState, key: string): number => (st.roster.boughtDay === st.day ? st.roster.bought.filter((k) => k === key).length : 0);
 function stockOf(e: ShopEntry): number { const it = e.itemId ? ITEMS[e.itemId] : null; return it && (it.category === 'material' || it.bait) ? 3 : 1; }
 function shopTitle(id: string): string {
-  switch (id) { case 'quillon': return "Quillon's Rare Pieces"; case 'pip_pym': return "Pip & Pym's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Salt-Draper's Looms"; case 'vex': return "Vex's Chitin Tent"; case 'orin': return "Orin's Fish Dock"; default: return 'Stall'; }
+  switch (id) { case 'quillon': return "Quillon's Rare Pieces"; case 'pip_pym': return "Pip & Pym's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Salt-Draper's Looms"; case 'vex': return "Vex's Chitin Tent"; case 'orin': return "Orin's Fish Dock"; case 'wardrobe': return 'Wardrobe'; default: return 'Stall'; }
 }
 export const hasShopHere = (id: string): boolean => !!VISITOR_BY_ID[id];
 
@@ -313,6 +315,27 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
     case 'pip_pym': {
       note('Pip: Today\'s wares! Pym: ...are as follows! Pip: Limited stock. Pym: Extremely limited! Pip: And the plank is made of stock.');
       for (const e of pipStock(st.day)) entryCard(e, 'Pip: Sold! Pym: ...to the very fine person! Pip: Please come again. Pym: Not tomorrow. Pip: We are not here tomorrow.');
+      break;
+    }
+    case 'wardrobe': {
+      note('Everything you own that can be worn. One piece per slot; the Groundskeeper shows it.');
+      const worn = st.roster.worn;
+      const row = document.createElement('div'); row.className = 'btn-row';
+      btn(row, 'Take everything off', () => { worn.hat = worn.top = worn.cloak = worn.accessory = ''; saveState(st); ui.rerender(); }, false);
+      btn(row, "Visit the Stitch-Sisters' stall", () => ui.openShop('maren_selene'), false);
+      root.appendChild(row);
+      for (const slot of WEAR_SLOTS) {
+        const owned = Object.keys(st.inventory).filter((id) => (st.inventory[id] ?? 0) > 0 && ITEMS[id]?.wear?.slot === slot).sort((a, b) => nm(a).localeCompare(nm(b)));
+        const h = document.createElement('h3'); h.className = 'ledger-h'; h.textContent = `${SLOT_LABEL[slot]} (${owned.length})`; root.appendChild(h);
+        const cur = ITEMS[worn[slot]];
+        note(cur ? `Wearing: ${cur.name}` : 'Nothing worn.');
+        for (const id of owned) {
+          const w = ITEMS[id].wear!;
+          const on = worn[slot] === id;
+          const c = card(`<div><span class="swatch" style="background:${w.color}"></span><span class="swatch" style="background:${w.accent}"></span><strong>${ITEMS[id].name}</strong>${on ? ' <span class="dim">(worn)</span>' : ''}<div class="dim">${ITEMS[id].description}</div></div>`);
+          btn(c, on ? 'Take off' : 'Wear', () => { toggleWear(st, id); saveState(st); sfx('pickup'); ui.rerender(); }, !on);
+        }
+      }
       break;
     }
     case 'maren_selene': {

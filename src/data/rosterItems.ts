@@ -1,4 +1,6 @@
 import type { ItemDef, RecipeDef } from '../types';
+import { EXTRA_PIECES } from './artGen';
+import { WEAR_ITEMS, WEAR_ROWS } from './wardrobe';
 
 /**
  * Pass 6 items: Quillon's rare pieces (genuine + forged twins), Stitch-Sister wearables, bait, oddities,
@@ -9,7 +11,11 @@ import type { ItemDef, RecipeDef } from '../types';
 export interface Piece {
   id: string;
   name: string;
-  kind: 'painting' | 'idol';
+  kind: 'painting' | 'idol' | 'carving';
+  /** Pass 7: motif-driven SVG (see artGen.ts), whether a forgery exists, and the two tell types for marks 1 and 2. */
+  motif?: 'tower' | 'portrait' | 'wreck' | 'orchard' | 'still' | 'night' | 'fog' | 'bird' | 'ship' | 'kraken' | 'mask' | 'comb' | 'idol' | 'twins' | 'bearer' | 'crown';
+  fakeable?: boolean;
+  tells?: [string, string];
   price: number;
   color: string;
   /** What Mordecai's catalogue records, versus what a forgery gets wrong. The same three marks appear in the inspection view. */
@@ -42,6 +48,7 @@ export const PIECES: Piece[] = [
     { key: 'Patina', real: 'Green verdigris in the seams', fake: 'Painted-on green' },
     { key: 'Weight', real: 'Heavy, solid brass', fake: 'Hollow; rings like a bell' }] },
 ];
+PIECES.push(...EXTRA_PIECES);
 export const PIECE_BY_ID: Record<string, Piece> = Object.fromEntries(PIECES.map((p) => [p.id, p]));
 export const pieceItemId = (pieceId: string, fake: boolean): string => `piece_${pieceId}${fake ? '_fake' : ''}`;
 export function parsePieceItem(itemId: string): { piece: Piece; fake: boolean } | null {
@@ -57,6 +64,7 @@ const pieceItems = (): Record<string, ItemDef> => {
       id: pieceItemId(p.id, false), name: p.name, category: 'relic', rarity: 'eldritch', museumWing: 'lithic',
       description: `${p.blurb} Provenance: Quillon Vane (look closely, then ask Mordecai).`, valueTeeth: Math.round(p.price * 0.55), valuePearls: 2, color: p.color,
     };
+    if (p.fakeable === false) continue;
     out[pieceItemId(p.id, true)] = {
       id: pieceItemId(p.id, true), name: p.name, category: 'relic', rarity: 'eldritch',
       description: `${p.blurb} Provenance: Quillon Vane (look closely, then ask Mordecai).`, valueTeeth: 5, valuePearls: 0, color: p.color,
@@ -77,6 +85,7 @@ export const GARMENTS: GarmentStock[] = [
   { id: 'wear_souwester', price: 26, rapport: 0 }, { id: 'wear_lamp_cap', price: 30, rapport: 0 }, { id: 'wear_barnacle_crown', price: 55, rapport: 0 },
   { id: 'wear_vigil_cloak', price: 70, rapport: 2 }, { id: 'wear_starlit_hood', price: 85, rapport: 4 }, { id: 'wear_cantor_mantle', price: 120, rapport: 6 },
 ];
+GARMENTS.push(...WEAR_ROWS.map((r) => ({ id: r.id, price: r.price, rapport: 0 })));
 const wearables: Record<string, ItemDef> = {
   wear_slicker: wear('wear_slicker', 'Oilskin Slicker', 'cloak', 'slicker', '#d6a82e', '#7a5a14', 'Bright yellow oilskin. Keeps the fog off and the gulls honest.', 36),
   wear_tide_cloak: wear('wear_tide_cloak', 'Indigo Tide-Cloak', 'cloak', 'cloak', '#2e3f7a', '#d8cfb8', 'Long, heavy, hemmed with salt crystals that jingle when you do not.', 44),
@@ -103,6 +112,7 @@ const placed = (id: string, name: string, rarity: ItemDef['rarity'], color: stri
 export const ROSTER_ITEMS: Record<string, ItemDef> = {
   ...pieceItems(),
   ...wearables,
+  ...WEAR_ITEMS,
   bait_ragworm: baitItem('bait_ragworm', 'Salt Ragworm Tin', 1.5, 4, 'Wriggles in brine. Use from the Bag: the next 4 casts draw shadows in 1.5x faster.', '#c0705a', 18),
   bait_lantern_grub: baitItem('bait_lantern_grub', 'Lantern-Grub Jar', 1.9, 3, 'Glows faintly green. Use: the next 3 casts draw shadows in nearly twice as fast.', '#a9d86a', 28),
   bait_void_chum: baitItem('bait_void_chum', 'Void-Chum Bucket', 2.5, 3, 'You will not like the smell. The fish will adore it. Use: the next 3 casts, 2.5x draw.', '#4e585f', 44),

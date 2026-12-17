@@ -27,6 +27,7 @@ import { DreadFx, veinStrand } from './dreadFx';
 import { FishFx } from './fishFx';
 import { fishDisplayLength, fishMesh } from './fishModels';
 import { isSea } from '../data/contentFauna';
+import { buildFurniture } from './furnitureModels';
 import { isCrawlerForm, seaMesh } from './creatureModels';
 import { gcTexture, makeBlobShadow } from './gcMaterial';
 import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
@@ -40,7 +41,7 @@ import { buildGrotto } from './grottoScene';
 import { MuseumExhibits } from './museumExhibits';
 import { EXHIBITS } from '../data/museum';
 import { ALTAR_READ_R, GROTTO_ALTAR, GROTTO_EXIT, GROTTO_GLOWS, GROTTO_NODES, NODE_LABEL, nodeUpG } from '../data/grotto';
-import { animateRug, buildCloak, buildHat, buildRug, buildStall, buildWisp, MoteFx, SanctumFinishFx, WearDef } from './rosterFx';
+import { animateRug, buildAccessory, buildTop, buildCloak, buildHat, buildRug, buildStall, buildWisp, MoteFx, SanctumFinishFx, WearDef } from './rosterFx';
 import { performanceOn } from '../data/roster';
 import { buildInterior, buildPeninsulaTerrain, CLIFF_HEIGHT, PeninsulaTerrain } from './terrain';
 
@@ -175,6 +176,8 @@ export class World3D {
   private wearSig = '';
   private wearCloak = new THREE.Group();
   private wearHat = new THREE.Group();
+  private wearTop = new THREE.Group();
+  private wearAcc = new THREE.Group();
   private defCloak = new THREE.Group();
   private defHat = new THREE.Group();
   private pickupGroup = new THREE.Group();
@@ -495,7 +498,7 @@ export class World3D {
     const ch = new Kit();
     ch.cyl(0.43, 0.15, [0, 1.26, -0.04], '#3b6b66', 7, 0.3).box([0.34, 0.06, 0.12], [0, 1.2, 0.33], '#3b6b66');
     this.defCloak.add(ck.build()); this.defHat.add(ch.build());
-    body.add(this.defCloak, this.defHat, this.wearCloak, this.wearHat);
+    body.add(this.defCloak, this.defHat, this.wearCloak, this.wearHat, this.wearTop, this.wearAcc);
     body.scale.setScalar(1.1);
     visual.add(body);
     // Brass lantern in the right hand (+X side when facing +Z is -X; keep it on the camera-visible side)
@@ -791,6 +794,8 @@ export class World3D {
       default: {
         const rg = ITEMS[itemId]?.prop?.rug;
         if (rg) { const r = buildRug(rg.kind, rg.color, rg.trim); this.rugs.push(r); return r; }
+        const fu = ITEMS[itemId]?.furn;
+        if (fu) return buildFurniture(fu.set, fu.shape);
         const tr = ITEMS[itemId]?.trophyOf ? this.trophyProp(itemId) : null;
         if (tr) return tr;
         return new Kit().box([0.5, 0.5, 0.5], [0, 0.25, 0], (ITEMS[itemId]?.color ?? '#888888') as Tone).build();
@@ -956,10 +961,13 @@ export class World3D {
   /** Pass 6: worn garments, rug animation, Sanctum finishes and Soul-Motes. */
   private updateRoster(rc: RenderContext, loc: Loc, t: number): void {
     const { state } = rc;
-    const wsig = `${state.roster.worn.cloak}|${state.roster.worn.hat}`;
+    const wsig = `${state.roster.worn.cloak}|${state.roster.worn.hat}|${state.roster.worn.top}|${state.roster.worn.accessory}`;
     if (wsig !== this.wearSig) {
       this.wearSig = wsig;
-      this.wearCloak.clear(); this.wearHat.clear();
+      this.wearCloak.clear(); this.wearHat.clear(); this.wearTop.clear(); this.wearAcc.clear();
+      const tp = ITEMS[state.roster.worn.top]?.wear, ac = ITEMS[state.roster.worn.accessory]?.wear;
+      if (tp) this.wearTop.add(buildTop(tp as WearDef));
+      if (ac) this.wearAcc.add(buildAccessory(ac as WearDef));
       const c = ITEMS[state.roster.worn.cloak]?.wear, h = ITEMS[state.roster.worn.hat]?.wear;
       if (c) this.wearCloak.add(buildCloak(c as WearDef));
       if (h) this.wearHat.add(buildHat(h as WearDef));
