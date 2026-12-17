@@ -96,3 +96,11 @@ button.eldritch-btn.primary { background: linear-gradient(180deg, #6d3a27, #3b1c
   .modal-header h2 { font-size: 0.8rem; padding: 1px 12px; }
   .dialogue-speaker { font-size: 0.7rem; }
 }
+
+/* Pass 13 fixes: legible dim text on bone ribbons; passive (carried) wedges read clearly */
+.dialogue-speaker .dim, .dialogue-speaker span, .modal-header h2 .dim { color: #6b5a2c !important; opacity: 1 !important; font-size: 0.66em; font-weight: 400; }
+.tool-wheel .wedge.passive { opacity: 1; color: #bfe0d2; }
+.tool-wheel .wedge.passive path { fill: #1f3330; stroke: var(--verd); stroke-dasharray: 1 3; }
+.tool-wheel .wedge.passive.hi path { fill: #2f4a44; }
+.tool-wheel .wedge.passive .ico { stroke-width: 2.3; }
+.tool-wheel .wedge.passive.hi { color: #f3fff8; }

@@ -2608,6 +2608,7 @@ requestAnimationFrame(tick);
       state.playerY = py ?? INTERIOR_EXIT_POS.ty - 1.5;
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
+    if (q.has('bag')) window.setTimeout(() => openModal('inventory'), 400);
     if (q.has('wheel')) window.setTimeout(() => toolWheel?.toggle(), 400);
     if (q.has('unlock')) {
       const u = String(q.get('unlock'));
