@@ -60,7 +60,7 @@ camera, high-poly), this file wins.**
 
 ## Asset pipeline
 Source of truth is code: `scripts/bpy/bake_eldritch_props.py` builds `cottage`, `reliquary`, `villager`, `pine_tree`,
-`altar`, `dock` plus the Pass-2 placeables `totem`, `brazier`, `bench`, `gravestone`, `specimen_jar`, `archway` -> `public/models/*.glb`.
+`altar`, `dock` plus the Pass-2 placeables `totem`, `brazier`, `bench`, `gravestone`, `specimen_jar`, `archway` and the Pass-16 hero props (`lighthouse`, `workbench`, `sea_stack`, `ruin_arch`, `cairn`, `wreck`, `pole_rack`, `trophy_plinth`, `gramophone`) -> `public/models/*.glb`.
 New props are authored in Three space via the `TK` adapter in the baker (numbers match `proceduralModels.ts` line for line). `pip install bpy` runs the baker locally: `python scripts/bpy/bake_eldritch_props.py [-- name]`. `.github/workflows/bake-models.yml` bakes on push to `scripts/bpy/**`, validates
 (COLOR_0 present, no UVs/textures, tri budget), commits the GLBs, then runs a headless render job.
 `src/render3d/models.ts` `loadModel()` loads the GLB and **falls back to the procedural mesh in
@@ -253,3 +253,12 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   which also probes a 0.32-tile body radius so the avatar never hangs over water. `pruneUnreachable` drops nodes in cut-off pockets and exports `REACH` (pickups spawn only on reachable tiles).
 - Terrain (`terrain.ts`): cliff walls down to the lower ground/water, chamfered convex corners and filled concave corners (also on the shallow rim), stepped stone stairs, raised fresh-water mesh, broken vs repaired bridge.
 - **Save v13**: older saves are reset (`MAP_REWORK_VERSION`, toast on load). Hooks: `&trav=ladder|vault&travat=<index|crossingId>&travrev=1&travp=0..1`; whole map: `&overview=124&x=46&y=34`.
+
+## Decoration & cosmetic polish (Pass 16)
+- **Hero props are shared recipes**: `scripts/recipes/heroes.mjs` writes `src/render3d/recipes/heroes.json` (ops `box`/`cyl`/`blob` + the Pass-12 organic ops). The baker (`_hero(name)`, `Kit.play` via `TK`) and the
+  procedural twin (`proceduralModels.ts` `hero(name)` -> `playRecipe(new Kit(false), ...)`) both play it, so GLB and fallback cannot drift. Edit the `.mjs`, run `node scripts/recipes/heroes.mjs`, then bake; CI also bakes on `src/render3d/recipes/**`.
+  Landmarks are built before GLBs load: `WorldDecor.slot(name)` holds the procedural twin and `decor.upgrade(models)` swaps in the GLB clone after `loadModels()`.
+- Figurines (`trophyKind 'model'`) stand on the baked `trophy_plinth` (top at y ~0.255); critter rigs are normalised to fill the plinth (`0.82 / span`, clamped 2.6-4.8). Shore sea-creature pickups are 0.74 (x1.8) with a larger blob shadow + wash-up ring.
+- Wearables stay procedural (each garment is recoloured per palette): hats are scaled 1.2 about the head centre and lifted so they sit on the sculpted hair; face pieces 1.7 (mask 1.55) and pushed forward to the eye plane.
+- UI: sticky `.modal-header` / `.guide-tabs` / `.craft-tabs` are opaque; tabs dock under the header via `--tabs-top` (ResizeObserver in `main.ts`), so a wrapping ribbon title never overlaps. Reliquary title is `Reliquary · N preserved`.
+- Debug hooks: `&zoom=N` (N tiles across, still follows the player) for close-ups; `window.__GC_PICKUPS__()` lists live pickups (autostart only).

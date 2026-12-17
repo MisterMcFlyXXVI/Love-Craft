@@ -225,7 +225,17 @@ class Kit:
         self._paint(res["verts"], color(c))
 
     def play(self, ops):
+        t = TK(self)
         for op in ops:
+            if op["o"] == "box":
+                t.box(op["s"], op["p"], op["c"], op["r"])
+                continue
+            if op["o"] == "cyl":
+                t.cyl(op["r"], op["h"], op["p"], op["c"], op["s"], op["t"], op["rot"])
+                continue
+            if op["o"] == "blob":
+                t.blob(op["r"], op["p"], op["c"], op["sc"], (0, 0, 0), op["d"])
+                continue
             if op["o"] == "tube":
                 self.tube(op["pts"], op["c"], op["s"])
             elif op["o"] == "loft":
@@ -394,8 +404,9 @@ class TK:
     def cyl(self, radius, h, p, c, segs=6, top=None, r=(0, 0, 0)):
         self.k.cyl(radius, h, (0, 0, 0), c, segs=segs, top_radius=top, mat=self._mat(p, r)); return self
 
-    def blob(self, radius, p, c, scale=(1, 1, 1), r=(0, 0, 0)):
-        self.k.blob(radius, (0, 0, 0), c, scale=(scale[0], scale[2], scale[1]), subdiv=1, mat=self._mat(p, r)); return self
+    def blob(self, radius, p, c, scale=(1, 1, 1), r=(0, 0, 0), detail=0):
+        # THREE IcosahedronGeometry detail d == Blender icosphere subdivisions d + 1
+        self.k.blob(radius, (0, 0, 0), c, scale=(scale[0], scale[2], scale[1]), subdiv=detail + 1, mat=self._mat(p, r)); return self
 
 
 def model_totem(k):
@@ -492,6 +503,14 @@ def model_archway(k):
         t.blob(0.045, (-0.55 + (i % 2) * 1.1 + (0.06 if i > 1 else -0.06), 0.3 + 0.12 * i, 0.2), "bone", (1, 0.6, 1))
 
 
+# Decoration pass: hero landmarks + decorations, one shared JSON recipe each (scripts/recipes/heroes.mjs).
+def _hero(name):
+    def build(k):
+        with open(os.path.join(REPO_ROOT, "src", "render3d", "recipes", "heroes.json")) as fh:
+            k.play(json.load(fh)[name]["ops"])
+    return build
+
+
 # name -> (builder, triangle budget)
 MODELS = {
     "cottage":   (model_cottage, 700),
@@ -506,6 +525,15 @@ MODELS = {
     "gravestone": (model_gravestone, 260),
     "specimen_jar": (model_specimen_jar, 330),
     "archway":   (model_archway, 330),
+    "lighthouse":    (_hero("lighthouse"), 1100),
+    "workbench":     (_hero("workbench"), 520),
+    "sea_stack":     (_hero("sea_stack"), 760),
+    "ruin_arch":     (_hero("ruin_arch"), 520),
+    "cairn":         (_hero("cairn"), 420),
+    "wreck":         (_hero("wreck"), 640),
+    "pole_rack":     (_hero("pole_rack"), 260),
+    "trophy_plinth": (_hero("trophy_plinth"), 300),
+    "gramophone":    (_hero("gramophone"), 520),
 }
 
 

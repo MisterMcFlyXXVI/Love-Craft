@@ -226,6 +226,7 @@ export class World3D {
   static async create(canvas: HTMLCanvasElement, labelRoot: HTMLElement): Promise<World3D> {
     const w = new World3D(canvas, labelRoot);
     await w.loadModels();
+    w.decor.upgrade(w.models);
     w.buildWorld();
     return w;
   }
@@ -316,7 +317,7 @@ export class World3D {
     this.poolDecal(pen, 'peninsula', RELIQUARY_DOOR.tx + 0.5, RELIQUARY_DOOR.ty + 0.7, 1.7);
 
     // Lighthouse, workbench, sunken boat
-    const lh = this.reskin(P.lighthouse(), this.matRoof);
+    const lh = this.reskin(this.inst('lighthouse'), this.matRoof);
     this.place(lh, LIGHTHOUSE_POS.tx + 0.5, LIGHTHOUSE_POS.ty + 0.5, 0, 0, 1.15);
     pen.add(lh);
     this.blob(pen, LIGHTHOUSE_POS.tx + 0.5, LIGHTHOUSE_POS.ty + 0.6, 1.1, 0, 0.35);
@@ -330,7 +331,7 @@ export class World3D {
     this.beacon = new THREE.PointLight('#ffd877', 0, 10, 1.4);
     this.beacon.position.copy(this.beam.position);
     pen.add(this.beacon);
-    const wb = P.workbench();
+    const wb = this.inst('workbench');
     this.place(wb, WORKBENCH_POS.tx + 0.5, WORKBENCH_POS.ty + 0.5);
     pen.add(wb);
     this.blob(pen, WORKBENCH_POS.tx + 0.5, WORKBENCH_POS.ty + 0.5, 0.6, 0, 0.3);
@@ -552,7 +553,8 @@ export class World3D {
     this.renderer.setSize(vw, vh, false);
     const aspect = vw / vh;
     const ov = (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW;
-    const W = ov ? ov : aspect < 1 ? 12.6 : 15.6;                              // world tiles across the screen at the player's depth
+    const zm = (window as unknown as { __GC_ZOOM?: number }).__GC_ZOOM;          // debug close-up (&zoom=N tiles across), still follows the player
+    const W = ov ? ov : zm ? zm : aspect < 1 ? 12.6 : 15.6;                              // world tiles across the screen at the player's depth
     const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(W / (2 * 20 * aspect))), 34, 52);
     this.camera.fov = fov;
     this.camera.aspect = aspect;
@@ -842,7 +844,7 @@ export class World3D {
       case 'tidal_censer': return new Kit().box([0.05, 1.5, 0.05], [-0.25, 0.75, 0], '#4a3220').box([0.05, 1.5, 0.05], [0.25, 0.75, 0], '#4a3220').box([0.6, 0.05, 0.05], [0, 1.5, 0], '#4a3220').cyl(0.03, 0.4, [0, 1.3, 0], '#8c6a3d', 4, 0.03).cyl(0.17, 0.2, [0, 1.0, 0], '#d9b64a', 7, 0.1).blob(0.08, [0, 1.2, 0], '#8fe6c8', [1, 1.6, 1], 0).build();
       case 'mote_lamp': return new Kit().cyl(0.16, 0.08, [0, 0.04, 0], '#6b4528', 8, 0.16).cyl(0.14, 0.32, [0, 0.24, 0], '#e8f0d8', 8, 0.1).blob(0.08, [0, 0.3, 0], '#fff2b0', [1, 1.2, 1], 1).cyl(0.04, 0.1, [0, 0.45, 0], '#6b4528', 5, 0.04).build();
       case 'mote_jar': { const k = new Kit().cyl(0.2, 0.06, [0, 0.03, 0], '#2a2f2a', 8, 0.2).cyl(0.17, 0.45, [0, 0.28, 0], '#9fe0c0', 8, 0.15).cyl(0.1, 0.06, [0, 0.54, 0], '#3a3a30', 6, 0.1); for (let i = 0; i < 5; i++) k.blob(0.04, [Math.cos(i * 1.26) * 0.09, 0.2 + (i % 3) * 0.1, Math.sin(i * 1.26) * 0.09], '#f6ffd8', [1, 1, 1], 0); return k.build(); }
-      case 'gramophone': return new Kit().box([0.5, 0.36, 0.5], [0, 0.18, 0], 'timberDark').box([0.46, 0.04, 0.46], [0, 0.38, 0], '#b89a4a').cyl(0.2, 0.05, [0, 0.43, 0], '#1e1a22', 10, 0.2).cyl(0.03, 0.4, [0.1, 0.62, 0.05], '#b89a4a', 5, 0.03).cyl(0.34, 0.5, [0, 0.82, -0.05], '#d8b45a', 10, 0.04, [0.9, 0, 0]).box([0.04, 0.04, 0.3], [0.12, 0.5, 0.1], '#b89a4a').build();
+      case 'gramophone': return this.inst('gramophone');
       case 'apothecary_jar': {
         const g = new THREE.Group(); g.add(this.inst('specimen_jar'));
         const sp = new Kit().blob(0.12, [0, 0.55, 0], 'wax', [1, 1.15, 1], 0).blob(0.045, [0, 0.58, 0.1], 'eyeDark', [1, 1, 0.6], 0).cyl(0.015, 0.34, [-0.07, 0.8, 0], 'wax', 4, 0.01, [0, 0, 0.3]).build();
@@ -866,9 +868,9 @@ export class World3D {
     const isFish = ITEMS[sid]?.category === 'fish' || isSea(sid);
     if (it.trophyKind === 'model') {
       // broader plinth with a brass plate, and a bigger species model: figurines must read at the game camera
-      g.add(new Kit().cyl(0.38, 0.14, [0, 0.07, 0], 'timberDark', 8, 0.34).cyl(0.33, 0.05, [0, 0.165, 0], 'plank', 8, 0.3).box([0.2, 0.06, 0.04], [0, 0.07, 0.33], 'trim').build());
-      if (isFish) { const f = fishMesh(sid); const sea = isSea(sid); f.scale.setScalar(sea ? 0.9 : Math.min(1.05, fishDisplayLength(sid, false) * 2.1)); f.position.set(0, sea ? 0.2 : 0.5, 0); f.rotation.set(0, 0.6, sea ? 0 : 0.18); f.userData.bob = 22; g.add(f); }
-      else { const rig = P.bugRig(sid, (ITEMS[sid]?.color ?? '#aaaaaa') as Tone); rig.group.scale.setScalar(3.5); rig.group.position.set(0, 0.2, 0); rig.group.rotation.y = 0.6; rig.group.userData.bob = 23; g.add(rig.group); }
+      g.add(this.inst('trophy_plinth')); // baked octagonal plinth, top at y ~0.255
+      if (isFish) { const f = fishMesh(sid); const sea = isSea(sid); f.scale.setScalar(sea ? 1.12 : Math.min(1.28, fishDisplayLength(sid, false) * 2.6)); f.position.set(0, sea ? 0.27 : 0.6, 0); f.rotation.set(0, 0.6, sea ? 0 : 0.18); f.userData.bob = 22; g.add(f); }
+      else { const rig = P.bugRig(sid, (ITEMS[sid]?.color ?? '#aaaaaa') as Tone); const bb = new THREE.Box3().setFromObject(rig.group), span = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z, 0.05); rig.group.scale.setScalar(THREE.MathUtils.clamp(0.82 / span, 2.6, 4.8)); /* fill the plinth top (~0.8 wide) whatever the body form */ rig.group.position.set(0, 0.27, 0); rig.group.rotation.y = 0.6; rig.group.userData.bob = 23; g.add(rig.group); }
       return g;
     }
     if (it.trophyKind === 'jar') {
@@ -940,16 +942,17 @@ export class World3D {
       if (!v) {
         const item = ITEMS[pk.itemId];
         let obj: THREE.Object3D, wings: THREE.Mesh[] = [];
-        if (pk.kind === 'bug' && isSea(pk.itemId)) { const m = seaMesh(pk.itemId, item?.color ?? '#aaaaaa'); m.scale.setScalar(0.58); const gg = new THREE.Group(); gg.add(m); obj = gg; wings = []; }
+        if (pk.kind === 'bug' && isSea(pk.itemId)) { const m = seaMesh(pk.itemId, item?.color ?? '#aaaaaa'); m.scale.setScalar(0.74); /* shore sea creatures: big enough to read at 390x844 / 480x320 */ const gg = new THREE.Group(); gg.add(m); obj = gg; wings = []; }
         else if (pk.kind === 'bug') { const rig = P.bugRig(pk.itemId, (item?.color ?? '#aaaaaa') as Tone); obj = rig.group; wings = rig.wings; }
         else obj = P.pickupMesh(pk.itemId, (item?.color ?? '#aaaaaa') as Tone);
         obj.scale.setScalar(pk.kind === 'bug' ? 1.8 : 1.6);
-        const shadow = makeBlobShadow(0.25, 0.3);
+        const seaPk = pk.kind === 'bug' && isSea(pk.itemId);
+        const shadow = makeBlobShadow(seaPk ? 0.34 : 0.25, 0.3);
         this.pickupGroup.add(obj, shadow);
         let ring: THREE.Mesh | undefined;
         if (pk.uid.startsWith('sea_') || pk.uid.startsWith('storm_')) {
           // wash-ups: a pale shimmering ring on the wet sand so they read as "something for you" from the game camera
-          ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.44, 14), applyGcShader(new THREE.MeshBasicMaterial({ color: '#dff6ff', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide })));
+          ring = new THREE.Mesh(new THREE.RingGeometry(seaPk ? 0.38 : 0.3, seaPk ? 0.54 : 0.44, 14), applyGcShader(new THREE.MeshBasicMaterial({ color: '#dff6ff', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide })));
           ring.rotation.x = -Math.PI / 2; ring.renderOrder = 3;
           this.pickupGroup.add(ring);
         }
