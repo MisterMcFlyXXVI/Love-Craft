@@ -1,4 +1,5 @@
 import { BugDef, FishDef, ItemDef, Season, TimePhase } from '../types';
+import { NEW_BUG_DEFS, NEW_BUG_ITEMS, NEW_FISH_DEFS, NEW_FISH_ITEMS, NEW_SEA_ITEMS } from './contentFauna';
 
 /**
  * Field Guide roster: real New England coastal fish mixed with Lovecraftian horrors, plus seasonal critters.
@@ -55,12 +56,14 @@ const FISH_ITEM_SPECS: FishItemSpec[] = [
   ['drowned_herald', 'Drowned Herald', 'Something very old sent this ahead to announce itself. It is still announcing.', 'eldritch', 120, 8, '#2b3a46'],
 ];
 
-export const FISH_ITEMS: Record<string, ItemDef> = {};
+export const FISH_ITEMS: Record<string, ItemDef> = { ...NEW_FISH_ITEMS };
 for (const [id, name, description, rarity, valueTeeth, valuePearls, color] of FISH_ITEM_SPECS) {
   FISH_ITEMS[id] = { id, name, category: 'fish', description, rarity, museumWing: 'ichthyology', valueTeeth, valuePearls, color };
 }
 
 export const BUG_ITEMS: Record<string, ItemDef> = {
+  ...NEW_BUG_ITEMS,
+  ...NEW_SEA_ITEMS,
   shore_crab: { id: 'shore_crab', name: 'Hollow-Shelled Shore Crab', category: 'bug', description: 'Scuttles sideways. Its shell is empty, and it is still very busy.', rarity: 'common', museumWing: 'entomology', valueTeeth: 7, valuePearls: 0, color: '#b3563a' },
   salt_scarab: { id: 'salt_scarab', name: 'Salt-Scarab', category: 'bug', description: 'A beetle crusted in brine crystals that clicks along to the tide.', rarity: 'uncommon', museumWing: 'entomology', valueTeeth: 14, valuePearls: 0, color: '#3f7a7a' },
   phosphor_centipede: { id: 'phosphor_centipede', name: 'Phosphor Centipede', category: 'bug', description: 'Glows a cold green wherever it has been. Wherever.', rarity: 'uncommon', museumWing: 'entomology', valueTeeth: 20, valuePearls: 1, color: '#b6e08a' },
@@ -115,6 +118,7 @@ export const FISH_DEFS: FishDef[] = [
   f({ id: 'drowned_herald', shadow: 'anomaly', shape: 'anomaly', seasons: ALL, phases: ['witching'], zones: ['surf'], weight: 1.4, minDread: 65, cm: [300, 520], kg: [120, 480], rodMin: 2, horror: true, quip: 'THE DROWNED HERALD. It was announcing something. It would like to finish.' }),
 ];
 
+FISH_DEFS.push(...NEW_FISH_DEFS);
 export const FISH_BY_ID: Record<string, FishDef> = Object.fromEntries(FISH_DEFS.map((d) => [d.id, d]));
 
 export const BUG_DEFS: BugDef[] = [
@@ -125,6 +129,7 @@ export const BUG_DEFS: BugDef[] = [
   { id: 'phosphor_centipede', seasons: ['autumn', 'winter', 'spring'], phases: ['dusk', 'witching'], weight: 7, horror: true },
   { id: 'whisper_beetle', seasons: ['autumn', 'winter'], phases: ['dawn', 'dusk', 'witching'], weight: 6, horror: true },
 ];
+BUG_DEFS.push(...NEW_BUG_DEFS);
 export const BUG_BY_ID: Record<string, BugDef> = Object.fromEntries(BUG_DEFS.map((d) => [d.id, d]));
 
 export const PHASE_NAME: Record<TimePhase, string> = { dawn: 'Dawn', afternoon: 'Afternoon', dusk: 'Dusk', witching: 'Witching Hour' };

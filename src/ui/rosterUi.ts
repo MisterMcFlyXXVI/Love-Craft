@@ -1,5 +1,6 @@
 import type { SfxKind } from '../audio/soundEngine';
 import { soundEngine } from '../audio/soundEngine';
+import { SEA_ALL_IDS } from '../data/contentFauna';
 import { ITEMS } from '../data/catalog';
 import { BUG_DEFS, FISH_DEFS } from '../data/fishCatalog';
 import { trophyId } from '../data/craftCatalog';
@@ -341,15 +342,21 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
           btn(c2, `Sell 1 (+${price})`, () => { if (!removeItem(st, id, 1)) return; st.teeth += price; saveState(st); sfx('pickup'); ui.rerender(); }, false);
         }
       } else note(`You carry no ${bug ? 'netted critters' : 'fish'} to sell.`);
-      const caught = (bug ? BUG_DEFS : FISH_DEFS).filter((d) => st.records[d.id]);
-      const h = document.createElement('h3'); h.className = 'ledger-h'; h.textContent = bug ? 'Commission a Specimen Jar' : 'Commission a Mounted Trophy'; root.appendChild(h);
+      const speciesIds = bug ? [...BUG_DEFS.map((d) => d.id), ...SEA_ALL_IDS] : FISH_DEFS.map((d) => d.id);
+      const caught = speciesIds.filter((id) => st.records[id] || st.donations.includes(id) || (st.inventory[id] ?? 0) > 0).sort((x, y) => nm(x).localeCompare(nm(y)));
+      const h = document.createElement('h3'); h.className = 'ledger-h'; h.textContent = bug ? 'Commissions: Specimen Jars & Figurines' : 'Commissions: Mounted Trophies & Figurines'; root.appendChild(h);
       if (!caught.length) note('Catch something first: you can only commission species in your Field Guide.');
-      for (const d of caught) {
-        const item = trophyId(bug ? 'jar' : 'mount', d.id);
-        if (!ITEMS[item]) continue;
-        const price = commissionPrice(d.id);
-        const c = card(`<div><strong>${ITEMS[item].name}</strong><div class="dim">Hand-finished by ${bug ? 'Vex' : 'Orin'}. Place it in the Sanctum or on the peninsula.</div><div>${price} Teeth · owned ${st.inventory[item] ?? 0}</div></div>`);
-        btn(c, 'Commission', () => { if (st.teeth < price) { ui.toast(`Need ${price} Teeth.`); return; } st.teeth -= price; addItem(st, item, 1); st.roster.commissioned.push(d.id); saveState(st); sfx('craft'); ui.toast(`${ITEMS[item].name} commissioned!`); ui.rerender(); }, true, st.teeth < price);
+      else note(`${caught.length} species in your Field Guide. A figurine is a little painted model on a plinth.`);
+      for (const sid of caught) {
+        const kinds: Array<'mount' | 'jar' | 'model'> = bug ? ['jar', 'model'] : ['mount', 'model'];
+        const price = commissionPrice(sid);
+        const c = card(`<div><strong>${nm(sid)}</strong><div class="dim">${price} Teeth each · ${kinds.map((k) => `${k === 'model' ? 'figurine' : k === 'jar' ? 'jar' : 'mount'} ×${st.inventory[trophyId(k, sid)] ?? 0}`).join(' · ')}</div></div>`);
+        for (const k of kinds) {
+          const item = trophyId(k, sid);
+          if (!ITEMS[item]) continue;
+          const pr = k === 'model' ? Math.round(price * 0.8) : price;
+          btn(c, k === 'model' ? `Figurine ${pr}T` : k === 'jar' ? `Jar ${pr}T` : `Mount ${pr}T`, () => { if (st.teeth < pr) { ui.toast(`Need ${pr} Teeth.`); return; } st.teeth -= pr; addItem(st, item, 1); if (!st.roster.commissioned.includes(sid)) st.roster.commissioned.push(sid); saveState(st); sfx('craft'); ui.toast(`${ITEMS[item].name} commissioned!`); ui.rerender(); }, k !== 'model', st.teeth < pr);
+        }
       }
       break;
     }

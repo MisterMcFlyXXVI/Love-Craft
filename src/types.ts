@@ -22,7 +22,7 @@ export interface ItemDef {
   use?: { sanity?: number; dread?: number; devotion?: number };
   /** Species this trophy / specimen jar displays (a fish or critter id). */
   trophyOf?: string;
-  trophyKind?: 'mount' | 'jar';
+  trophyKind?: 'mount' | 'jar' | 'model';
   /** Tool family and tier (Pass 3). Owning the item is what grants the tier; vault / ladder are traversal tools. */
   toolKind?: 'net' | 'shovel' | 'axe' | 'vault' | 'ladder';
   toolTier?: 0 | 1 | 2;

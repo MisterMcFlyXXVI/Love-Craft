@@ -1,4 +1,5 @@
 import { BUG_DEFS, FISH_DEFS } from './fishCatalog';
+import { NEW_SEA_ITEMS, SEA_ALL_IDS } from './contentFauna';
 import { abyssFishDrops } from './abyssCatalog';
 import { ItemDef, PropBehavior, RecipeCategory, RecipeDef } from '../types';
 
@@ -109,13 +110,14 @@ const NAME_OF: Record<string, string> = {};
 const TROPHY_ITEMS: Record<string, ItemDef> = {};
 const TROPHY_RECIPES: RecipeDef[] = [];
 
-export function trophyId(kind: 'mount' | 'jar', speciesId: string): string { return `${kind === 'mount' ? 'trophy' : 'jar'}_${speciesId}`; }
+export function trophyId(kind: 'mount' | 'jar' | 'model', speciesId: string): string { return `${kind === 'mount' ? 'trophy' : kind === 'model' ? 'model' : 'jar'}_${speciesId}`; }
 
 export function buildTrophies(speciesName: (id: string) => string, speciesTeeth: (id: string) => number, speciesColor: (id: string) => string): { items: Record<string, ItemDef>; recipes: RecipeDef[] } {
   if (Object.keys(TROPHY_ITEMS).length) return { items: TROPHY_ITEMS, recipes: TROPHY_RECIPES };
   const species: Array<{ id: string; kind: 'fish' | 'bug'; horror: boolean; big: boolean }> = [
     ...FISH_DEFS.map((d) => ({ id: d.id, kind: 'fish' as const, horror: !!d.horror, big: d.shadow === 'huge' || d.shadow === 'anomaly' })),
     ...BUG_DEFS.map((d) => ({ id: d.id, kind: 'bug' as const, horror: !!d.horror, big: false })),
+    ...SEA_ALL_IDS.map((id) => ({ id, kind: 'bug' as const, horror: NEW_SEA_ITEMS[id].rarity === 'eldritch', big: false })),
   ];
   for (const s of species) {
     const name = (NAME_OF[s.id] = speciesName(s.id));
@@ -135,6 +137,14 @@ export function buildTrophies(speciesName: (id: string) => string, speciesTeeth:
         devotionReq: s.horror ? 8 : 0, description: `A wall-less plaque trophy of your ${name}.`,
       });
     }
+    // Pass 7: commissioned display models (a little plinth and a figurine of the species): Orin for fish, Vex for critters and sea creatures.
+    const mid = trophyId('model', s.id);
+    TROPHY_ITEMS[mid] = {
+      id: mid, name: `${name} Figurine`, category: 'crafted', rarity: s.horror ? 'eldritch' : 'uncommon', placeable: true, devotionBonus: s.horror ? 6 : 2,
+      description: `A hand-carved, hand-painted model of a ${name} on a little plinth. The glaze is still warm. Commissioned, never crafted.`,
+      trophyOf: s.id, trophyKind: 'model', valueTeeth: Math.round(teeth * 1.6) + 12, valuePearls: 0, color,
+      prop: s.horror ? prop({ whisper: { range: 1.4, dread: 0.35, lines: ['...the paint is not quite dry...', '...it turned its head, I am sure...'] } }) : undefined,
+    };
     const jid = trophyId('jar', s.id);
     TROPHY_ITEMS[jid] = {
       id: jid, name: `${name} in Brine`, category: 'crafted', rarity: s.horror ? 'eldritch' : 'uncommon', placeable: true, devotionBonus: s.horror ? 8 : 3,

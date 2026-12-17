@@ -655,6 +655,7 @@ function performContextAction(): void {
       for (const caught of reach) {
         pickups.splice(pickups.indexOf(caught), 1);
         addItem(state, caught.itemId, 1);
+        noteCritter(caught.itemId);
         const extras = rollBugDrops(caught.itemId);
         for (const x of extras) addItem(state, x, 1);
         names.push(`${ITEMS[caught.itemId].name}${extras.length ? ` (+ ${extras.map((x) => ITEMS[x].name).join(', ')})` : ''}`);
@@ -861,7 +862,7 @@ function gatherGrottoNode(nd: GrottoNode): void {
     if (Math.random() > chance) continue;
     got.push([id, lo + Math.floor(Math.random() * (hi - lo + 1))]);
   }
-  got.forEach(([id, q]) => addItem(state, id, q));
+  got.forEach(([id, q]) => { addItem(state, id, q); noteCritter(id); });
   state.nodeDay[nd.id] = state.day;
   if (nd.kind === 'relic') { state.dread = Math.min(100, state.dread + 2); state.sanity = Math.max(0, state.sanity - 1.5); }
   if (nd.kind === 'clam') state.dread = Math.min(100, state.dread + 1);
@@ -1057,6 +1058,12 @@ function equipRod(tier: 0 | 1 | 2): void {
   saveState(state);
 }
 
+/** Pass 7: netted / dug-up critters and sea creatures count in the Field Guide records (Vex commissions need them). */
+function noteCritter(id: string): void {
+  if (ITEMS[id]?.category !== 'bug') return;
+  const rec = (state.records[id] ??= { count: 0, best: 0 });
+  rec.count += 1;
+}
 /** Record the catch, hand over the fish and decorate the result the 3D fanfare / card will show. */
 function applyCatch(result: CatchResult): void {
   const id = result.fishId;
@@ -1754,6 +1761,7 @@ function renderMuseum(): void {
   mkTab('exhibits', 'Exhibits');
   mkTab('fish', `Fish ${counts.fishKnown}/${counts.fishTotal}`);
   mkTab('bugs', `Critters ${counts.bugKnown}/${counts.bugTotal}`);
+  mkTab('sea', `Sea ${counts.seaKnown}/${counts.seaTotal}`);
   mkTab('relics', `Relics ${counts.relicKnown}/${counts.relicTotal}`);
   modalContent.appendChild(tabs);
 

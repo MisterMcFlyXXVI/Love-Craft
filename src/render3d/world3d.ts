@@ -26,6 +26,8 @@ import { FishingState, LurkerEntity, NpcDef, SaveState, WorldPickup } from '../t
 import { DreadFx, veinStrand } from './dreadFx';
 import { FishFx } from './fishFx';
 import { fishDisplayLength, fishMesh } from './fishModels';
+import { isSea } from '../data/contentFauna';
+import { isCrawlerForm, seaMesh } from './creatureModels';
 import { gcTexture, makeBlobShadow } from './gcMaterial';
 import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
 import { loadModel, MODEL_NAMES, ModelName } from './models';
@@ -799,7 +801,13 @@ export class World3D {
   /** Mounted fish plaque or specimen jar for a Field Guide species. */
   private trophyProp(itemId: string): THREE.Object3D {
     const it = ITEMS[itemId]; const sid = it.trophyOf!; const g = new THREE.Group();
-    const isFish = ITEMS[sid]?.category === 'fish';
+    const isFish = ITEMS[sid]?.category === 'fish' || isSea(sid);
+    if (it.trophyKind === 'model') {
+      g.add(new Kit().cyl(0.3, 0.12, [0, 0.06, 0], 'timberDark', 8, 0.27).cyl(0.26, 0.04, [0, 0.14, 0], 'plank', 8, 0.24).build());
+      if (isFish) { const f = fishMesh(sid); const sea = isSea(sid); f.scale.setScalar(sea ? 0.42 : Math.min(0.5, fishDisplayLength(sid, false) * 1.0)); f.position.set(0, sea ? 0.16 : 0.32, 0); f.rotation.set(0, 0.6, sea ? 0 : 0.18); g.add(f); }
+      else { const rig = P.bugRig(sid, (ITEMS[sid]?.color ?? '#aaaaaa') as Tone); rig.group.scale.setScalar(1.7); rig.group.position.set(0, 0.16, 0); rig.group.rotation.y = 0.6; g.add(rig.group); }
+      return g;
+    }
     if (it.trophyKind === 'jar') {
       g.add(this.inst('specimen_jar'));
       if (isFish) {
@@ -869,7 +877,8 @@ export class World3D {
       if (!v) {
         const item = ITEMS[pk.itemId];
         let obj: THREE.Object3D, wings: THREE.Mesh[] = [];
-        if (pk.kind === 'bug') { const rig = P.bugRig(pk.itemId, (item?.color ?? '#aaaaaa') as Tone); obj = rig.group; wings = rig.wings; }
+        if (pk.kind === 'bug' && isSea(pk.itemId)) { const m = seaMesh(pk.itemId, item?.color ?? '#aaaaaa'); m.scale.setScalar(0.34); const gg = new THREE.Group(); gg.add(m); obj = gg; wings = []; }
+        else if (pk.kind === 'bug') { const rig = P.bugRig(pk.itemId, (item?.color ?? '#aaaaaa') as Tone); obj = rig.group; wings = rig.wings; }
         else obj = P.pickupMesh(pk.itemId, (item?.color ?? '#aaaaaa') as Tone);
         obj.scale.setScalar(pk.kind === 'bug' ? 1.8 : 1.6);
         const shadow = makeBlobShadow(0.25, 0.3);
@@ -1119,7 +1128,7 @@ export class World3D {
 }
 
 /** Ground-dwelling critters scuttle along the sand instead of fluttering. */
-const isCrawler = (id: string): boolean => id === 'shore_crab' || id === 'salt_scarab' || id.endsWith('centipede');
+const isCrawler = (id: string): boolean => id === 'shore_crab' || id === 'salt_scarab' || id.endsWith('centipede') || isCrawlerForm(id);
 
 let poolTex: THREE.CanvasTexture | null = null;
 /** Posterised radial light-pool texture (5 hard rings, Nearest-filtered: GC-style glow). */

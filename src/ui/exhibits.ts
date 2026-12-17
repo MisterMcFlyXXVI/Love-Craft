@@ -1,5 +1,6 @@
 import { ITEMS } from '../data/catalog';
 import { BUG_DEFS, FISH_DEFS, SHADOW_LABEL } from '../data/fishCatalog';
+import { SEA_ALL_IDS } from '../data/contentFauna';
 import { curatorNote } from '../data/roster';
 import { EXHIBITS, exhibitOf, ExhibitId, plaqueFor } from '../data/museum';
 import type { SaveState } from '../types';
@@ -13,7 +14,8 @@ const ORDER = ['tiny', 'small', 'medium', 'large', 'huge', 'anomaly'];
 /** Every species / relic that belongs in each exhibit, in a stable order. */
 export function exhibitRoster(id: ExhibitId): string[] {
   if (id === 'gallery') return [...BUG_DEFS.map((d) => d.id), ...Object.values(ITEMS).filter((i) => i.museumWing === 'lithic').map((i) => i.id)];
-  return [...FISH_DEFS].filter((d) => exhibitOf(d.id) === id).sort((a, b) => ORDER.indexOf(a.shadow) - ORDER.indexOf(b.shadow) || a.id.localeCompare(b.id)).map((d) => d.id);
+  const fish = [...FISH_DEFS].filter((d) => exhibitOf(d.id) === id).sort((a, b) => ORDER.indexOf(a.shadow) - ORDER.indexOf(b.shadow) || a.id.localeCompare(b.id)).map((d) => d.id);
+  return [...fish, ...SEA_ALL_IDS.filter((s) => exhibitOf(s) === id)];
 }
 
 export function exhibitProgress(state: SaveState, id: ExhibitId): { donated: number; total: number } {

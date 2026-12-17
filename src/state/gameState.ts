@@ -3,6 +3,7 @@ import { carveSectors, NODES, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../
 import { isGrottoWalkable } from '../data/grotto';
 import { defaultRoster, normalizeRoster } from '../data/roster';
 import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
+import { SEA_SHORE_DEFS } from '../data/contentFauna';
 import {
   ChoreType,
   NpcRuntime,
@@ -513,6 +514,20 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
       bobSeed: idx * 2.1,
     });
   });
+
+  // Pass 7: sea creatures wash up at the waterline (tidepool cove, strand, shoals). Low and rising tides bring the most.
+  const seaPool = SEA_SHORE_DEFS.filter((b) => b.seasons.includes(season) && b.phases.includes(phase) && (!b.tides || b.tides.includes(tide)) && ITEMS[b.id]);
+  const seaTotal = seaPool.reduce((a, b) => a + b.weight, 0);
+  const seaSpots: Array<[number, number]> = [[5, 20], [8, 21], [11, 22], [14, 22], [18, 22], [21, 22], [3, 17], [39, 18], [47, 29], [21, 31], [18, 37]];
+  if (seaPool.length && tide !== 'high') {
+    seaSpots.forEach(([tx, ty], idx) => {
+      if (tx >= 28 && tx < 36 && ty < 28 && !state.inclineUnlocked) return;
+      let r = Math.random() * seaTotal;
+      let itemId = seaPool[0].id;
+      for (const b of seaPool) { r -= b.weight; if (r <= 0) { itemId = b.id; break; } }
+      list.push({ uid: `sea_${idx}_${itemId}`, itemId, kind: 'bug', tx, ty, vx: (Math.random() - 0.5) * 0.2, vy: (Math.random() - 0.5) * 0.2, bobSeed: idx * 1.9 + 0.7 });
+    });
+  }
 
   return list;
 }
