@@ -5,7 +5,7 @@ import { soundEngine } from './audio/soundEngine';
 import { ITEMS, RECIPES } from './data/catalog';
 import { RECIPE_TABS, rollBugDrops, rollFishDrops } from './data/craftCatalog';
 import { ownsTool, AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
-import { CLUTTER_KINDS, LANDMARKS, NODES, PLOT_SITES, PlotSite, sectorAt, WorldNode } from './data/worldMap';
+import { CLUTTER_KINDS, LADDER_SPOTS, LANDMARKS, LAYOUT, NODES, PLOT_SITES, PlotSite, sectorAt, VAULT_CROSSINGS, WorldNode } from './data/worldMap';
 import { ARCHETYPE_LABEL, errandFor, giftLevel, GIFT_AFFINITY, greetingFor, MILESTONES, moodOf, MOOD_LABEL, PROFILES, spotOf } from './data/villagers';
 import { GATE_HINT, TENT_SPOT, clearedCount, homeTile, newMilestones, npcHome, plotBuilt, reliquaryStage, villagersActive, visitorUnlocked } from './data/unlocks';
 import { CURIO_BUYS, curioStock, daysUntil, isVisitorHere, LAMPLIGHTER_WARD, MARROW_STEPS, progressOf, VISITORS, VISITOR_BY_ID, visitorsPresent, visitorSpotFor } from './data/visitors';
@@ -34,6 +34,9 @@ import {
   nodeUp,
   tileElev,
   tileHeight,
+  groundHeight,
+  saveWasReset,
+  waterLevelAt,
   loadState,
   PENINSULA_H,
   PENINSULA_GRID,
@@ -370,6 +373,7 @@ function beginGame(reset: boolean): void {
     saveState(state);
   } else {
     state = loadState();
+    if (saveWasReset) setTimeout(() => showToast('Drowned Hollow has been redrawn from the ground up. Your old save belonged to the old map, so this is a fresh start.'), 600);
   }
   const resumeRep = reset ? null : resumeClock(state.clock);
   syncClock();
@@ -790,6 +794,7 @@ function performContextAction(): void {
     if (node && nodeToolOk(node)) { useNode(node); return; }
     const ruin = nearRuin();
     if (ruin) { showToast(ruinLine(ruin)); return; }
+    if (nearPoleRack()) { takePole(); return; }
     if (nearGrotto()) { examineGrotto(); return; }
   }
 
@@ -898,8 +903,8 @@ function updateTraverse(dt: number): void {
   playerH = pl.kind === 'vault' ? base + Math.sin(Math.PI * p) * (0.9 + pl.gap * 0.25) : base;
   playerFacing = aimAngle = Math.atan2(pl.dz, pl.dx);
   if (pl.kind === 'vault') {
-    if (T.fx === 0 && p > 0.14) { T.fx = 1; world?.burst('splash', pl.fromX + pl.dx * 0.9, 0.06, pl.fromY + pl.dz * 0.9, 14, 1); soundEngine.playSfx('splash'); }
-    if (T.fx === 1 && p > 0.7) { T.fx = 2; world?.burst('splash', pl.toX - pl.dx * 1.1, 0.06, pl.toY - pl.dz * 1.1, 8, 0.7); }
+    if (T.fx === 0 && p > 0.14) { T.fx = 1; world?.burst('splash', pl.fromX + pl.dx * 0.9, waterLevelAt(pl.fromX + pl.dx * 0.9, pl.fromY + pl.dz * 0.9) + 0.06, pl.fromY + pl.dz * 0.9, 14, 1); soundEngine.playSfx('splash'); }
+    if (T.fx === 1 && p > 0.7) { T.fx = 2; world?.burst('splash', pl.toX - pl.dx * 1.1, waterLevelAt(pl.toX - pl.dx * 1.1, pl.toY - pl.dz * 1.1) + 0.06, pl.toY - pl.dz * 1.1, 8, 0.7); }
   } else {
     T.sfx -= dt;
     if (T.sfx <= 0 && !T.freeze) { T.sfx = 0.3; soundEngine.playSfx('climb'); world?.burst('dust', state.playerX, playerH + 0.1, state.playerY, 2, 0.4); }
@@ -1014,7 +1019,15 @@ function useNode(n: WorldNode): void {
   if (hits < need) { showToast(`${n.kind === 'tree' ? 'Chop' : 'Hack'}... (${hits}/${need})`); return; }
   soundEngine.playSfx('thud');
   world?.burst(n.kind === 'tree' ? 'chip' : 'leaf', cx, gy + 0.5, cz, 18, 1.4);
-  if (n.kind === 'tree') loot(rollChop(tier), 'Timber!'); else { loot(rollBrush(tier), 'Cleared the brush:'); state.dread = Math.min(100, state.dread + 1); }
+  if (n.kind === 'tree') {
+    loot(rollChop(tier, Math.random, n.hard), n.hard ? 'Hardwood!' : 'Timber!');
+    if (n.hard && !state.blueprints.includes('ladder')) {
+      state.blueprints.push('ladder');
+      showToast('Hardwood this strong could bear a ladder. Learned: Ladder Plans (4 Hardwood + 1 Whalebone at the Workbench).');
+      soundEngine.playSfx('fanfare');
+      saveState(state);
+    }
+  } else { loot(rollBrush(tier), 'Cleared the brush:'); state.dread = Math.min(100, state.dread + 1); }
 }
 
 function nearExhibit(): (typeof EXHIBITS)[number] | null {
@@ -1084,6 +1097,18 @@ const nearGrottoExit = (): boolean => Math.hypot(state.playerX - (GROTTO_EXIT.tx
 const nearAltar = (): boolean => Math.hypot(state.playerX - (GROTTO_ALTAR.tx + 0.5), state.playerY - (GROTTO_ALTAR.ty + 1.2)) < ALTAR_READ_R;
 
 const GROTTO = LANDMARKS.find((l) => l.kind === 'grotto');
+/** Area 2's Vaulting Pole Unlock Zone: a weathered rack with one pole in it. */
+function nearPoleRack(): boolean {
+  return state.location === 'peninsula' && Math.hypot(state.playerX - (LAYOUT.poleRack.tx + 0.5), state.playerY - (LAYOUT.poleRack.ty + 0.5)) < 1.8;
+}
+function takePole(): void {
+  if ((state.inventory.vaulting_pole ?? 0) > 0) { showToast('The rack is empty now. Your pole hangs on your back.'); return; }
+  addItem(state, 'vaulting_pole', 1);
+  if (!state.blueprints.includes('vaulting_pole')) state.blueprints.push('vaulting_pole');
+  soundEngine.playSfx('fanfare');
+  showToast('Took the Vaulting Pole! Face a river 1-3 tiles wide and press E / ACT to vault onto a bank of the same height (look for the teal pennants).');
+  saveState(state);
+}
 function nearGrotto(): boolean {
   return !!GROTTO && Math.hypot(state.playerX - (GROTTO.tx + 0.5), state.playerY - (GROTTO.ty + 0.5)) < 2.2;
 }
@@ -1119,6 +1144,7 @@ function gatherPrompt(): string {
   if (node && nodeToolOk(node)) return nodePrompt(node);
   const ruin = nearRuin();
   if (ruin) return `E: Inspect the ruin (${ruin.name})`;
+  if (nearPoleRack()) return (state.inventory.vaulting_pole ?? 0) > 0 ? 'The rack is empty: you already carry its Vaulting Pole.' : 'E: Take the Vaulting Pole from the rack';
   if (nearGrotto()) return projectDone(state, 'abyssal_seal') ? 'E: Descend into the Abyssal Grotto' : 'E: Examine the sealed grotto';
   return '';
 }
@@ -1794,7 +1820,7 @@ function renderDialogueChoices(npcId: string): void {
       }, true);
     }
     if (!state.bridgeUnlocked) {
-      mkBtn('Repair North Bridge (2 Pearls)', () => {
+      mkBtn('Repair the Broken Bridge to Area 2 (2 Pearls)', () => {
         if (state.pearls < 2) {
           showToast('Need 2 Pearls.');
           return;
@@ -1802,12 +1828,12 @@ function renderDialogueChoices(npcId: string): void {
         state.pearls -= 2;
         state.bridgeUnlocked = true;
         soundEngine.playSfx('craft');
-        showToast('North Chasm Bridge repaired! Eldritch Ridge unlocked.');
+        showToast('The Broken Bridge is repaired! Area 2 lies open across the river.');
         saveState(state);
         openDialogue(npcId, malakorReply(state));
       });
     }
-    if (!state.inclineUnlocked) {
+    if (false as boolean) {
       mkBtn(`Carve Tidepool Incline (${fmtT(COSTS.incline)} Teeth)`, () => {
         if (state.teeth < COSTS.incline) {
           showToast(`Need ${fmtT(COSTS.incline)} Teeth.`);
@@ -2436,7 +2462,7 @@ function tick(now: number): void {
     }
 
     updateTraverse(dt);
-    if (!trav) playerH = state.location === 'peninsula' ? tileHeight(state.playerX, state.playerY) : 0;
+    if (!trav) playerH = state.location === 'peninsula' ? groundHeight(state.playerX, state.playerY) : 0;
     checkDiscovery();
     {
       const here = visitorsPresent(state, state.minuteOfDay).map((v) => v.id).join(',');
@@ -2725,12 +2751,17 @@ requestAnimationFrame(tick);
     if (q.has('ledger')) openModal('ledger');
     if (q.has('talk')) { const id = String(q.get('talk')); const d = findNpc(id); if (d) { if (VISITOR_BY_ID[id]) { state.playerX = visitorSpotFor(VISITOR_BY_ID[id], state).x; state.playerY = visitorSpotFor(VISITOR_BY_ID[id], state).z + 1.2; } openDialogue(id); } }
     {
-      // &trav=vault|ladder[&travp=0..1]: stage a traversal pose (vault from the east causeway, ladder up Gull Bluff)
+      // &trav=vault|ladder[&travp=0..1][&travat=N|crossingId][&travrev=1]: stage a traversal pose. Vault defaults to Area 4 -> Area 3
+      // over the Main River; ladder N indexes LADDER_SPOTS (0 Mid-Ledge, 1 Area 5, 2 Summit, 3 Area 5 east, 4 the 2 ht Pond); travrev=1 goes the other way (down / back)
       const tr = q.get('trav');
       if (tr === 'vault' || tr === 'ladder') {
-        state.playerX = tr === 'vault' ? 33.5 : 5.5; state.playerY = tr === 'vault' ? 14.5 : 16.5;
+        const at = q.get('travat'), rev = q.has('travrev');
+        let from = { tx: 0, ty: 0 }, to = { tx: 0, ty: 0 };
+        if (tr === 'vault') { const c = VAULT_CROSSINGS.find((v) => v.id === at) ?? VAULT_CROSSINGS[0]; [from, to] = rev ? [c.b, c.a] : [c.a, c.b]; }
+        else { const l = LADDER_SPOTS[Number(at) || 0] ?? LADDER_SPOTS[0]; [from, to] = rev ? [l.upper, l.lower] : [l.lower, l.upper]; }
+        state.playerX = from.tx + 0.5; state.playerY = from.ty + 0.5;
         if (tr === 'vault') addItem(state, 'vaulting_pole', 1); else addItem(state, 'ladder', 1);
-        aimAngle = playerFacing = tr === 'vault' ? 0 : -Math.PI / 2;
+        aimAngle = playerFacing = Math.atan2(Math.sign(to.ty - from.ty), Math.sign(to.tx - from.tx));
         const plan = planTraverse(state, aimAngle);
         if (plan) { trav = { plan, t: (Number(q.get('travp')) || 0.5) * plan.dur, fx: 3, sfx: 0, freeze: q.has('travp') }; }
       }
@@ -2756,16 +2787,16 @@ function runFishDemo(mode: string, fishId: string | null): void {
   state.activeTool = 'rod';
   selectTool('rod');
   if (mode === 'shadows') {
-    set(18.5, 22.4, Math.PI / 2);
+    set(17.5, 61.9, Math.PI / 2);
     const lineup: Array<[string, number, number, number]> = [
-      ['sand_lance', 13.2, 23.9, 0.4], ['atlantic_mackerel', 15.4, 23.6, -0.3], ['bluefish', 17.8, 24.2, 0.2],
-      ['striped_bass', 20.6, 23.7, 3.0], ['coelacanth', 14.8, 26.4, 0.1], ['six_jawed_trench_eel', 21.4, 26.6, 3.3],
-      ['winter_flounder', 23.0, 24.0, 0.5], ['whispering_pale_skate', 18.6, 26.8, 1.0],
+      ['sand_lance', 12.2, 63.4, 0.4], ['atlantic_mackerel', 14.4, 63.1, -0.3], ['bluefish', 19.8, 63.7, 0.2],
+      ['striped_bass', 22.6, 63.2, 3.0], ['coelacanth', 13.8, 65.9, 0.1], ['six_jawed_trench_eel', 21.4, 66.1, 3.3],
+      ['winter_flounder', 24.0, 63.5, 0.5], ['whispering_pale_skate', 18.6, 66.3, 1.0],
     ];
     for (const [id, x, y, h] of lineup) sim.spawnAt(id, x, y, h);
     return;
   }
-  set(24.5, 23.5, 0);                                  // on the south pier, aiming east over the water
+  set(LAYOUT.pier.x + 0.5, LAYOUT.pier.y1 - 0.5, 0);   // at the end of the south pier, aiming east over the water
   sim.prime(simEnv());
   if (mode === 'catch') {
     Object.assign(fishing, { active: true, phase: 'result', result: { fishId: fishId && FISH_BY_ID[fishId] ? fishId : 'ocular_lamprey', cm: 61.4, kg: 1.12, isNew: true, isRecord: false, quip: '', t: 0.5 } });

@@ -19,6 +19,7 @@ export const AXE_NAMES = ['Driftwood Hatchet', 'Whalebone Axe', 'Void-Edge Axe']
 export const AXE_SWINGS = [4, 3, 2] as const;
 
 export const TOOL_MATERIALS: Record<string, ItemDef> = {
+  hardwood: { id: 'hardwood', name: 'Hollow Hardwood', category: 'material', rarity: 'uncommon', description: 'Dense, pale timber from the Area 4 Hardwood Forest. Strong enough to bear a ladder; it creaks when nobody is on it.', valueTeeth: 9, valuePearls: 0, color: '#c49a62' },
   timber: { id: 'timber', name: 'Salt Timber', category: 'material', rarity: 'common', description: 'Straight-grained wood from a felled pine. Smells of resin and brine.', valueTeeth: 4, valuePearls: 0, color: '#a07a4a' },
   brass_scrap: { id: 'brass_scrap', name: 'Brass Scrap', category: 'material', rarity: 'uncommon', description: 'Verdigris-crusted fittings from the shoal wrecks. Melts into tool heads.', valueTeeth: 9, valuePearls: 0, color: '#d9b64a' },
   clam: { id: 'clam', name: 'Mud Clam', category: 'forage', rarity: 'common', description: 'Dug from the wet sand. It clicks quietly when you are not looking.', valueTeeth: 6, valuePearls: 0, color: '#c9b79c' },
@@ -46,8 +47,8 @@ export const TOOL_ITEMS: Record<string, ItemDef> = {
 /** Blueprints: bought from or earned with the villagers, shown as a lock on the Recipe Book entry until owned. */
 export interface BlueprintDef { id: string; name: string; npc: 'malakor' | 'barnaby' | 'mordecai'; teeth?: number; items?: Array<[string, number]>; manorReq?: 0 | 1 | 2; blurb: string }
 export const BLUEPRINTS: BlueprintDef[] = [
-  { id: 'vaulting_pole', name: 'Vaulting Pole Plans', npc: 'malakor', teeth: COSTS.bpVault, blurb: 'Obediah Marsh sells the tide-charts that show which channels hold your weight.' },
-  { id: 'ladder', name: 'Ladder Plans', npc: 'barnaby', items: [['driftwood', 3], ['rusted_relic', 1]], blurb: 'Zadok knows the bluffs: bring him timber and a relic for the hook-brackets.' },
+  { id: 'vaulting_pole', name: 'Vaulting Pole Plans', npc: 'malakor', teeth: COSTS.bpVault, blurb: 'A spare pole needs the plans. The first one waits in the rack in Area 2.' },
+  { id: 'ladder', name: 'Ladder Plans', npc: 'barnaby', items: [['hardwood', 1]], blurb: 'Show Zadok a plank of Hardwood from the Area 4 forest and he draws you the ladder plans (they also come to you with your first Hardwood).' },
   { id: 'whisper_net', name: 'Whisper Net Pattern', npc: 'malakor', teeth: COSTS.bpWhisperNet, manorReq: 1, blurb: 'A pattern for silk that listens. Requires the Salt-Timber Cottage.' },
   { id: 'grave_shovel', name: 'Grave-Iron Casting', npc: 'mordecai', items: [['ancient_coin', 2]], blurb: 'Armitage melts down two ancient coins for the casting.' },
   { id: 'void_axe', name: 'Void-Edge Forging', npc: 'malakor', teeth: COSTS.bpVoidAxe, manorReq: 1, blurb: 'A blade that cuts what you were about to see.' },
@@ -58,8 +59,8 @@ const R = (id: string, resultId: string, name: string, ingredients: Array<[strin
   id, category: 'tools', resultId, name, ingredients: ingredients.map(([itemId, qty]) => ({ itemId, qty })), devotionReq: 0, manorReq: 0, description, ...extra,
 });
 export const TOOL_RECIPES: RecipeDef[] = [
-  R('craft_vaulting_pole', 'vaulting_pole', 'Vaulting Pole', [['driftwood', 3], ['whalebone', 2], ['sea_glass', 1]], 'Cross tidal channels to the Sea-Stack Shoals and Wreck Shoal.', { blueprint: 'vaulting_pole' }),
-  R('craft_ladder', 'ladder', 'Portable Ladder', [['driftwood', 3], ['whalebone', 1], ['rusted_relic', 1]], 'Climb the bracketed cliff ledges: Gull Bluff and the Drowned Bluffs.', { blueprint: 'ladder' }),
+  R('craft_vaulting_pole', 'vaulting_pole', 'Vaulting Pole', [['driftwood', 3], ['whalebone', 2], ['sea_glass', 1]], 'Vault rivers 1-3 tiles wide onto a bank of the same height (Area 3 <-> Area 4, the West River, the east branch).', { blueprint: 'vaulting_pole' }),
+  R('craft_ladder', 'ladder', 'Portable Ladder', [['hardwood', 4], ['whalebone', 1]], 'Climb one tier at a bracketed cliff: Area 1 <-> Mid-Ledge <-> Area 5 <-> Summit, and the 2 ht Pond.', { blueprint: 'ladder' }),
   R('craft_salt_brass_net', 'salt_brass_net', NET_TIERS[1].name, [['timber', 2], ['brass_scrap', 2], ['shell_chitin', 2]], 'Net tier II: reach 2.8, two critters per swing.', { devotionReq: 6 }),
   R('craft_whisper_net', 'whisper_net', NET_TIERS[2].name, [['ocular_lens', 1], ['hagfish_slime', 2], ['blight_sap', 2], ['brass_scrap', 2]], 'Net tier III: reach 3.5, three critters per swing.', { blueprint: 'whisper_net', manorReq: 1 }),
   R('craft_driftwood_shovel', 'driftwood_shovel', SHOVEL_NAMES[0], [['driftwood', 2], ['sea_glass', 1]], 'Dig shore mounds (X). Tier I.'),
@@ -96,7 +97,8 @@ export function rollDig(depth: DigDepth, tier: number, rnd: () => number = Math.
   if (tier >= depth + 1 && rnd() < 0.35) out.push(roll()); // a better shovel finds a second piece
   return out;
 }
-export function rollChop(tier: number, rnd: () => number = Math.random): Array<[string, number]> {
+export function rollChop(tier: number, rnd: () => number = Math.random, hard = false): Array<[string, number]> {
+  if (hard) return [['hardwood', 2 + tier + (rnd() < 0.4 ? 1 : 0)], ...(rnd() < 0.5 ? [['timber', 1] as [string, number]] : [])];
   const out: Array<[string, number]> = [['timber', 2 + tier + (rnd() < 0.4 ? 1 : 0)]];
   if (rnd() < 0.25) out.push(['driftwood', 1]);
   return out;

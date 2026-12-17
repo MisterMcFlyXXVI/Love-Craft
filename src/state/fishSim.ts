@@ -2,7 +2,7 @@ import { FISH_BY_ID, FISH_DEFS, ROD_STATS } from '../data/fishCatalog';
 import { CatchResult, FishDef, FishingState, FishShape, FishZone, Season, ShadowSize, TideLevel, TimePhase, WeatherKind } from '../types';
 import { biteWaitMul, fishWeatherWeight, tideIn } from '../data/weather';
 import { GROTTO_H, GROTTO_W, isGrottoWater } from '../data/grotto';
-import { PENINSULA_GRID, PENINSULA_H, PENINSULA_W, TIDEPOOLS } from './gameState';
+import { PENINSULA_GRID, PENINSULA_H, PENINSULA_W, TIDEPOOLS, tileElev } from './gameState';
 
 /**
  * Renderer-agnostic fishing simulation: ACNH-style swimming fish shadows plus the
@@ -96,10 +96,12 @@ const penWater = (tx: number, ty: number): boolean => {
 };
 const PIER: Array<[number, number]> = [];
 for (let y = 0; y < PENINSULA_H; y++) for (let x = 0; x < PENINSULA_W; x++) {
-  if (PENINSULA_GRID[y][x] === 'plank' && y >= 20) PIER.push([x + 0.5, y + 0.5]);
+  if (PENINSULA_GRID[y][x] === 'plank') PIER.push([x + 0.5, y + 0.5]);
 }
+/** Ponds and the upper rivers fish like the clifftop pools / brackish ponds; the Lower River and the sea are surf; the pier is dock. */
 function penZone(x: number, y: number): FishZone {
-  if (x <= 7.5 && y >= 16 && y <= 23.5) return 'tidepool';
+  if (TIDEPOOLS.some((p) => Math.hypot(p.x - x, p.z - y) < p.r + 1.2)) return 'tidepool';
+  if (PENINSULA_GRID[Math.floor(y)]?.[Math.floor(x)] === 'channel' && tileElev(x, y) > 0) return 'tidepool';
   for (const [px, py] of PIER) if (Math.hypot(px - x, py - y) < 2.6) return 'dock';
   return 'surf';
 }

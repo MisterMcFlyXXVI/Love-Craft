@@ -1,5 +1,5 @@
 import { ITEMS, NPCS } from '../data/catalog';
-import { carveSectors, CLUTTER_KINDS, GROVES, GROVE_OFFS, NODES, plotAtTile, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
+import { buildIsland, CLUTTER_KINDS, GROVES, GROVE_OFFS, LAYOUT, NODES, plotAtTile, rampAt, rampHeight, REACH, sectorAt, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
 import { isGrottoWalkable } from '../data/grotto';
 import { defaultRoster, normalizeRoster } from '../data/roster';
 import { START_TEETH, TEETH_MIGRATION_X } from '../data/economy';
@@ -23,7 +23,9 @@ import {
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
 /** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery; v8 adds the real-time clock anchor. Older saves load fine: every new field has a default. */
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
+/** Saves older than this were made on the pre-rework map: the island was redrawn from scratch (Pass 15), so they start fresh. */
+export const MAP_REWORK_VERSION = 13;
 export { getTideLevel };
 
 export type TileKind =
@@ -43,103 +45,35 @@ export type TileKind =
 
 export const PENINSULA_W = WORLD_W;
 export const PENINSULA_H = WORLD_H;
-/** The original island occupies the top-left of the expanded world and keeps its coordinates. */
-const ORIG_W = 36;
-const ORIG_H = 28;
 export const INTERIOR_W = 14;
 export const INTERIOR_H = 12;
 
-export const SANCTUM_DOOR = { tx: 13, ty: 12 };
-export const RELIQUARY_DOOR = { tx: 21, ty: 12 };
-export const WORKBENCH_POS = { tx: 15, ty: 13 };
-export const LIGHTHOUSE_POS = { tx: 7, ty: 8 };
-export const SUNKEN_BOAT_POS = { tx: 10, ty: 22 };
+export const SANCTUM_DOOR = { tx: LAYOUT.sanctum.tx, ty: LAYOUT.sanctum.ty };
+export const RELIQUARY_DOOR = { tx: LAYOUT.reliquary.tx, ty: LAYOUT.reliquary.ty };
+export const WORKBENCH_POS = { tx: LAYOUT.workbench.tx, ty: LAYOUT.workbench.ty };
+export const LIGHTHOUSE_POS = { tx: LAYOUT.lighthouse.tx, ty: LAYOUT.lighthouse.ty };
+export const SUNKEN_BOAT_POS = { tx: LAYOUT.sunkenBoat.tx, ty: LAYOUT.sunkenBoat.ty };
 export const SANCTUM_MIRROR_POS = { tx: 7, ty: 2 };
 export const SANCTUM_REST_POS = { tx: 3, ty: 3 };
 export const INTERIOR_EXIT_POS = { tx: 7, ty: 10 };
 
+/** Rain puddles on the Area 1 plaza. */
 export const PUDDLES: Array<{ tx: number; ty: number }> = [
-  { tx: 14, ty: 15 },
-  { tx: 18, ty: 15 },
-  { tx: 11, ty: 19 },
-  { tx: 22, ty: 19 },
+  { tx: LAYOUT.plaza.x0 + 2, ty: LAYOUT.plaza.y0 + 1 },
+  { tx: LAYOUT.plaza.x1 - 2, ty: LAYOUT.plaza.y0 + 2 },
+  { tx: LAYOUT.plaza.x0 + 5, ty: LAYOUT.plaza.y1 },
 ];
 
-/** Oil-slick tidepools on the west cove sand (also fishable by tiny shadows). */
+/** Oil-slick tidepools on Area 1's west beach (also fishable by tiny shadows). */
 export const TIDEPOOLS: Array<{ x: number; z: number; r: number }> = [
-  { x: 4.8, z: 18.7, r: 1.0 },
-  { x: 5.7, z: 20.3, r: 0.8 },
+  { x: 4.0, z: 47.6, r: 0.9 },
+  { x: 4.3, z: 54.4, r: 0.8 },
 ];
 
 export function buildPeninsulaGrid(): TileKind[][] {
-  const g: TileKind[][] = Array.from({ length: PENINSULA_H }, () =>
-    Array.from({ length: PENINSULA_W }, () => 'deep_water' as TileKind)
-  );
-
-  for (let y = 0; y < ORIG_H; y++) {
-    for (let x = 0; x < ORIG_W; x++) {
-      g[y][x] = 'grass';
-      // Perimeter ocean
-      if (x <= 1 || x >= ORIG_W - 2 || y >= ORIG_H - 3) {
-        g[y][x] = 'deep_water';
-        continue;
-      }
-      // South & East shoreline sand
-      if (y >= 20 || (x >= 28 && y >= 10)) {
-        g[y][x] = y >= 23 || x >= 31 ? 'shallow_water' : 'sand';
-      }
-      // West tidepool cove
-      if (x >= 2 && x <= 6 && y >= 17 && y <= 22) {
-        g[y][x] = x <= 3 || y >= 21 ? 'shallow_water' : 'sand';
-      }
-      // North chasm & Eldritch Ridge
-      if (y === 6 || y === 7) {
-        g[y][x] = x === 17 || x === 18 ? 'bridge_gap' : 'deep_water';
-      } else if (y < 6) {
-        g[y][x] = x >= 6 && x <= 29 && y >= 1 ? 'grass' : 'cliff';
-      }
-    }
-  }
-
-  // Cobblestone Village Plaza & Roads
-  for (let y = 11; y <= 16; y++) {
-    for (let x = 11; x <= 23; x++) {
-      g[y][x] = 'cobble';
-    }
-  }
-  for (let y = 8; y <= 19; y++) {
-    g[y][17] = 'cobble';
-    g[y][18] = 'cobble';
-  }
-  for (let x = 8; x <= 25; x++) {
-    g[13][x] = 'cobble';
-    g[14][x] = 'cobble';
-  }
-
-  // East Tidepool Incline cliff step
-  for (let y = 15; y <= 19; y++) {
-    g[y][27] = y === 16 ? 'incline_gap' : 'cliff';
-  }
-
-  // Fishing Pier & Broker Dock
-  for (let x = 24; x <= 29; x++) {
-    g[11][x] = 'plank';
-  }
-  for (let y = 21; y <= 25; y++) {
-    g[y][24] = 'plank';
-  }
-  g[25][25] = 'plank';
-
-  // Lighthouse headland path
-  for (let y = 8; y <= 13; y++) {
-    g[y][8] = 'cobble';
-  }
-  g[8][7] = 'cliff';
-  g[9][7] = 'cliff';
-
-  // Pass 3: cliff terraces, tidal channels and the outer shoals
-  elevBuilt = carveSectors(g);
-  return g;
+  const b = buildIsland();
+  elevBuilt = b.elev;
+  return b.grid;
 }
 let elevBuilt: number[][] = [];
 
@@ -160,10 +94,35 @@ export function buildInteriorGrid(kind: 'sanctum' | 'reliquary'): TileKind[][] {
 }
 
 export const PENINSULA_GRID = buildPeninsulaGrid();
-/** Terrace level per tile (0 ground, 1 bluff, 2 upper terrace). Stepping between levels needs a Ladder at a LADDER_SPOT. */
+/**
+ * Tier per tile: 0 sea level, 1 mid level, 2 upper terraces, 3 summit. For water tiles it is the water surface level.
+ * Stepping between tiers needs a Ladder at a LADDER_SPOT (exactly one tier) or the Stairs (a ramp).
+ */
 export const PENINSULA_ELEV = elevBuilt;
 export const tileElev = (tx: number, ty: number): number => PENINSULA_ELEV[Math.floor(ty)]?.[Math.floor(tx)] ?? 0;
-export const tileHeight = (tx: number, ty: number): number => tileElev(tx, ty) * TERRACE_H;
+/** Ground height of a tile (a ramp tile reports its middle). */
+export const tileHeight = (tx: number, ty: number): number => {
+  const r = rampAt(Math.floor(tx), Math.floor(ty));
+  return r ? rampHeight(r, Math.floor(tx) + 0.5, Math.floor(ty) + 0.5) : tileElev(tx, ty) * TERRACE_H;
+};
+/** Continuous ground height at a world point (follows the slope of the Stairs). */
+export const groundHeight = (x: number, y: number): number => {
+  const r = rampAt(Math.floor(x), Math.floor(y));
+  return r ? rampHeight(r, x, y) : tileElev(x, y) * TERRACE_H;
+};
+/** Height of the water surface at a point: sea and the lower river at 0, ponds and upper rivers at their tier. */
+export const waterLevelAt = (x: number, y: number): number => {
+  const t = PENINSULA_GRID[Math.floor(y)]?.[Math.floor(x)];
+  return t === 'channel' ? tileElev(x, y) * TERRACE_H : 0;
+};
+/** Height of a tile's edge as seen from the tile, walking toward (dx, dy). NaN for the walled sides of a ramp. */
+function edgeHeight(tx: number, ty: number, dx: number, dy: number): number {
+  const r = rampAt(tx, ty);
+  if (!r) return tileElev(tx, ty) * TERRACE_H;
+  if (dx !== 0 && r.dx === 0) return NaN;
+  if (dy !== 0 && r.dy === 0) return NaN;
+  return rampHeight(r, tx + 0.5 + dx * 0.5, ty + 0.5 + dy * 0.5);
+}
 
 // ---- world nodes: dig spots, choppable trees and blighted brush (regrow on their own)
 export const NODE_REGROW: Record<WorldNode['kind'], number> = { dig: 1, tree: 3, brush: 6, weed: 99999, branch: 99999, boulder: 99999 };
@@ -180,7 +139,13 @@ export function nodeAt(state: Pick<SaveState, 'day' | 'nodeDay'>, tx: number, ty
 }
 /** Step between two adjacent tiles: no climbing terraces on foot, and the target must be walkable. */
 export function canStep(state: SaveState, loc: SceneLocation, fx: number, fy: number, tx: number, ty: number): boolean {
-  if (loc === 'peninsula' && tileElev(fx, fy) !== tileElev(tx, ty)) return false;
+  if (loc === 'peninsula' && (fx !== tx || fy !== ty)) {
+    const dx = Math.sign(tx - fx), dy = Math.sign(ty - fy);
+    const ra = rampAt(fx, fy), rb = rampAt(tx, ty);
+    if (ra && rb && ra === rb) return isTileWalkable(state, loc, tx, ty);
+    const a = edgeHeight(fx, fy, dx, dy), b = edgeHeight(tx, ty, -dx, -dy);
+    if (!(Math.abs(a - b) < 0.01)) return false;
+  }
   return isTileWalkable(state, loc, tx, ty);
 }
 export const SANCTUM_GRID = buildInteriorGrid('sanctum');
@@ -264,10 +229,11 @@ export function isTileWalkable(
     return false;
   }
 
-  // Building footprints (Sanctum at 12..14, 10..11; Reliquary at 19..21, 10..11)
-  if (tx >= 12 && tx <= 14 && ty >= 10 && ty <= 11) return false;
-  if (tx >= RELIQUARY_DOOR.tx - 1 && tx <= RELIQUARY_DOOR.tx + 1 && ty >= 10 && ty <= 11 && reliquaryStage(state) >= 2) return false;
-  if (tx >= RELIQUARY_DOOR.tx - 1 && tx <= RELIQUARY_DOOR.tx + 1 && ty === 11 && reliquaryStage(state) < 2) return false; // the tent's table row
+  // Building footprints: the Sanctum (player shack) and the Reliquary sit two rows above their doors
+  if (tx >= SANCTUM_DOOR.tx - 1 && tx <= SANCTUM_DOOR.tx + 1 && ty >= SANCTUM_DOOR.ty - 2 && ty <= SANCTUM_DOOR.ty - 1) return false;
+  if (tx === LIGHTHOUSE_POS.tx && ty === LIGHTHOUSE_POS.ty) return false;
+  if (tx >= RELIQUARY_DOOR.tx - 1 && tx <= RELIQUARY_DOOR.tx + 1 && ty >= RELIQUARY_DOOR.ty - 2 && ty <= RELIQUARY_DOOR.ty - 1 && reliquaryStage(state) >= 2) return false;
+  if (tx >= RELIQUARY_DOOR.tx - 1 && tx <= RELIQUARY_DOOR.tx + 1 && ty === RELIQUARY_DOOR.ty - 1 && reliquaryStage(state) < 2) return false; // the tent's table row
   if (atelierBuilt(state) && tx >= ATELIER_POS.tx - 1 && tx <= ATELIER_POS.tx + 1 && ty >= ATELIER_POS.ty - 1 && ty <= ATELIER_POS.ty) return false;
   if (tx === WORKBENCH_POS.tx && ty === WORKBENCH_POS.ty) return false;
   const plot = plotAtTile(tx, ty);
@@ -336,9 +302,9 @@ export function createInitialState(): SaveState {
   }
 
   const starterProps: PlacedProp[] = [
-    { uid: 'init_lantern_1', itemId: 'sunken_lantern', location: 'peninsula', tx: 16, ty: 12, rotation: 0 },
-    { uid: 'init_lantern_2', itemId: 'sunken_lantern', location: 'peninsula', tx: 19, ty: 14, rotation: 0 },
-    { uid: 'init_idol_1', itemId: 'sunken_idol', location: 'peninsula', tx: 17, ty: 3, rotation: 0 },
+    { uid: 'init_lantern_1', itemId: 'sunken_lantern', location: 'peninsula', tx: LAYOUT.plaza.x0, ty: LAYOUT.plaza.y0 + 1, rotation: 0 },
+    { uid: 'init_lantern_2', itemId: 'sunken_lantern', location: 'peninsula', tx: LAYOUT.plaza.x1, ty: LAYOUT.plaza.y1 - 1, rotation: 0 },
+    { uid: 'init_idol_1', itemId: 'sunken_idol', location: 'peninsula', tx: 9, ty: 36, rotation: 0 },
     ...seedGroves(starterTreeProps()),
     { uid: 'init_chair_1', itemId: 'warped_armchair', location: 'sanctum', tx: 4, ty: 5, rotation: 1, room: 'hall' },
   ];
@@ -356,8 +322,8 @@ export function createInitialState(): SaveState {
     bridgeUnlocked: false,
     inclineUnlocked: false,
     location: 'peninsula',
-    playerX: 16.5,
-    playerY: 14.5,
+    playerX: LAYOUT.spawn.x,
+    playerY: LAYOUT.spawn.y,
     activeTool: 'hand',
     inventory: {
       driftwood: 3,
@@ -394,7 +360,7 @@ export function createInitialState(): SaveState {
 /** Mark the `n` overgrowth patches nearest the Town Hall as cleared (v11 migration and the &clear= debug hook). */
 export function clearNearest(st: Pick<SaveState, 'nodeDay'>, n: number): void {
   NODES.filter((x) => CLUTTER_KINDS.has(x.kind) && st.nodeDay[x.id] === undefined)
-    .sort((a, b) => Math.hypot(a.tx - 28, a.ty - 10) - Math.hypot(b.tx - 28, b.ty - 10)).slice(0, n).forEach((x) => { st.nodeDay[x.id] = 1; });
+    .sort((a, b) => Math.hypot(a.tx - 17, a.ty - 44) - Math.hypot(b.tx - 17, b.ty - 44)).slice(0, n).forEach((x) => { st.nodeDay[x.id] = 1; });
 }
 /** Pass 14: wild orchard groves in the Brinegrove: grouped Brine-Plum, Pale Fig, Lantern-Spore and Veil-Pomegranate trees (always mature, never counted toward the planting cap). */
 export function seedGroves(props: PlacedProp[]): PlacedProp[] {
@@ -418,7 +384,7 @@ function rescuePlayer(st: SaveState): SaveState {
     const nx = tx + dx, ny = ty + dy;
     if (isTileWalkable(st, 'peninsula', nx, ny) && PENINSULA_GRID[ny][nx] !== 'shallow_water' && tileElev(nx, ny) === tileElev(tx, ty)) { st.playerX = nx + 0.5; st.playerY = ny + 0.5; return st; }
   }
-  st.playerX = 17.5; st.playerY = 14.5;
+  st.playerX = LAYOUT.spawn.x; st.playerY = LAYOUT.spawn.y;
   return st;
 }
 
@@ -445,6 +411,8 @@ export function loadState(): SaveState {
     if (!raw) return createInitialState();
     const parsed = JSON.parse(raw) as Partial<SaveState>;
     const base = createInitialState();
+    // Pass 15: the island was rebuilt from the ground up; a save from the old map would stand in the sea, so it starts over
+    if ((parsed.version ?? 1) < MAP_REWORK_VERSION) { saveWasReset = true; return base; }
     const loaded: SaveState = {
       ...base,
       ...parsed,
@@ -490,6 +458,9 @@ export function loadState(): SaveState {
   }
 }
 
+/** True once when loadState discarded a pre-rework save (main.ts shows a toast). */
+export let saveWasReset = false;
+
 export function saveState(state: SaveState): void {
   try {
     stampClock(state.clock, state.day);
@@ -521,35 +492,52 @@ export function computeCompoundDevotion(state: SaveState): number {
   return state.devotion + propBonus;
 }
 
+/** Area 2 pickups only appear once the Broken Bridge is repaired (nobody could reach them before). */
+function spotOpen(state: SaveState, tx: number, ty: number): boolean {
+  return sectorAt(tx, ty)?.id !== 'area2' || state.bridgeUnlocked;
+}
+interface PickupSpots { shore: Array<[number, number, string]>; storm: Array<[number, number]>; bugs: Array<[number, number]>; wetBugs: Array<[number, number]>; sea: Array<[number, number]> }
+let pickupSpots: PickupSpots | null = null;
+/** Forage / critter / wash-up spots, picked deterministically from the finished map (spread out, on clear ground). */
+function PICKUP_SPOTS(): PickupSpots {
+  if (pickupSpots) return pickupSpots;
+  const hash = (x: number, y: number, s: number): number => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+  const pick = (ok: (x: number, y: number) => boolean, n: number, gap: number, seed: number): Array<[number, number]> => {
+    const cand: Array<[number, number, number]> = [];
+    for (let y = 1; y < PENINSULA_H - 1; y++) for (let x = 1; x < PENINSULA_W - 1; x++) if (REACH[y]?.[x] && ok(x, y) && !NODES.some((nd) => nd.tx === x && nd.ty === y) && !plotAtTile(x, y) && !rampAt(x, y)) cand.push([x, y, hash(x, y, seed)]);
+    cand.sort((a, b) => a[2] - b[2]);
+    const out: Array<[number, number]> = [];
+    for (const [x, y] of cand) { if (out.length >= n) break; if (out.every(([ox, oy]) => Math.hypot(ox - x, oy - y) >= gap)) out.push([x, y]); }
+    return out;
+  };
+  const wetSand = (x: number, y: number): boolean => PENINSULA_GRID[y][x] === 'sand' && tileElev(x, y) === 0 && isNearWater(x, y);
+  const grass = (x: number, y: number): boolean => PENINSULA_GRID[y][x] === 'grass';
+  const forage = ['driftwood', 'whalebone', 'sea_glass', 'rusted_relic', 'sea_glass', 'void_egg', 'driftwood'];
+  const shore = pick(wetSand, 12, 7, 1).map(([x, y], i): [number, number, string] => [x, y, forage[i % forage.length]]);
+  const high = pick((x, y) => grass(x, y) && tileElev(x, y) >= 1, 8, 9, 2).map(([x, y], i): [number, number, string] => [x, y, ['rusted_relic', 'void_egg', 'whalebone', 'sea_glass'][i % 4]]);
+  pickupSpots = {
+    shore: [...shore, ...high],
+    storm: pick(wetSand, 6, 5, 3),
+    bugs: pick(grass, 16, 8, 4),
+    wetBugs: pick(grass, 4, 10, 5),
+    sea: pick(wetSand, 8, 6, 6),
+  };
+  return pickupSpots;
+}
+
 export function spawnPickups(state: SaveState): WorldPickup[] {
   const phase = getTimePhase(state.minuteOfDay);
   const tide = getTideLevel(state.day, state.minuteOfDay);
   const wx = weatherAt(state.day, state.minuteOfDay, getSeason(state), state.dread).kind;
   const list: WorldPickup[] = [];
-  const shoreSpots: Array<[number, number, string]> = [
-    // Pass 12: a sparse, readable strand (one find per stretch of beach) instead of a wall of clutter
-    [9, 21, 'driftwood'],
-    [15, 21, 'whalebone'],
-    [22, 21, 'sea_glass'],
-    [26, 21, 'rusted_relic'],
-    [4, 19, 'sea_glass'],
-    [13, 23, 'void_egg'],
-    [17, 2, 'void_egg'],
-    [21, 3, 'rusted_relic'],
-    [29, 17, 'void_egg'],
-    // Pass 3: shoals, bluffs and the wreck shoal (reachable with the Vaulting Pole / Ladder)
-    [38, 12, 'sea_glass'], [40, 17, 'driftwood'], [46, 11, 'rusted_relic'], [49, 17, 'whalebone'], [39, 24, 'driftwood'],
-    [46, 28, 'sea_glass'], [44, 23, 'void_egg'], [20, 30, 'whalebone'], [27, 36, 'rusted_relic'], [17, 38, 'sea_glass'],
-    [50, 6, 'rusted_relic'], [46, 2, 'void_egg'], [3, 13, 'whalebone'],
-  ];
+  const shoreSpots = PICKUP_SPOTS().shore;
 
   shoreSpots.forEach(([tx, ty, itemId], idx) => {
     if (itemId === 'void_egg' && phase !== 'witching' && phase !== 'dusk' && tide !== 'low' && wx !== 'fog' && wx !== 'storm') {
       return;
     }
-    if (ty === 23 && tide === 'high') return;
-    if (tx < 36 && ty <= 4 && !state.bridgeUnlocked) return;
-    if (tx >= 28 && tx < 36 && ty < 28 && !state.inclineUnlocked) return;
+    if (tide === 'high' && isNearWater(tx, ty) && tileElev(tx, ty) === 0 && idx % 2 === 0) return;
+    if (!spotOpen(state, tx, ty)) return;
     list.push({
       uid: `forage_${idx}_${itemId}`,
       itemId,
@@ -565,7 +553,7 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
   // Storm Tide: the surf throws things up the strand (even at high tide) that a calm sea keeps.
   if (wx === 'storm') {
     const junk = ['driftwood', 'sea_glass', 'whalebone', 'rusted_relic', 'sea_glass'];
-    [[7, 22], [10, 22], [16, 22], [25, 21], [28, 21], [9, 20]].forEach(([tx, ty], i) => {
+    PICKUP_SPOTS().storm.forEach(([tx, ty], i) => {
       const itemId = junk[(i * 3 + state.day) % junk.length];
       if (ITEMS[itemId]) list.push({ uid: `storm_${i}_${itemId}`, itemId, kind: 'forage', tx, ty, vx: 0, vy: 0, bobSeed: i * 1.7 });
     });
@@ -583,14 +571,11 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
     for (const b of pool) { r -= b.weight; if (r <= 0) return b.id; }
     return pool[0].id;
   };
-  const bugSpots: Array<[number, number]> = [
-    [11, 9], [23, 15], [7, 14], [16, 4], [26, 13], [5, 18],
-    [38, 14], [47, 15], [40, 26], [22, 31], [30, 38], [44, 6], [52, 3], [4, 10],
-  ];
+  const bugSpots = [...PICKUP_SPOTS().bugs];
   // Rain and fog drive the crawlers out of their holes: a few extra spots
-  if (wx === 'rain' || wx === 'fog') bugSpots.push([12, 13], [18, 18], [6, 16], [24, 19]);
+  if (wx === 'rain' || wx === 'fog') bugSpots.push(...PICKUP_SPOTS().wetBugs);
   bugSpots.forEach(([tx, ty], idx) => {
-    if (tx < 36 && ty <= 5 && !state.bridgeUnlocked) return;
+    if (!spotOpen(state, tx, ty)) return;
     const itemId = pickBug();
     list.push({
       uid: `bug_${idx}_${itemId}`,
@@ -607,13 +592,13 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
   // Pass 7: sea creatures wash up at the waterline (tidepool cove, strand, shoals). Low and rising tides bring the most.
   const seaPool = SEA_SHORE_DEFS.filter((b) => b.seasons.includes(season) && b.phases.includes(phase) && tideIn(b.tides, tide) && ITEMS[b.id]);
   const seaTotal = seaPool.reduce((a, b) => a + b.weight, 0);
-  const seaSpots: Array<[number, number]> = [[5, 20], [11, 22], [18, 22], [3, 17], [39, 18], [47, 29], [21, 31], [18, 37]];
+  const seaSpots = PICKUP_SPOTS().sea;
   // The tide decides how much the strand gives back: low shows everything, falling most, rising some, high nothing.
   const seaKeep = (idx: number): boolean => (tide === 'low' ? true : tide === 'falling' ? idx % 3 !== 2 : tide === 'rising' ? idx % 2 === 0 : false);
   if (seaPool.length) {
     seaSpots.forEach(([tx, ty], idx) => {
       if (!seaKeep(idx)) return;
-      if (tx >= 28 && tx < 36 && ty < 28 && !state.inclineUnlocked) return;
+      if (!spotOpen(state, tx, ty)) return;
       let r = Math.random() * seaTotal;
       let itemId = seaPool[0].id;
       for (const b of seaPool) { r -= b.weight; if (r <= 0) { itemId = b.id; break; } }

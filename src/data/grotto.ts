@@ -1,7 +1,8 @@
 import type { SaveState } from '../types';
+import { GROTTO_TILE } from './worldMap';
 
 /**
- * Pass 5: the Abyssal Grotto, a sunken-ruin cavern reached through the unsealed mouth on Grotto Shoal.
+ * Pass 5: the Abyssal Grotto, a sunken-ruin cavern reached through the unsealed mouth in the foot of Area 3's south cliff (Area 2).
  * It is a fourth scene location (`'grotto'`): its own tile grid, a deep fishing pool, harvest nodes and ruins.
  * Everything here is tile space (x, y == three.js x, z), 1 unit == 1 tile, pure data (no THREE).
  */
@@ -10,9 +11,9 @@ export const GROTTO_H = 20;
 /** Where you arrive from the stairs, and the stairs back up to the surface. */
 export const GROTTO_SPAWN = { x: 13.5, y: 16.6 };
 export const GROTTO_EXIT = { tx: 13, ty: 18 };
-/** Surface side: the grotto mouth on Grotto Shoal (see worldMap LANDMARKS) and where you stand when you come back up. */
-export const GROTTO_SURFACE = { x: 43.5, y: 30.9 };
-export const GROTTO_MOUTH_TILE = { tx: 43, ty: 29 };
+/** Surface side: the grotto mouth in the foot of Area 3's south cliff (snapped by worldMap) and where you stand when you come back up. */
+export const GROTTO_SURFACE = { get x(): number { return GROTTO_TILE.tx + 0.5; }, get y(): number { return GROTTO_TILE.ty + 1.9; } };
+export const GROTTO_MOUTH_TILE = GROTTO_TILE;
 
 export type GrottoTile = 'wall' | 'floor' | 'pool' | 'pillar' | 'rubble';
 

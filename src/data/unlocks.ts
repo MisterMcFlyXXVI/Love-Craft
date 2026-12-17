@@ -1,6 +1,6 @@
 import { NPCS } from './catalog';
 import type { NpcDef, SaveState } from '../types';
-import { OVERLOOK, PLOT_SITES, PlotId } from './worldMap';
+import { LAYOUT, OVERLOOK, PLOT_SITES, PlotId } from './worldMap';
 
 /**
  * Pass 12: ACNH-style staggered unlocks. A new game starts quiet: Zadok, Armitage's field table and Obediah Marsh. Everyone else
@@ -118,9 +118,9 @@ export const GATE_HINT: Record<string, string> = {
 };
 
 /** Where Armitage stands while the Reliquary is still a tent, and where the Atelier plot is. */
-export const TENT_SPOT = { x: 22.5, z: 11.9 };
-export const ATELIER_POS = { tx: 9, ty: 15 };
-export const ATELIER_SPOT = { x: 9.5, z: 16.7 };
+export const TENT_SPOT = { x: LAYOUT.reliquary.tx + 1.5, z: LAYOUT.reliquary.ty - 0.1 };
+export const ATELIER_POS = { tx: LAYOUT.atelier.tx, ty: LAYOUT.atelier.ty };
+export const ATELIER_SPOT = { x: LAYOUT.atelier.tx + 0.5, z: LAYOUT.atelier.ty + 1.7 };
 /** Armitage works out of the field table until the Reliquary building stands. */
 export const npcHome = (s: GateState, def: NpcDef): NpcDef['homeLocation'] => (def.id === 'mordecai' && reliquaryStage(s) < 2 ? 'peninsula' : def.homeLocation);
 export const villagersActive = (s: GateState): NpcDef[] => NPCS.filter((n) => npcUnlocked(s, n.id));
@@ -138,7 +138,7 @@ export function newMilestones(st: SaveState): string[] {
   mark('reli2', 'The Reliquary is raised! Armitage moves into the new building.', rs >= 2);
   const plotLines: Array<[PlotId, string]> = [
     ['town_hall', 'The Town Hall is restored! Obediah has a roof over the ledger again.'], ['home_zadok', "Zadok's Cottage is swept out and lived in again."],
-    ['store', "The store is open: Wilbur & Whate have unpacked their wares."], ['home_keziah', "Keziah has taken the Lookout on Gull Bluff."], ['home_lavinia', 'Lavinia has moved into her Lodging by the road.'],
+    ['store', "The store is open: Wilbur & Whate have unpacked their wares."], ['home_keziah', "Keziah has taken the Lookout under the Mid-Ledge."], ['home_lavinia', 'Lavinia has moved into her Lodging by the road.'],
   ];
   for (const [pid, line] of plotLines) mark(`plot:${pid}`, line, plotBuilt(st, pid));
   const cl = clearedCount(st);

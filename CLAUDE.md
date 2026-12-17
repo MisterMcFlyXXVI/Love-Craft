@@ -237,3 +237,15 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - **Orchard groves**: `GROVES` x `GROVE_OFFS` wild mature trees (Brine-Plum, Pale Fig, Lantern-Spore, Veil-Pomegranate) seeded once via `unlocks.groves`; wild trees do not count toward `MAX_TREES`.
 - **Save v12** (`unlocks.groves`). v11 games keep what they met (`clearNearest` 12 or 20 patches). v10 and older stay `legacy` (all plots built). A player saved in what is now sea is moved to the nearest dry tile (`rescuePlayer`).
 - Hooks: `&clear=N` (clear the N patches nearest the Town Hall), `&overview=N` now hides the whole HUD (`body.no-hud`) and centres on the map; use `&overview=118&x=44&y=32` for the whole 88x64 map.
+
+## Island map rework (Pass 15)
+- **The Pass 3/14 map is gone.** `worldMap.ts` now generates one organic **92x68** island from superellipse lobes, bays, curved tier boundaries and river polylines (`buildIsland`; old `carveSectors`, `WATERFALL`, `riverX`, `BRIDGE_ROWS` removed).
+  Tiers: 0 = Area 1 (Lighthouse Shore, SW) + Area 2 (Expansion Flats, S/SE); 1 = Mid-Ledge, Area 4 (Hardwood Forest, between the rivers), Area 3 (High Meadow, E, with its fish pond); 2 = Area 5 (Cliff Terraces), the NE 2 ht Pond ledge;
+  3 = Summit (NW, summit pond). Anchors live in `LAYOUT`; `SECTORS`/`sectorAt` use the generated area grid. `TERRACE_H = 1.35`.
+- Water: `channel` tiles carry a water level in `PENINSULA_ELEV` (ponds/upper rivers sit at tier 1-3 and are fresh water, never tidal); `waterLevelAt`, `groundHeight`. Every drop between water levels is a `FALLS` edge, drawn as merged scrolling curtains in `frontier.ts`.
+  The south river runs at sea level under the **Broken Bridge** (`bridge_gap`, repair at the Workbench for 2 Pearls) between Area 1 and Area 2.
+- Traversal: ladders (`LADDER_SPOTS`, snapped to straight cliff faces at build) only join tiers that differ by exactly 1 (0-1 Mid-Ledge, 1-2 Area 5 x2, 2-3 Summit, 1-2 Pond). Vault crossings (`VAULT_CROSSINGS`) span the rivers incl. Area 4 <-> Area 3 both ways;
+  the Vaulting Pole is taken from the rack in Area 2 (`LAYOUT.poleRack`). Stairs (`RAMPS`, continuous height, `canStep` uses edge heights) join Area 2 to the SE 1 ht terrace for free. The Ladder blueprint/recipe need **Hollow Hardwood** from Area 4's hardwood trees.
+  `pruneUnreachable` drops nodes in cut-off pockets and exports `REACH` (pickups spawn only on reachable tiles).
+- Terrain (`terrain.ts`): cliff walls down to the lower ground/water, chamfered convex corners and filled concave corners (also on the shallow rim), stepped stone stairs, raised fresh-water mesh, broken vs repaired bridge.
+- **Save v13**: older saves are reset (`MAP_REWORK_VERSION`, toast on load). Hooks: `&trav=ladder|vault&travat=<index|crossingId>&travrev=1&travp=0..1`; whole map: `&overview=124&x=46&y=34`.

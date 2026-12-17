@@ -18,10 +18,14 @@ import {
   SANCTUM_REST_POS,
   SUNKEN_BOAT_POS,
   tileHeight,
+  groundHeight,
+  waterLevelAt,
+  PENINSULA_GRID,
+  tileElev,
   WORKBENCH_POS,
   isTileWalkable,
 } from '../state/gameState';
-import { NODES } from '../data/worldMap';
+import { h2, LAYOUT, NODES, reservedTile, sectorAt } from '../data/worldMap';
 import { spotOf } from '../data/villagers';
 import { VISITORS, VISITOR_BY_ID, visitorsPresent, visitorSpotFor } from '../data/visitors';
 import { CAUSEWAY_LAMP_TILES, OBELISK_TILE, projectDone } from '../data/projects';
@@ -53,7 +57,7 @@ import { EXHIBITS } from '../data/museum';
 import { ALTAR_READ_R, GROTTO_ALTAR, GROTTO_EXIT, GROTTO_GLOWS, GROTTO_NODES, NODE_LABEL, nodeUpG } from '../data/grotto';
 import { animateRug, buildAccessory, buildTop, buildCloak, buildHat, buildRug, buildStall, buildWisp, MoteFx, SanctumFinishFx, WearDef } from './rosterFx';
 import { performanceOn } from '../data/roster';
-import { buildInterior, buildPeninsulaTerrain, CLIFF_HEIGHT, PeninsulaTerrain } from './terrain';
+import { buildInterior, buildPeninsulaTerrain, PeninsulaTerrain } from './terrain';
 import { buildSanctumPlan, ROOM_LOOK, SanctumPlan } from './sanctumPlan';
 import { DOORS, doorOpen, finishOf, MANOR_FOR_TIER, ROOMS, ROOM_BY_ID, ROOM_SPOTS, roomNear, roomUnlocked, SANCTUM_H, SANCTUM_W } from '../data/sanctumRooms';
 import type { RoomId } from '../types';
@@ -203,7 +207,6 @@ export class World3D {
   private poolDecals: Array<{ mesh: THREE.Mesh; loc: Loc; seed: number; flick?: number }> = [];
   private beam!: THREE.Mesh;
   private beacon!: THREE.PointLight;
-  private barricade = new THREE.Group();
   private veins: THREE.Group[] = [];
   private manorExtras = new THREE.Group();
   private manorTier = -1;
@@ -282,22 +285,24 @@ export class World3D {
 
     // Buildings: Sanctum (Player Shack / Manor) and The Reliquary
     const sanctum = this.reskin(this.inst('cottage'), this.matRoof);
-    this.place(sanctum, 13.5, 11.0, 0, 0, 1.4);
+    const SX = SANCTUM_DOOR.tx + 0.5, SZ = SANCTUM_DOOR.ty - 1.0;
+    this.place(sanctum, SX, SZ, 0, 0, 1.4);
     sanctum.name = 'sanctum-exterior';
     pen.add(sanctum, this.manorExtras);
-    this.blob(pen, 13.5, 11.1, 1.9, 0, 0.35);
+    this.blob(pen, SX, SZ + 0.1, 1.9, 0, 0.35);
     const reli = this.reskin(this.inst('reliquary'), this.matRoof);
     const RX = RELIQUARY_DOOR.tx + 0.5;
-    this.place(reli, RX, 11.0, 0, 0, 1.95);
+    const RZ = RELIQUARY_DOOR.ty - 1.0;
+    this.place(reli, RX, RZ, 0, 0, 1.95);
     reli.name = 'reliquary-exterior';
     this.reliBuilding = reli;
     pen.add(reli);
-    this.reliBlob = this.blob(pen, RX, 11.1, 1.8, 0, 0.35);
+    this.reliBlob = this.blob(pen, RX, RZ + 0.1, 1.8, 0, 0.35);
     for (const st of [0, 1] as const) {
-      const post = buildFieldPost(st); post.position.set(RX, 0, 11.0); post.scale.setScalar(1.25); post.visible = false;
+      const post = buildFieldPost(st); post.position.set(RX, 0, RZ); post.scale.setScalar(1.25); post.visible = false;
       pen.add(post); this.reliPost[st] = post;
     }
-    this.postBlob = this.blob(pen, RX, 11.1, 1.5, 0, 0.35);
+    this.postBlob = this.blob(pen, RX, RZ + 0.1, 1.5, 0, 0.35);
     const at = buildAtelier(); at.position.set(ATELIER_POS.tx + 0.5, 0, ATELIER_POS.ty - 0.1); at.scale.setScalar(1.2); at.visible = false;
     pen.add(at); this.atelierMesh = at;
     this.atelierBlob = this.blob(pen, ATELIER_POS.tx + 0.5, ATELIER_POS.ty, 1.9, 0, 0.35); this.atelierBlob.visible = false;
@@ -335,22 +340,19 @@ export class World3D {
     pen.add(boat);
 
     // Docks (baked dock.glb over the plank tiles' far ends)
-    const dockH = this.inst('dock');
-    this.place(dockH, 28.5, 11.5, -0.35, Math.PI / 2, 1.0);
     const dockV = this.inst('dock');
-    this.place(dockV, 24.5, 24.0, -0.35, 0, 1.0);
-    pen.add(dockH, dockV);
+    this.place(dockV, LAYOUT.pier.x + 0.5, LAYOUT.pier.y1 - 0.5, -0.35, 0, 1.0);
+    pen.add(dockV);
 
     // Pines: gameplay positions + scenery on the cliff plateaus
-    const treeSpots: Array<[number, number, number]> = [
-      [10, 10, 0], [11, 17, 0], [15, 19, 0], [23, 10, 0], [25, 16, 0], [14, 3, 0], [22, 4, 0], [8, 16, 0],
-      [3, 2, CLIFF_HEIGHT], [4.5, 4, CLIFF_HEIGHT], [2.8, 5, CLIFF_HEIGHT], [31, 2, CLIFF_HEIGHT], [32.2, 4.2, CLIFF_HEIGHT], [30.5, 5.1, CLIFF_HEIGHT],
-      [8, 2, 0], [27, 2, 0], [6.5, 4.5, 0], [29, 4.5, 0], [9.2, 5, 0], [26, 5, 0],
-    ];
-    const baseTrees = treeSpots.length;
-    for (const n of NODES) if (n.kind === 'tree' && !treeSpots.some((t) => Math.floor(t[0]) === n.tx && Math.floor(t[1]) === n.ty)) treeSpots.push([n.tx, n.ty, tileHeight(n.tx, n.ty)]);
+    // choppable pines and hardwoods are nodes; decorative pines dot the cliff-tops (deterministic, never on paths or near water)
+    const treeSpots: Array<[number, number, number]> = [];
+    for (const n of NODES) if (n.kind === 'tree') treeSpots.push([n.tx, n.ty, tileHeight(n.tx, n.ty)]);
+    const baseTrees = 8;
+    for (const [tx, ty] of scenicPineSpots()) treeSpots.push([tx, ty, tileHeight(tx, ty)]);
     treeSpots.forEach(([tx, ty, y], i) => {
-      const t = this.reskin(this.inst('pine_tree'), this.matFoliage);
+      const hard = NODES.some((n) => n.hard && n.tx === tx && n.ty === ty);
+      const t = hard ? hardwoodTree(i) : this.reskin(this.inst('pine_tree'), this.matFoliage);
       const sc = 0.95 + ((i * 37) % 10) / 40;
       this.place(t, tx + 0.5, ty + 0.5, y, (i * 1.7) % 6.28, sc);
       t.rotation.z = (((i * 13) % 7) - 3) * 0.018;
@@ -375,14 +377,6 @@ export class World3D {
     pen.add(this.decor.group, this.travFx.group, this.frontier.group);
     this.decor.eyeTargets.forEach((o, i) => this.fx.addEye(o, [0, 0.9 + (i % 3) * 0.3, 0.25], 0.12, 48 + (i % 5) * 8));
 
-    // Rubble barricade over the unrepaired Tidepool Incline
-    const rk = new Kit();
-    rk.box([0.9, 0.12, 0.14], [0, 0.45, 0], 'timberDark', [0, 0.2, 0.5]).box([0.9, 0.12, 0.14], [0, 0.45, 0], 'timber', [0, -0.2, -0.5]);
-    rk.blob(0.28, [-0.25, 0.2, 0.1], 'stoneDark', [1.1, 0.8, 1], 0).blob(0.24, [0.25, 0.15, -0.1], 'stone', [1, 0.8, 1], 0);
-    const bar = rk.build();
-    this.barricade.add(bar);
-    this.place(this.barricade, 27.5, 16.5);
-    pen.add(this.barricade);
 
     // Placed props / pickups / lurkers / reflection
     pen.add(this.pickupGroup, this.lurkerGroup);
@@ -671,7 +665,7 @@ export class World3D {
     p.body.rotation.z = moving ? Math.sin(walkPhase) * 0.05 : 0;
     p.body.scale.set(1, moving ? 1 + Math.sin(walkPhase * 2) * 0.025 : 1, 1);
     if (rc.seated) { p.body.position.y = -0.2 + Math.sin(t * 1.6) * 0.008; p.body.scale.set(1, 0.9, 1); }
-    p.shadow.position.set(state.playerX, (loc === 'peninsula' ? tileHeight(state.playerX, state.playerY) : 0) + 0.014, state.playerY);
+    p.shadow.position.set(state.playerX, (loc === 'peninsula' ? groundHeight(state.playerX, state.playerY) : 0) + 0.014, state.playerY);
     p.shadow.scale.setScalar(1 - (moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0));
     this.lantern.rotation.z = moving ? Math.sin(walkPhase) * 0.18 : Math.sin(t * 1.4) * 0.03;
     const flick = 0.88 + Math.sin(t * 13.1) * 0.05 + Math.sin(t * 7.3 + 1.3) * 0.05 + Math.sin(t * 31) * 0.02;
@@ -698,6 +692,7 @@ export class World3D {
     } else p.body.rotation.x = tv && tv.kind === 'ladder' ? -0.12 : 0;
     if (tv && tv.kind === 'ladder') p.body.position.y += Math.abs(Math.sin(tv.p * 14)) * 0.05;
     this.decor.setLadderOwned(!!rc.ownsLadder);
+    this.decor.setPoleTaken((state.inventory.vaulting_pole ?? 0) > 0);
     this.decor.sync(state);
     this.frontier.sync(state);
     this.frontier.update(t);
@@ -717,7 +712,7 @@ export class World3D {
       want.z = cz + THREE.MathUtils.clamp((state.playerY - cz) * 0.45, -2.0, 2.0);
     }
     const ovw = (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW;
-    if (ovw && loc === 'peninsula') { want.set(PENINSULA_W / 2, 0, PENINSULA_H / 2 + 1); this.camInit = false; gcUniforms.uCurve.value = 0; if (this.scene.fog) { (this.scene.fog as THREE.Fog).near = 900; (this.scene.fog as THREE.Fog).far = 2000; } this.camera.far = 3000; { const asp = this.vw / this.vh; const fv = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(ovw / (2 * 20 * asp))), 34, 52); this.camera.fov = fv; this.camDist = ovw / (2 * Math.tan(THREE.MathUtils.degToRad(fv) / 2) * asp); } this.camera.updateProjectionMatrix(); }
+    if (ovw && loc === 'peninsula') { want.set(PENINSULA_W / 2, 0.5, PENINSULA_H / 2 + 1); this.camInit = false; gcUniforms.uCurve.value = 0; if (this.scene.fog) { (this.scene.fog as THREE.Fog).near = 900; (this.scene.fog as THREE.Fog).far = 2000; } this.camera.far = 3000; { const asp = this.vw / this.vh; const fv = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(ovw / (2 * 20 * asp))), 34, 52); this.camera.fov = fv; this.camDist = ovw / (2 * Math.tan(THREE.MathUtils.degToRad(fv) / 2) * asp); } this.camera.updateProjectionMatrix(); }
     if (!this.camInit) { this.camTarget.copy(want); this.camInit = true; } else this.camTarget.lerp(want, 1 - Math.exp(-dt * 7));
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * this.camDist, this.camTarget.z + Math.cos(PITCH) * this.camDist);
     const shake = this.fishFx.shake;
@@ -735,7 +730,6 @@ export class World3D {
     this.weatherFx.updateRain(dt, state.playerX, state.playerY, t);
     this.ambientFx.update(t, state.playerX, state.playerY, peninsulaOn ? Math.max(0, 1 - night * 1.4) * Math.max(0, 1 - wl.grey * 1.5) * (1 - d01 * 0.4) : 0, wl.wind, peninsulaOn);
     this.terrain.setUnlocks(state.bridgeUnlocked, state.inclineUnlocked);
-    this.barricade.visible = !state.inclineUnlocked;
     this.beam.rotation.y = t * 0.6;
     (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.05 + night * 0.17;
     this.beacon.intensity = night * 14;
@@ -1079,8 +1073,9 @@ export class World3D {
       const dx = sp.x - a.x, dz = sp.z - a.z;
       const moving = Math.hypot(dx, dz) > 0.02;
       a.x += dx * (1 - Math.exp(-dt * 4)); a.z += dz * (1 - Math.exp(-dt * 4));
-      a.group.position.set(a.x, 0, a.z);
-      a.shadow.position.set(a.x, 0.014, a.z);
+      const gy = home === 'peninsula' ? groundHeight(a.x, a.z) : 0;
+      a.group.position.set(a.x, gy, a.z);
+      a.shadow.position.set(a.x, gy + 0.014, a.z);
       const pdx = state.playerX - a.x, pdz = state.playerY - a.z;
       const near = Math.hypot(pdx, pdz);
       // awareness: glance at you as you come close (with a small nod), watch you fish, and shy away when Dread is high
@@ -1204,6 +1199,7 @@ export class World3D {
   private updateFishing(rc: RenderContext, dt: number, t: number): void {
     const f = rc.fishing;
     const on = rc.state.location === 'peninsula' || rc.state.location === 'grotto';
+    this.fishFx.levelAt = rc.state.location === 'peninsula' ? waterLevelAt : () => 0;
     this.fishFx.handle(rc.fishEvents);
     this.toolRod.updateWorldMatrix(true, false);
     const tip = this.tmpV.set(0, 0.65, 0).applyMatrix4(this.toolRod.matrixWorld).clone();
@@ -1264,6 +1260,7 @@ export class World3D {
     let best: { id: string; verb: string; sub: string; x: number; y: number; z: number; score: number } | null = null;
     const consider = (id: string, verb: string, sub: string, x: number, y: number, z: number, d: number, r: number): void => {
       if (d > r) return;
+      if (loc === 'peninsula') y += groundHeight(x, z);
       const score = d / r;
       if (!best || score < best.score) best = { id, verb, sub, x, y, z, score };
     };
@@ -1283,6 +1280,7 @@ export class World3D {
     const spots: Array<{ key: string; text: string; x: number; z: number; r: number; y: number; show: boolean; hint?: string }> = [
       { key: 'door-sanctum', text: 'Sanctum', x: SANCTUM_DOOR.tx + 0.5, z: SANCTUM_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' },
       { key: 'door-reliquary', text: 'The Reliquary', x: RELIQUARY_DOOR.tx + 0.5, z: RELIQUARY_DOOR.ty + 0.2, r: 2.4, y: 1.4, show: loc === 'peninsula' && reliquaryStage(state) >= 2 },
+      { key: 'pole-rack', text: 'Vaulting Pole', x: LAYOUT.poleRack.tx + 0.5, z: LAYOUT.poleRack.ty + 0.5, r: 1.8, y: 1.3, show: loc === 'peninsula' && !((state.inventory.vaulting_pole ?? 0) > 0) },
       { key: 'workbench', text: 'Workbench', x: WORKBENCH_POS.tx + 0.5, z: WORKBENCH_POS.ty + 0.5, r: 2.2, y: 1.3, show: loc === 'peninsula' },
       { key: 'exit', text: 'Exit', x: INTERIOR_EXIT_POS.tx + 0.5, z: INTERIOR_EXIT_POS.ty + 0.5, r: 2.2, y: 0.9, show: loc === 'sanctum' || loc === 'reliquary' },
       { key: 'g-exit', text: 'Back to the Surface', x: GROTTO_EXIT.tx + 0.5, z: GROTTO_EXIT.ty + 0.6, r: 3.0, y: 1.2, show: loc === 'grotto' },
@@ -1297,7 +1295,7 @@ export class World3D {
       ...ROOM_SPOTS.map((sp) => ({ key: `spot-${sp.id}`, text: sp.label, x: sp.tx + 0.5, z: sp.ty + 0.5, r: 2.2, y: 1.2, show: loc === 'sanctum' && roomUnlocked(state.manorTier, sp.room) })),
       { key: 'cot', text: 'Rest', x: SANCTUM_REST_POS.tx + 0.5, z: SANCTUM_REST_POS.ty + 0.5, r: 2.4, y: 1.1, show: loc === 'sanctum' },
     ];
-    const VERB: Record<string, string> = { 'door-sanctum': 'Enter', 'door-reliquary': 'Enter', workbench: 'Craft', exit: 'Leave', 'g-exit': 'Ascend', 'g-altar': 'Inspect', cot: 'Rest' };
+    const VERB: Record<string, string> = { 'pole-rack': 'Take', 'door-sanctum': 'Enter', 'door-reliquary': 'Enter', workbench: 'Craft', exit: 'Leave', 'g-exit': 'Ascend', 'g-altar': 'Inspect', cot: 'Rest' };
     for (const sp of spots) {
       if (!sp.show) continue;
       const d = Math.hypot(state.playerX - sp.x, state.playerY - sp.z);
@@ -1346,4 +1344,36 @@ function getPoolTex(): THREE.CanvasTexture {
   g.putImageData(img, 0, 0);
   poolTex = gcTexture(c);
   return poolTex;
+}
+
+/** Decorative pines on the cliff-tops and meadows: deterministic, kept off paths, cliff lips, water banks, reserved sites and nodes. */
+function scenicPineSpots(): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const D = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  for (let y = 2; y < PENINSULA_H - 2; y++) for (let x = 2; x < PENINSULA_W - 2; x++) {
+    if (PENINSULA_GRID[y][x] !== 'grass' || reservedTile(x, y)) continue;
+    const sec = sectorAt(x, y)?.id ?? '';
+    const dens = sec === 'summit' || sec === 'area5' ? 0.075 : sec === 'mid_ledge' || sec === 'pond2' ? 0.06 : sec === 'area3' ? 0.035 : sec === 'area1' ? 0.012 : 0;
+    if (h2(x, y, 131) >= dens) continue;
+    const e = tileElev(x, y);
+    if (!D.every(([dx, dy]) => PENINSULA_GRID[y + dy][x + dx] === 'grass' && tileElev(x + dx, y + dy) === e)) continue;
+    if (NODES.some((n) => Math.abs(n.tx - x) <= 1 && Math.abs(n.ty - y) <= 1)) continue;
+    if (out.some(([ox, oy]) => Math.abs(ox - x) <= 1 && Math.abs(oy - y) <= 1)) continue;
+    out.push([x, y]);
+  }
+  return out;
+}
+
+/** Area 4 Hardwood: a chunky broadleaf (fat trunk, three faceted crown lumps) so the forest reads differently from the pines. */
+function hardwoodTree(i: number): THREE.Group {
+  const k = new Kit(false);
+  const lean = ((i * 7) % 5 - 2) * 0.03;
+  k.cyl(0.17, 1.0, [0, 0.5, 0], '#6a4a2c', 6, 0.12, [lean, 0, 0]).cyl(0.07, 0.5, [0.18, 0.95, 0.05], '#5a3e26', 5, 0.05, [0, 0, -0.7]);
+  const greens: Tone[] = ['#4f7a3e', '#5f8a44', '#46703a'];
+  k.lump(0.62, [0, 1.45, 0], greens[i % 3], i, [1.15, 0.85, 1.1], 0.22, 1)
+    .lump(0.44, [0.42, 1.25, 0.18], greens[(i + 1) % 3], i + 3, [1, 0.8, 1], 0.2, 1)
+    .lump(0.4, [-0.38, 1.3, -0.16], greens[(i + 2) % 3], i + 5, [1, 0.85, 1], 0.2, 1)
+    .blob(0.07, [0.3, 1.0, 0.4], '#c49a62', [1, 0.8, 1], 0);
+  const g = new THREE.Group(); g.add(k.build());
+  return g;
 }
