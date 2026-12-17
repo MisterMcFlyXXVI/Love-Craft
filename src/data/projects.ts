@@ -39,7 +39,7 @@ export const PROJECTS: ProjectDef[] = [
   {
     id: 'abyssal_seal', name: 'Unseal the Abyssal Grotto',
     blurb: 'The sealed grotto on Grotto Shoal breathes with the tide. It can be asked to open.',
-    reward: 'The seal breaks. The Abyssal Grotto opens in a later vigil. +50 Devotion.',
+    reward: 'The seal breaks: descend into the Abyssal Grotto from Grotto Shoal (deep-pool fishing, abyssal relics and crystals). +50 Devotion.',
     steps: [
       { label: 'Offer sight', need: [['ocular_lens', 3], ['pearl_oyster', 3]] },
       { label: 'Offer the egg', need: [['void_egg', 2], ['blight_sap', 3]] },

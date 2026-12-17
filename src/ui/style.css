@@ -591,3 +591,24 @@ button.eldritch-btn.primary {
   .ledger-h { margin: 5px 0 2px; font-size: 0.66rem; }
   .card-tile .dim, .dim { font-size: 0.56rem; }
 }
+
+/* Pass 5: the Abyssal Grotto's pressure vignette (deep-water squeeze, breathes slowly) */
+.grotto-vignette { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0; transition: opacity 0.8s;
+  background: radial-gradient(ellipse at 50% 46%, rgba(4,20,26,0) 38%, rgba(4,20,30,0.55) 78%, rgba(2,8,14,0.85) 100%);
+  animation: gv-breathe 6s ease-in-out infinite; }
+@keyframes gv-breathe { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(0.82) saturate(1.2); } }
+
+/* Pass 5: Reliquary exhibit catalogue (brass plaques) */
+.exhibit { margin: 10px 0 14px; padding: 8px 10px; border: 1px solid #3a3226; background: rgba(20,16,12,0.45); }
+.exhibit.focus { border-color: #d9b64a; box-shadow: 0 0 0 1px #d9b64a66 inset; }
+.exhibit-h { margin: 0 0 2px; font-size: 0.95rem; color: #d9b64a; letter-spacing: 0.04em; }
+.exhibit-sub { font-size: 0.74rem; color: #a99b78; margin-bottom: 6px; }
+.exhibit-bar { height: 5px; background: #2a241a; margin: 4px 0 2px; }
+.exhibit-bar > div { height: 100%; background: linear-gradient(90deg, #9e8647, #d9b64a); }
+.exhibit-count { font-size: 0.7rem; color: #9e8647; margin-bottom: 6px; }
+.plaque { border-left: 3px solid #d9b64a; }
+.plaque.horror { border-left-color: #a8532f; }
+.plaque.empty { opacity: 0.55; border-left-style: dashed; }
+.plaque.stored { opacity: 0.75; }
+.plaque-top { display: flex; gap: 6px; align-items: center; font-size: 0.66rem; margin-bottom: 2px; }
+.plaque-no { color: #9e8647; }

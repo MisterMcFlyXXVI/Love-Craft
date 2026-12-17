@@ -9,11 +9,11 @@ import { SaveState, Season, TideLevel, TimePhase } from '../types';
  * Entries you have never caught stay "???" with only the shadow size and place - like the real thing.
  */
 
-export type GuideTab = 'fish' | 'bugs';
+export type GuideTab = 'fish' | 'bugs' | 'relics';
 export interface GuideEnv { season: Season; phase: TimePhase; tide: TideLevel; dread: number }
 
 const PH_SHORT: Record<TimePhase, string> = { dawn: 'Dawn', afternoon: 'Day', dusk: 'Dusk', witching: 'Night' };
-const ZONE_NAME = { surf: 'Surf', dock: 'Dock', tidepool: 'Tidepool' } as const;
+const ZONE_NAME = { surf: 'Surf', dock: 'Dock', tidepool: 'Tidepool', abyss: 'Abyssal Grotto' } as const;
 
 export function isKnown(state: SaveState, id: string): boolean {
   return (state.records[id]?.count ?? 0) > 0 || state.donations.includes(id) || (state.inventory[id] ?? 0) > 0;
@@ -22,12 +22,16 @@ export function isKnown(state: SaveState, id: string): boolean {
 const chips = <T extends string>(all: T[], on: T[], label: (v: T) => string, cur?: T): string =>
   all.map((v) => `<span class="chip${on.includes(v) ? ' on' : ''}${cur === v && on.includes(v) ? ' now' : ''}">${label(v)}</span>`).join('');
 
-export function guideCounts(state: SaveState): { fishKnown: number; fishTotal: number; bugKnown: number; bugTotal: number } {
+export const RELIC_IDS = (): string[] => Object.values(ITEMS).filter((i) => i.museumWing === 'lithic').map((i) => i.id);
+
+export function guideCounts(state: SaveState): { fishKnown: number; fishTotal: number; bugKnown: number; bugTotal: number; relicKnown: number; relicTotal: number } {
   return {
     fishKnown: FISH_DEFS.filter((d) => isKnown(state, d.id)).length,
     fishTotal: FISH_DEFS.length,
     bugKnown: BUG_DEFS.filter((d) => isKnown(state, d.id)).length,
     bugTotal: BUG_DEFS.length,
+    relicKnown: RELIC_IDS().filter((id) => isKnown(state, id)).length,
+    relicTotal: RELIC_IDS().length,
   };
 }
 
@@ -36,8 +40,8 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
   root.className = 'guide';
   const c = guideCounts(state);
   const donatedOf = (ids: string[]): number => ids.filter((id) => state.donations.includes(id)).length;
-  const ids = tab === 'fish' ? FISH_DEFS.map((d) => d.id) : BUG_DEFS.map((d) => d.id);
-  const known = tab === 'fish' ? c.fishKnown : c.bugKnown;
+  const ids = tab === 'fish' ? FISH_DEFS.map((d) => d.id) : tab === 'bugs' ? BUG_DEFS.map((d) => d.id) : RELIC_IDS();
+  const known = tab === 'fish' ? c.fishKnown : tab === 'bugs' ? c.bugKnown : c.relicKnown;
   const head = document.createElement('p');
   head.className = 'guide-head';
   head.innerHTML = `<b>${SEASON_INFO[env.season].name}</b> · ${known}/${ids.length} recorded · ${donatedOf(ids)} in the Reliquary`;
@@ -47,7 +51,7 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
   grid.className = 'grid-cards guide-grid';
   const order = ['tiny', 'small', 'medium', 'large', 'huge', 'anomaly'];
   const fishSorted = [...FISH_DEFS].sort((a, b) => order.indexOf(a.shadow) - order.indexOf(b.shadow) || (ITEMS[a.id]?.name ?? '').localeCompare(ITEMS[b.id]?.name ?? ''));
-  const entries = tab === 'fish' ? fishSorted.map((d) => d.id) : BUG_DEFS.map((d) => d.id);
+  const entries = tab === 'fish' ? fishSorted.map((d) => d.id) : tab === 'bugs' ? BUG_DEFS.map((d) => d.id) : RELIC_IDS();
   entries.forEach((id, i) => {
     const item = ITEMS[id];
     if (!item) return;
@@ -60,7 +64,7 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
     const status = donated ? '<span class="g-status donated">In Reliquary</span>' : known ? '<span class="g-status caught">Caught</span>' : '<span class="g-status">Unseen</span>';
     if (tab === 'fish') {
       const def = FISH_DEFS.find((d) => d.id === id)!;
-      const now = eligibleFish(def, env, 'surf') || eligibleFish(def, env, 'dock') || eligibleFish(def, env, 'tidepool');
+      const now = eligibleFish(def, env, 'surf') || eligibleFish(def, env, 'dock') || eligibleFish(def, env, 'tidepool') || eligibleFish(def, env, 'abyss');
       const rodNames = ['', 'Needs Barnacle-Iron Rod+', 'Needs Abyssal Sinew Rod'];
       card.innerHTML = `
         <div class="g-top"><span class="g-no">No.${no}</span><span class="g-shadow ${def.shadow}">${SHADOW_LABEL[def.shadow]} shadow</span>${status}</div>
@@ -76,6 +80,12 @@ export function renderFieldGuide(state: SaveState, tab: GuideTab, env: GuideEnv)
           <div class="g-rec">${rec ? `Caught ${rec.count} · Best ${rec.best.toFixed(1)} cm` : 'In the satchel'} · ${item.valueTeeth}T</div>
           ${now ? '<div class="g-now">Out now</div>' : ''}
         ` : `<div class="g-desc">Cast near the shadow to find out what this is.</div>`}
+      `;
+    } else if (tab === 'relics') {
+      card.innerHTML = `
+        <div class="g-top"><span class="g-no">No.${no}</span><span class="g-shadow tiny">Relic</span>${status}</div>
+        <strong>${known ? item.name : '???'}</strong>
+        ${known ? `<div class="g-desc">${item.description}</div><div class="g-rec">${item.rarity === 'eldritch' ? 'Eldritch' : item.rarity === 'uncommon' ? 'Uncommon' : 'Common'} · ${item.valueTeeth}T</div>` : `<div class="g-desc">Dig the mounds, search the wrecks, or harvest the drowned ruins below the Grotto Shoal.</div>`}
       `;
     } else {
       const def = BUG_DEFS.find((d) => d.id === id)!;

@@ -19,7 +19,7 @@ import { cliffTexture, cobbleTexture, flagstoneTexture, foamTexture, grassTextur
 const UV_PER_TILE = 0.5;
 export const CLIFF_HEIGHT = 0.85;
 
-class MeshBuilder {
+export class MeshBuilder {
   pos: number[] = [];
   uv: number[] = [];
   col: number[] = [];
@@ -68,9 +68,9 @@ class MeshBuilder {
   }
 }
 
-const tint = (x: number, z: number): number => 0.94 + ((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 + 1) % 1 * 0.1;
+export const tint = (x: number, z: number): number => 0.94 + ((Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1 + 1) % 1 * 0.1;
 
-function texturedMesh(geo: THREE.BufferGeometry | null, map: THREE.Texture, name: string, season?: 'grass' | 'pave'): THREE.Mesh | null {
+export function texturedMesh(geo: THREE.BufferGeometry | null, map: THREE.Texture, name: string, season?: 'grass' | 'pave'): THREE.Mesh | null {
   if (!geo) return null;
   const m = new THREE.Mesh(geo, applyGcShader(new THREE.MeshLambertMaterial({ map, vertexColors: true }), { season }));
   m.name = name;

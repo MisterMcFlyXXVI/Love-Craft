@@ -1,6 +1,7 @@
 import { ItemDef, NpcDef, RecipeDef } from '../types';
 import { BUG_ITEMS, FISH_ITEMS, ROD_ITEMS } from './fishCatalog';
 import { TOOL_ITEMS, TOOL_MATERIALS, TOOL_RECIPES } from './toolCatalog';
+import { ABYSS_ITEMS, ABYSS_RECIPES } from './abyssCatalog';
 import { buildTrophies, CRAFT_ITEMS, MATERIAL_ITEMS, NEW_RECIPES } from './craftCatalog';
 
 export const ITEMS: Record<string, ItemDef> = {
@@ -244,7 +245,7 @@ export const ITEMS: Record<string, ItemDef> = {
 };
 
 // Field Guide roster, seasonal critters and rods (see data/fishCatalog.ts). Legacy entries above keep their ids.
-Object.assign(ITEMS, FISH_ITEMS, BUG_ITEMS, ROD_ITEMS, MATERIAL_ITEMS, CRAFT_ITEMS, TOOL_MATERIALS, TOOL_ITEMS);
+Object.assign(ITEMS, FISH_ITEMS, BUG_ITEMS, ROD_ITEMS, MATERIAL_ITEMS, CRAFT_ITEMS, TOOL_MATERIALS, TOOL_ITEMS, ABYSS_ITEMS);
 // Existing placeables gain data-driven behaviour (lantern pool) and the generated trophies / specimen jars join the catalog.
 ITEMS.sunken_lantern.prop = { light: { i: 1.0, radius: 2.3, color: '#ffb25a', flicker: 0.1 } };
 ITEMS.tendril_totem.prop = { whisper: { range: 2.4, dread: 1.0, lines: ['...it grows toward the warm thing...', '...you are a very good soil...'] } };
@@ -461,5 +462,6 @@ export const RECIPES: RecipeDef[] = [
   ...BASE_RECIPES.map((r) => ({ ...r, category: r.category ?? CATEGORY_OF[r.id] ?? 'outdoor' })),
   ...NEW_RECIPES,
   ...TOOL_RECIPES,
+  ...ABYSS_RECIPES,
   ...TROPHIES.recipes,
 ];

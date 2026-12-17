@@ -1,11 +1,11 @@
 export type TimePhase = 'dawn' | 'afternoon' | 'dusk' | 'witching';
 export type TideLevel = 'low' | 'rising' | 'high';
 export type ToolId = 'hand' | 'net' | 'rod' | 'lantern' | 'shovel' | 'axe';
-export type SceneLocation = 'peninsula' | 'sanctum' | 'reliquary';
+export type SceneLocation = 'peninsula' | 'sanctum' | 'reliquary' | 'grotto';
 export type ItemCategory = 'forage' | 'fish' | 'bug' | 'relic' | 'crafted' | 'tool' | 'material';
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 export type ShadowSize = 'tiny' | 'small' | 'medium' | 'large' | 'huge' | 'anomaly';
-export type FishZone = 'surf' | 'dock' | 'tidepool';
+export type FishZone = 'surf' | 'dock' | 'tidepool' | 'abyss';
 export type FishShape = 'fish' | 'long' | 'flat' | 'anomaly';
 
 export interface ItemDef {
@@ -232,4 +232,6 @@ export interface SaveState {
   milestones: string[];
   visitors: Record<string, { step: number; lastTrade: number; lastService: number }>;
   projects: Record<string, number>;
+  /** v6: Pass 5 - times you have descended into the Abyssal Grotto, and abyss catches/relics logged for the Reliquary plaques. */
+  grottoVisits: number;
 }
