@@ -712,7 +712,7 @@ export class World3D {
       want.z = cz + THREE.MathUtils.clamp((state.playerY - cz) * 0.45, -2.0, 2.0);
     }
     const ovw = (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW;
-    if (ovw && loc === 'peninsula') { want.set(32, 0, 25); this.camInit = false; gcUniforms.uCurve.value = 0; if (this.scene.fog) { (this.scene.fog as THREE.Fog).near = 900; (this.scene.fog as THREE.Fog).far = 2000; } this.camera.far = 3000; { const asp = this.vw / this.vh; const fv = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(ovw / (2 * 20 * asp))), 34, 52); this.camera.fov = fv; this.camDist = ovw / (2 * Math.tan(THREE.MathUtils.degToRad(fv) / 2) * asp); } this.camera.updateProjectionMatrix(); }
+    if (ovw && loc === 'peninsula') { want.set(PENINSULA_W / 2, 0, PENINSULA_H / 2 + 1); this.camInit = false; gcUniforms.uCurve.value = 0; if (this.scene.fog) { (this.scene.fog as THREE.Fog).near = 900; (this.scene.fog as THREE.Fog).far = 2000; } this.camera.far = 3000; { const asp = this.vw / this.vh; const fv = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(ovw / (2 * 20 * asp))), 34, 52); this.camera.fov = fv; this.camDist = ovw / (2 * Math.tan(THREE.MathUtils.degToRad(fv) / 2) * asp); } this.camera.updateProjectionMatrix(); }
     if (!this.camInit) { this.camTarget.copy(want); this.camInit = true; } else this.camTarget.lerp(want, 1 - Math.exp(-dt * 7));
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * this.camDist, this.camTarget.z + Math.cos(PITCH) * this.camDist);
     const shake = this.fishFx.shake;

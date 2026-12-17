@@ -104,3 +104,6 @@ button.eldritch-btn.primary { background: linear-gradient(180deg, #6d3a27, #3b1c
 .tool-wheel .wedge.passive.hi path { fill: #2f4a44; }
 .tool-wheel .wedge.passive .ico { stroke-width: 2.3; }
 .tool-wheel .wedge.passive.hi { color: #f3fff8; }
+
+/* Pass 14: &overview hides every overlay so the whole map can be photographed */
+body.no-hud .game-shell > *:not(.viewport-canvas) { display: none !important; }
