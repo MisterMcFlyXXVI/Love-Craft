@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { Kit, type Tone } from './proceduralModels';
+import { ITEMS } from '../data/catalog';
+import { bugFormRig } from './creatureModels';
 
 /**
  * Chunky low-poly landmark / furniture / creature builders for the 3D world. Same conventions as
@@ -149,6 +151,8 @@ export function pickupMesh(itemId: string, color: Tone): THREE.Mesh {
 
 export interface BugRig { group: THREE.Group; wings: THREE.Mesh[]; }
 export function bugRig(itemId: string, color: Tone): BugRig {
+  const formRig = bugFormRig(itemId, color, ITEMS[itemId]?.rarity === 'eldritch');
+  if (formRig) return formRig;
   const group = new THREE.Group();
   const body = new Kit();
   const centipede = itemId.endsWith('centipede');

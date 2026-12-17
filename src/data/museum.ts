@@ -1,5 +1,6 @@
 import { ITEMS } from './catalog';
 import { FISH_BY_ID } from './fishCatalog';
+import { SEA_DEEP_IDS, isSea } from './contentFauna';
 
 /**
  * Pass 5: Reliquary exhibits. Donated specimens are sorted into three structured displays, each with a plaque:
@@ -20,8 +21,8 @@ export interface Exhibit {
 }
 
 export const EXHIBITS: Exhibit[] = [
-  { id: 'coastal', name: 'Grand Coastal Tank', blurb: 'Fog-banks of ordinary fish, patrolling and schooling. For now, ordinary.', wings: ['ichthyology'], stand: { x: 4.7, y: 5.5 }, radius: 2.3, cap: 10 },
-  { id: 'abyss', name: 'Abyssal Tank', blurb: 'Horrors and deep-pool species. The glass is thicker on this side for a reason.', wings: ['ichthyology'], stand: { x: 9.3, y: 5.5 }, radius: 2.3, cap: 8 },
+  { id: 'coastal', name: 'Grand Coastal Tank', blurb: 'Fog-banks of ordinary fish, patrolling and schooling. For now, ordinary.', wings: ['ichthyology'], stand: { x: 4.7, y: 5.5 }, radius: 2.3, cap: 16 },
+  { id: 'abyss', name: 'Abyssal Tank', blurb: 'Horrors and deep-pool species. The glass is thicker on this side for a reason.', wings: ['ichthyology'], stand: { x: 9.3, y: 5.5 }, radius: 2.3, cap: 14 },
   { id: 'gallery', name: 'North Gallery', blurb: 'Pinned critters in wall cases; relics on pedestals under glass.', wings: ['entomology', 'lithic'], stand: { x: 7, y: 4.5 }, radius: 2.6, cap: 10 },
 ];
 export const EXHIBIT_BY_ID: Record<ExhibitId, Exhibit> = Object.fromEntries(EXHIBITS.map((e) => [e.id, e])) as Record<ExhibitId, Exhibit>;
@@ -39,6 +40,7 @@ export function exhibitOf(itemId: string): ExhibitId {
   const it = ITEMS[itemId];
   if (!it || it.museumWing !== 'ichthyology') return 'gallery';
   const def = FISH_BY_ID[itemId];
+  if (isSea(itemId)) return it.rarity === 'eldritch' || SEA_DEEP_IDS.includes(itemId) ? 'abyss' : 'coastal';
   return it.rarity === 'eldritch' || def?.horror || def?.zones.includes('abyss') ? 'abyss' : 'coastal';
 }
 
@@ -48,6 +50,7 @@ export function plaqueFor(itemId: string, rec?: { count: number; best: number })
   const def = FISH_BY_ID[itemId];
   const lines = [it.description];
   if (def) lines.push(`Recorded length ${rec ? `${rec.best.toFixed(1)} cm` : `${def.cm[0]}-${def.cm[1]} cm`}. ${def.zones.includes('abyss') ? 'Hooked in the Abyssal Grotto.' : 'Hooked off the Hollow.'}`);
+  else if (isSea(itemId)) lines.push(SEA_DEEP_IDS.includes(itemId) ? 'Lifted from the Abyssal Grotto, still faintly warm.' : 'Wash-up from the Hollow tidepools. Kept wet, as is only decent.');
   else if (it.museumWing === 'entomology') lines.push('Netted along the Hollow. Pinned with care and without apology.');
   else lines.push('Recovered from a mound, a wreck or the drowned dark.');
   return { id: itemId, title: it.name, lines, rarity: it.rarity };

@@ -1,13 +1,21 @@
 import type { NpcDef, SaveState } from '../types';
 import type { Archetype } from './villagers';
+import { wispNight } from './roster';
 
 /**
  * Rotating visitors. Presence is a pure function of (day, minute): they arrive, stay for a window, and leave.
  *  - Quillon Vane   Curio / Oddities Trader      every 4th day (day%4==1), 08:00-18:00
  *  - Marrow         Castaway, Lost-Relic quest   every 6th day (day%6==3), 07:00-19:00, until his quest is finished
  *  - The Lamplighter Night / Tide visitor        every 3rd night (day%3==2), 18:00-05:00
+ * Pass 6 specialists:
+ *  - Pip & Pym      Bailiff Twins / Tide-Clerks    every 5th day (day%5==2), 09:00-17:00
+ *  - Maren & Selene Stitch-Sisters (garments)       every 7th day (day%7==4), 10:00-18:00
+ *  - The Salt-Draper rugs / wallpaper / floorboards every 9th day (day%9==5), 09:00-19:00
+ *  - Vex the Chitin-Artist (critters 1.5x)           day%6==5, 08:00-20:00
+ *  - Brine-Caller Orin (fish 1.5x)                   day%6==0, 08:00-20:00
+ *  - The Hollow Wisp  nocturnal event                every 7th night (night%7==6), 21:00-04:00, until you choose
  */
-export type VisitorId = 'quillon' | 'marrow' | 'lamplighter';
+export type VisitorId = 'quillon' | 'marrow' | 'lamplighter' | 'pip_pym' | 'maren_selene' | 'salt_draper' | 'vex' | 'orin' | 'wisp';
 
 export interface VisitorDef extends NpcDef {
   role: string;
@@ -16,6 +24,12 @@ export interface VisitorDef extends NpcDef {
   /** Where they stand (tile centre, peninsula). */
   spot: { x: number; z: number };
   look: { coat: string; hat?: string; hatColor?: string; extra?: string };
+  /** Pass 6: a second body standing beside the first (twins / sisters). */
+  twin?: { coat: string; hat?: string; hatColor?: string; extra?: string };
+  /** Pass 6: market stall drawn behind the visitor. */
+  stall?: 'wares' | 'cloth' | 'rugs' | 'bugs' | 'fish';
+  /** Pass 6: what the Ledger and nameplates call them. */
+  group?: string;
 }
 
 const base = { portraitUrl: '', homeLocation: 'peninsula' as const, wantItemId: 'driftwood', rewardTeeth: 0, rewardPearls: 0, rewardDevotion: 0 };
@@ -42,6 +56,48 @@ export const VISITORS: VisitorDef[] = [
     arrivalHint: 'Walks the shore every 3rd night, 18:00 to 05:00.', spot: { x: 12.5, z: 14.5 },
     look: { coat: '#2f3f58', hat: 'cap', hatColor: '#c9a24a' },
   },
+  {
+    ...base, id: 'pip_pym', name: 'Pip & Pym', title: 'Bailiff Twins, Tide-Clerks', role: 'Twin Shopkeepers', archetype: 'earnest',
+    tx: 14, ty: 18, voicePitch: 330, voiceTimbre: 'crisp',
+    wantText: 'Pip: Welcome to the Tide-Clerks! Pym: ...to the Tide-Clerks! Pip: We have a rotating daily inventory. Pym: Of unrelated things!',
+    arrivalHint: 'Set up their stall every 5th day, 09:00 to 17:00.', spot: { x: 14.5, z: 18.5 },
+    look: { coat: '#c9722a', hat: 'cap', hatColor: '#3f4f6a', extra: 'trim' }, twin: { coat: '#2a8a8a', hat: 'cap', hatColor: '#c9722a', extra: 'trim' }, stall: 'wares', group: 'twins',
+  },
+  {
+    ...base, id: 'maren_selene', name: 'Maren & Selene', title: 'The Stitch-Sisters', role: 'Tailors (Garments)', archetype: 'refined',
+    tx: 11, ty: 18, voicePitch: 260, voiceTimbre: 'choral',
+    wantText: 'Maren: Cloaks! Slickers! Hoods! Everything for the discerning haunted. Selene: ...',
+    arrivalHint: 'Open their stall every 7th day, 10:00 to 18:00. Selene warms up the more you visit.', spot: { x: 11.5, z: 18.5 },
+    look: { coat: '#a8447a', hat: 'beanie', hatColor: '#f0d0e0', extra: 'trim' }, twin: { coat: '#3d3a5c', hat: 'pointed', hatColor: '#1e2038' }, stall: 'cloth', group: 'sisters',
+  },
+  {
+    ...base, id: 'salt_draper', name: 'The Salt-Draper', title: 'Weaver of Rugs & Walls', role: 'Rug & Wallpaper Peddler', archetype: 'stoic',
+    tx: 27, ty: 14, voicePitch: 150, voiceTimbre: 'sub',
+    wantText: 'Rugs. Papers. Boards. All woven from the wet side of the loom. Which room do you want to feel looked at in?',
+    arrivalHint: 'Unrolls a rug stall every 9th day, 09:00 to 19:00.', spot: { x: 27.5, z: 14.5 },
+    look: { coat: '#6e7f8a', hat: 'pointed', hatColor: '#8a8f86', extra: 'beard' }, stall: 'rugs',
+  },
+  {
+    ...base, id: 'vex', name: 'Vex the Chitin-Artist', title: 'Net-Sworn Naturalist', role: 'Critter Buyer (x1.5)', archetype: 'theatrical',
+    tx: 17, ty: 20, voicePitch: 380, voiceTimbre: 'raspy',
+    wantText: 'Legs! Wings! Carapace! Bring me what you netted, and I shall pay one and a half times what the sea thinks it worth!',
+    arrivalHint: 'Pitches a bug tent every 6th day (days 5, 11, 17...), 08:00 to 20:00.', spot: { x: 17.5, z: 20.5 },
+    look: { coat: '#6a8a2e', hat: 'beanie', hatColor: '#d9b64a', extra: 'glasses' }, stall: 'bugs',
+  },
+  {
+    ...base, id: 'orin', name: 'Brine-Caller Orin', title: 'Fisher of the Long Reef', role: 'Fish Buyer (x1.5)', archetype: 'laidback',
+    tx: 26, ty: 20, voicePitch: 130, voiceTimbre: 'dry',
+    wantText: 'Hook, line and sinker, friend. Show me your catch and I pay one and a half times the dock rate. The sea owes me.',
+    arrivalHint: 'Rows in every 6th day (days 6, 12, 18...), 08:00 to 20:00.', spot: { x: 26.5, z: 20.5 },
+    look: { coat: '#2a5a7a', hat: 'cap', hatColor: '#d6a82e', extra: 'beard' }, stall: 'fish',
+  },
+  {
+    ...base, id: 'wisp', name: 'The Hollow Wisp', title: 'Keeper of Lost Motes', role: 'Night Spirit', archetype: 'protective',
+    tx: 22, ty: 19, voicePitch: 520, voiceTimbre: 'choral',
+    wantText: 'Five of us were scattered. Gather the motes, and I will give you something.',
+    arrivalHint: 'Drifts in every 7th night (night 6, 13...), 21:00 to 04:00. Gather its 5 scattered Soul-Motes.', spot: { x: 22.5, z: 19.5 },
+    look: { coat: '#cfe8ff', extra: 'wisp' },
+  },
 ];
 
 export const VISITOR_BY_ID: Record<string, VisitorDef> = Object.fromEntries(VISITORS.map((v) => [v.id, v]));
@@ -50,9 +106,20 @@ export interface VisitorProgress { step: number; lastTrade: number; lastService:
 export const emptyProgress = (): VisitorProgress => ({ step: 0, lastTrade: -1, lastService: -1 });
 export const progressOf = (s: Pick<SaveState, 'visitors'>, id: string): VisitorProgress => s.visitors[id] ?? emptyProgress();
 
-export function isVisitorHere(state: Pick<SaveState, 'day' | 'visitors'>, id: string, minute: number): boolean {
+export function isVisitorHere(state: Pick<SaveState, 'day' | 'visitors'> & { roster?: SaveState['roster'] }, id: string, minute: number): boolean {
   const d = state.day;
   switch (id) {
+    case 'pip_pym': return d % 5 === 2 && minute >= 540 && minute < 1020;
+    case 'maren_selene': return d % 7 === 4 && minute >= 600 && minute < 1080;
+    case 'salt_draper': return d % 9 === 5 && minute >= 540 && minute < 1140;
+    case 'vex': return d % 6 === 5 && minute >= 480 && minute < 1200;
+    case 'orin': return d % 6 === 0 && minute >= 480 && minute < 1200;
+    case 'wisp': {
+      const n = wispNight(d, minute);
+      if (n < 0) return false;
+      const w = state.roster?.wisp;
+      return !(w && w.night === n && w.choice !== '');
+    }
     case 'quillon': return d % 4 === 1 && minute >= 480 && minute < 1080;
     case 'marrow': return d % 6 === 3 && minute >= 420 && minute < 1140 && progressOf(state, "marrow").step < MARROW_STEPS_LEN;
     case 'lamplighter': {
@@ -62,14 +129,14 @@ export function isVisitorHere(state: Pick<SaveState, 'day' | 'visitors'>, id: st
     default: return false;
   }
 }
-export const visitorsPresent = (s: Pick<SaveState, 'day' | 'visitors'>, minute: number): VisitorDef[] => VISITORS.filter((v) => isVisitorHere(s, v.id, minute));
+export const visitorsPresent = (s: Pick<SaveState, 'day' | 'visitors'> & { roster?: SaveState['roster'] }, minute: number): VisitorDef[] => VISITORS.filter((v) => isVisitorHere(s, v.id, minute));
 
 /** Days until a visitor next arrives (0 = here today / tonight). */
 export function daysUntil(s: Pick<SaveState, 'day' | 'visitors'>, id: string): number {
   for (let i = 0; i < 13; i++) {
     const day = s.day + i;
     const probe = { day, visitors: s.visitors };
-    const m = id === 'lamplighter' ? 1200 : 700;
+    const m = id === 'lamplighter' ? 1200 : id === 'wisp' ? 1320 : 700;
     if (isVisitorHere(probe, id, m)) return i;
   }
   return 99;

@@ -63,7 +63,7 @@ export const PROFILES: Record<string, Profile> = {
   },
   gideon: {
     id: 'gideon', archetype: 'theatrical',
-    hobbies: [H('hum', 420, 660, 0, 0.6, 1.57), H('gaze', 660, 840, 1, 1, 0), H('hum', 840, 1140, -1, 0, 3.14), H('rest', 1140, 1440, 0, 0), H('rest', 0, 420, 0, 0)],
+    hobbies: [H('hum', 420, 660, 0, 0.6, 1.57), H('gaze', 660, 840, 1, 1, 0), H('hum', 840, 1140, -1, 0, 3.14), H('hum', 1140, 1260, 0.4, 1.2, 1.57), H('rest', 1260, 1440, 0, 0), H('rest', 0, 420, 0, 0)],
     loves: ['sea_glass', 'lantern_eel', 'pearl_oyster'], likes: ['atlantic_mackerel', 'bluefish', 'whalebone', 'brine_tonic'], dislikes: ['rusted_relic', 'blight_sap'], likeCats: ['fish'],
     errands: [
       { text: 'Behold! My aria lacks only {n}! Bring it, and the tide shall weep with joy!', pool: ['sea_glass', 'whalebone', 'pearl_oyster'], qty: [1, 2], teeth: 16, pearls: 0 },

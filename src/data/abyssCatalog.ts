@@ -55,10 +55,10 @@ export const ABYSS_RECIPES: RecipeDef[] = [
 
 /** What a harvest node yields, in [item, min, max, chance] rolls. */
 export const NODE_YIELDS: Record<string, Array<[string, number, number, number]>> = {
-  crystal: [['pressure_crystal', 1, 2, 1], ['sea_glass', 1, 1, 0.3]],
-  kelp: [['glow_kelp', 1, 3, 1]],
-  clam: [['abyssal_pearl', 1, 1, 1], ['trench_ink', 1, 1, 0.25]],
-  relic: [['drowned_idol_shard', 1, 1, 1], ['ancient_coin', 1, 1, 0.4], ['ocular_lens', 1, 1, 0.2]],
+  crystal: [['pressure_crystal', 1, 2, 1], ['sea_glass', 1, 1, 0.3], ['glow_urchin', 1, 1, 0.22], ['seven_armed_star', 1, 1, 0.06]],
+  kelp: [['glow_kelp', 1, 3, 1], ['abyssal_jelly', 1, 1, 0.2], ['choir_polyp', 1, 1, 0.07], ['hollow_nautilus', 1, 1, 0.05]],
+  clam: [['abyssal_pearl', 1, 1, 1], ['trench_ink', 1, 1, 0.25], ['trench_crab', 1, 1, 0.25], ['abyssal_octopus', 1, 1, 0.05]],
+  relic: [['drowned_idol_shard', 1, 1, 1], ['ancient_coin', 1, 1, 0.4], ['ocular_lens', 1, 1, 0.2], ['drowned_cherub', 1, 1, 0.05]],
 };
 
 /** What an abyss fish can drop on top of itself. */

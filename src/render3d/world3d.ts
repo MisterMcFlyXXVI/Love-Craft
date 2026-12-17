@@ -26,6 +26,9 @@ import { FishingState, LurkerEntity, NpcDef, SaveState, WorldPickup } from '../t
 import { DreadFx, veinStrand } from './dreadFx';
 import { FishFx } from './fishFx';
 import { fishDisplayLength, fishMesh } from './fishModels';
+import { isSea } from '../data/contentFauna';
+import { buildFurniture } from './furnitureModels';
+import { isCrawlerForm, seaMesh } from './creatureModels';
 import { gcTexture, makeBlobShadow } from './gcMaterial';
 import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
 import { loadModel, MODEL_NAMES, ModelName } from './models';
@@ -38,6 +41,8 @@ import { buildGrotto } from './grottoScene';
 import { MuseumExhibits } from './museumExhibits';
 import { EXHIBITS } from '../data/museum';
 import { ALTAR_READ_R, GROTTO_ALTAR, GROTTO_EXIT, GROTTO_GLOWS, GROTTO_NODES, NODE_LABEL, nodeUpG } from '../data/grotto';
+import { animateRug, buildAccessory, buildTop, buildCloak, buildHat, buildRug, buildStall, buildWisp, MoteFx, SanctumFinishFx, WearDef } from './rosterFx';
+import { performanceOn } from '../data/roster';
 import { buildInterior, buildPeninsulaTerrain, CLIFF_HEIGHT, PeninsulaTerrain } from './terrain';
 
 export interface RenderContext {
@@ -101,7 +106,7 @@ function mixSky(a: Sky, b: Sky, f: number): Sky {
 }
 
 // ---- NPC dressing (overlays on the shared villager body) ----
-interface Dress { coat: string; hat?: 'beanie' | 'pointed' | 'cap' | 'scholar' | 'top'; hatColor?: string; extra?: 'beard' | 'glasses' | 'trim' }
+interface Dress { coat: string; hat?: 'beanie' | 'pointed' | 'cap' | 'scholar' | 'top'; hatColor?: string; extra?: 'beard' | 'glasses' | 'trim' | 'wisp' }
 const DRESS: Record<string, Dress> = {
   barnaby: { coat: '#6b7a4a', hat: 'beanie', hatColor: '#a8532f', extra: 'beard' },
   vespera: { coat: '#5a3d6e', hat: 'pointed', hatColor: '#3b2a4c' },
@@ -112,8 +117,8 @@ const DRESS: Record<string, Dress> = {
 
 for (const v of VISITORS) DRESS[v.id] = v.look as Dress;
 
-function dressUp(def: NpcDef): THREE.Object3D {
-  const d = DRESS[def.id] ?? { coat: '#555566' };
+function dressUp(def: NpcDef, override?: Dress): THREE.Object3D {
+  const d = override ?? DRESS[def.id] ?? { coat: '#555566' };
   const k = new Kit();
   k.cyl(0.285, 0.4, [0, 0.45, 0], d.coat as Tone, 6, 0.225);
   if (def.id === 'vespera' || def.id === 'mordecai' || def.id === 'malakor') k.cyl(0.33, 0.34, [0, 0.3, -0.02], d.coat as Tone, 6, 0.3); // long robe/coat skirt
@@ -148,7 +153,7 @@ class LabelLayer {
   end(): void { for (const [k, el] of this.els) if (!this.used.has(k)) el.style.display = 'none'; }
 }
 
-interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number }
+interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean }
 interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh }
 
 export class World3D {
@@ -165,6 +170,16 @@ export class World3D {
   private museum = new MuseumExhibits();
   private placedGroup = new THREE.Group();
   private placedSig = '';
+  private rugs: THREE.Object3D[] = [];
+  private sanctumFx!: SanctumFinishFx;
+  private motes = new MoteFx();
+  private wearSig = '';
+  private wearCloak = new THREE.Group();
+  private wearHat = new THREE.Group();
+  private wearTop = new THREE.Group();
+  private wearAcc = new THREE.Group();
+  private defCloak = new THREE.Group();
+  private defHat = new THREE.Group();
   private pickupGroup = new THREE.Group();
   private pickups = new Map<string, PickupVis>();
   private lurkerGroup = new THREE.Group();
@@ -366,6 +381,8 @@ export class World3D {
     this.scene.add(this.placedGroup);
 
     this.buildSanctum();
+    this.sanctumFx = new SanctumFinishFx(this.roots.sanctum, INTERIOR_W);
+    this.roots.peninsula.add(this.motes.group);
     this.buildReliquary();
     this.buildGrotto();
     this.scene.add(this.roots.peninsula, this.roots.sanctum, this.roots.reliquary, this.roots.grotto);
@@ -444,14 +461,30 @@ export class World3D {
   private makeNpc(def: NpcDef): Actor {
     const group = new THREE.Group();
     const body = new THREE.Group();
-    body.add(this.inst('villager'), dressUp(def));
+    const vis = VISITOR_BY_ID[def.id];
+    let twin: THREE.Object3D | undefined;
+    if (def.id === 'wisp') body.add(buildWisp());
+    else body.add(this.inst('villager'), dressUp(def));
     body.scale.setScalar(1.1);
     group.add(body);
+    if (vis?.twin) {
+      twin = new THREE.Group();
+      twin.add(this.inst('villager'), dressUp(def, vis.twin as Dress));
+      twin.scale.setScalar(1.0);
+      body.position.x = -0.42; twin.position.x = 0.42;
+      group.add(twin);
+    }
+    if (vis?.stall) group.add(buildStall(vis.stall));
+    if (def.id === 'wisp') {
+      const pool = new THREE.Mesh(new THREE.CircleGeometry(2.4, 20), applyGcShader(new THREE.MeshBasicMaterial({ map: getPoolTex(), color: '#bfe8ff', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })));
+      pool.rotation.x = -Math.PI / 2; pool.position.y = 0.04; pool.renderOrder = 2;
+      group.add(pool);
+    }
     this.roots[def.homeLocation].add(group);
-    const shadow = this.blob(this.roots[def.homeLocation], def.tx + 0.5, def.ty + 0.5, 0.45);
+    const shadow = this.blob(this.roots[def.homeLocation], def.tx + 0.5, def.ty + 0.5, vis?.twin ? 0.85 : 0.45);
     group.position.set(def.tx + 0.5, 0, def.ty + 0.5);
     body.rotation.order = 'YXZ';
-    return { group, body, shadow, x: def.tx + 0.5, z: def.ty + 0.5, heading: Math.PI / 2, seed: Math.random() * 10 };
+    return { group, body, shadow, x: def.tx + 0.5, z: def.ty + 0.5, heading: Math.PI / 2, seed: Math.random() * 10, twin, wisp: def.id === 'wisp' };
   }
 
   private buildPlayer(): void {
@@ -462,8 +495,10 @@ export class World3D {
     // Groundskeeper's weathered teal cloak + hood
     const ck = new Kit();
     ck.cyl(0.3, 0.46, [0, 0.46, -0.01], '#3b6b66', 6, 0.22).cyl(0.34, 0.2, [0, 0.2, -0.03], '#2f5652', 6, 0.3).box([0.52, 0.5, 0.06], [0, 0.5, -0.27], '#2f5652', [0.18, 0, 0]);
-    ck.cyl(0.43, 0.15, [0, 1.26, -0.04], '#3b6b66', 7, 0.3).box([0.34, 0.06, 0.12], [0, 1.2, 0.33], '#3b6b66');
-    body.add(ck.build());
+    const ch = new Kit();
+    ch.cyl(0.43, 0.15, [0, 1.26, -0.04], '#3b6b66', 7, 0.3).box([0.34, 0.06, 0.12], [0, 1.2, 0.33], '#3b6b66');
+    this.defCloak.add(ck.build()); this.defHat.add(ch.build());
+    body.add(this.defCloak, this.defHat, this.wearCloak, this.wearHat, this.wearTop, this.wearAcc);
     body.scale.setScalar(1.1);
     visual.add(body);
     // Brass lantern in the right hand (+X side when facing +Z is -X; keep it on the camera-visible side)
@@ -646,6 +681,7 @@ export class World3D {
     this.updateManor(state.manorTier);
     this.syncPlaced(rc);
     this.syncProjects(state);
+    this.updateRoster(rc, loc, t);
     if (loc === 'reliquary') { this.museum.sync(state); this.museum.update(t); }
     if (loc === 'grotto') { this.grotto.syncNodes(state); this.grotto.update(t, d01); }
     this.updatePoolLights(loc, t, night, state);
@@ -701,6 +737,7 @@ export class World3D {
     if (sig === this.placedSig) { this.placedGroup.children.forEach((c) => { c.visible = (c.userData.loc as string) === state.location; }); return; }
     this.placedSig = sig;
     this.placedGroup.clear();
+    this.rugs = [];
     this.lightSources = this.lightSources.filter((l) => l.seed < 100);
     this.poolDecals = this.poolDecals.filter((d) => d.seed < 100);
     this.fx.detach(this.placedGroup);
@@ -744,12 +781,22 @@ export class World3D {
       case 'whalebone_bench': return this.inst('bench');
       case 'mossy_gravestone': return this.inst('gravestone');
       case 'tide_gate': return this.inst('archway');
+      case 'astral_lantern': { const k = new Kit().cyl(0.05, 1.3, [0, 0.65, 0], '#3a3a48', 5, 0.05).cyl(0.2, 0.06, [0, 1.35, 0], '#d8cfb8', 8, 0.2).blob(0.18, [0, 1.5, 0], '#bfe4ff', [1, 1.2, 1], 1).cyl(0.2, 0.05, [0, 1.7, 0], '#d8cfb8', 8, 0.05); for (let i = 0; i < 6; i++) k.blob(0.025, [Math.cos(i * 1.05) * 0.17, 1.4 + (i % 3) * 0.1, Math.sin(i * 1.05) * 0.17], '#ffffff', [1, 1, 1], 0); return k.build(); }
+      case 'void_orrery': { const k = new Kit().cyl(0.22, 0.12, [0, 0.06, 0], '#2a2430', 8, 0.18).cyl(0.04, 0.55, [0, 0.4, 0], '#6a5aa8', 5, 0.04).blob(0.1, [0, 0.9, 0], '#14101c', [1, 1, 1], 1); for (let i = 0; i < 3; i++) k.blob(0.05, [Math.cos(i * 2.1) * 0.3, 0.9 + i * 0.05, Math.sin(i * 2.1) * 0.3], '#b49aff', [1, 1, 1], 0); k.cyl(0.32, 0.02, [0, 0.9, 0], '#6a5aa8', 10, 0.3); return k.build(); }
+      case 'tidal_censer': return new Kit().box([0.05, 1.5, 0.05], [-0.25, 0.75, 0], '#4a3220').box([0.05, 1.5, 0.05], [0.25, 0.75, 0], '#4a3220').box([0.6, 0.05, 0.05], [0, 1.5, 0], '#4a3220').cyl(0.03, 0.4, [0, 1.3, 0], '#8c6a3d', 4, 0.03).cyl(0.17, 0.2, [0, 1.0, 0], '#d9b64a', 7, 0.1).blob(0.08, [0, 1.2, 0], '#8fe6c8', [1, 1.6, 1], 0).build();
+      case 'mote_lamp': return new Kit().cyl(0.16, 0.08, [0, 0.04, 0], '#6b4528', 8, 0.16).cyl(0.14, 0.32, [0, 0.24, 0], '#e8f0d8', 8, 0.1).blob(0.08, [0, 0.3, 0], '#fff2b0', [1, 1.2, 1], 1).cyl(0.04, 0.1, [0, 0.45, 0], '#6b4528', 5, 0.04).build();
+      case 'mote_jar': { const k = new Kit().cyl(0.2, 0.06, [0, 0.03, 0], '#2a2f2a', 8, 0.2).cyl(0.17, 0.45, [0, 0.28, 0], '#9fe0c0', 8, 0.15).cyl(0.1, 0.06, [0, 0.54, 0], '#3a3a30', 6, 0.1); for (let i = 0; i < 5; i++) k.blob(0.04, [Math.cos(i * 1.26) * 0.09, 0.2 + (i % 3) * 0.1, Math.sin(i * 1.26) * 0.09], '#f6ffd8', [1, 1, 1], 0); return k.build(); }
+      case 'gramophone': return new Kit().box([0.5, 0.36, 0.5], [0, 0.18, 0], 'timberDark').box([0.46, 0.04, 0.46], [0, 0.38, 0], '#b89a4a').cyl(0.2, 0.05, [0, 0.43, 0], '#1e1a22', 10, 0.2).cyl(0.03, 0.4, [0.1, 0.62, 0.05], '#b89a4a', 5, 0.03).cyl(0.34, 0.5, [0, 0.82, -0.05], '#d8b45a', 10, 0.04, [0.9, 0, 0]).box([0.04, 0.04, 0.3], [0.12, 0.5, 0.1], '#b89a4a').build();
       case 'apothecary_jar': {
         const g = new THREE.Group(); g.add(this.inst('specimen_jar'));
         const sp = new Kit().blob(0.12, [0, 0.55, 0], 'wax', [1, 1.15, 1], 0).blob(0.045, [0, 0.58, 0.1], 'eyeDark', [1, 1, 0.6], 0).cyl(0.015, 0.34, [-0.07, 0.8, 0], 'wax', 4, 0.01, [0, 0, 0.3]).build();
         g.add(sp); return g;
       }
       default: {
+        const rg = ITEMS[itemId]?.prop?.rug;
+        if (rg) { const r = buildRug(rg.kind, rg.color, rg.trim); this.rugs.push(r); return r; }
+        const fu = ITEMS[itemId]?.furn;
+        if (fu) return buildFurniture(fu.set, fu.shape);
         const tr = ITEMS[itemId]?.trophyOf ? this.trophyProp(itemId) : null;
         if (tr) return tr;
         return new Kit().box([0.5, 0.5, 0.5], [0, 0.25, 0], (ITEMS[itemId]?.color ?? '#888888') as Tone).build();
@@ -760,7 +807,13 @@ export class World3D {
   /** Mounted fish plaque or specimen jar for a Field Guide species. */
   private trophyProp(itemId: string): THREE.Object3D {
     const it = ITEMS[itemId]; const sid = it.trophyOf!; const g = new THREE.Group();
-    const isFish = ITEMS[sid]?.category === 'fish';
+    const isFish = ITEMS[sid]?.category === 'fish' || isSea(sid);
+    if (it.trophyKind === 'model') {
+      g.add(new Kit().cyl(0.3, 0.12, [0, 0.06, 0], 'timberDark', 8, 0.27).cyl(0.26, 0.04, [0, 0.14, 0], 'plank', 8, 0.24).build());
+      if (isFish) { const f = fishMesh(sid); const sea = isSea(sid); f.scale.setScalar(sea ? 0.62 : Math.min(0.72, fishDisplayLength(sid, false) * 1.45)); f.position.set(0, sea ? 0.16 : 0.4, 0); f.rotation.set(0, 0.6, sea ? 0 : 0.18); g.add(f); }
+      else { const rig = P.bugRig(sid, (ITEMS[sid]?.color ?? '#aaaaaa') as Tone); rig.group.scale.setScalar(2.5); rig.group.position.set(0, 0.16, 0); rig.group.rotation.y = 0.6; g.add(rig.group); }
+      return g;
+    }
     if (it.trophyKind === 'jar') {
       g.add(this.inst('specimen_jar'));
       if (isFish) {
@@ -830,7 +883,8 @@ export class World3D {
       if (!v) {
         const item = ITEMS[pk.itemId];
         let obj: THREE.Object3D, wings: THREE.Mesh[] = [];
-        if (pk.kind === 'bug') { const rig = P.bugRig(pk.itemId, (item?.color ?? '#aaaaaa') as Tone); obj = rig.group; wings = rig.wings; }
+        if (pk.kind === 'bug' && isSea(pk.itemId)) { const m = seaMesh(pk.itemId, item?.color ?? '#aaaaaa'); m.scale.setScalar(0.34); const gg = new THREE.Group(); gg.add(m); obj = gg; wings = []; }
+        else if (pk.kind === 'bug') { const rig = P.bugRig(pk.itemId, (item?.color ?? '#aaaaaa') as Tone); obj = rig.group; wings = rig.wings; }
         else obj = P.pickupMesh(pk.itemId, (item?.color ?? '#aaaaaa') as Tone);
         obj.scale.setScalar(pk.kind === 'bug' ? 1.8 : 1.6);
         const shadow = makeBlobShadow(0.25, 0.3);
@@ -889,12 +943,44 @@ export class World3D {
         case 'study': rx = 0.2 + Math.sin(t * 0.8 + a.seed) * 0.03; break;
         default: break;
       }
+      if (a.wisp) { y = 0.35 + Math.sin(t * 1.3 + a.seed) * 0.14; rx = 0; rz = Math.sin(t * 0.8) * 0.06; }
+      if (def.id === 'gideon' && performanceOn(state.minuteOfDay) && !moving) { rz = Math.sin(t * 3.2 + a.seed) * 0.16; y += Math.abs(Math.sin(t * 3.2)) * 0.03; }
       a.body.position.y = y; a.body.rotation.x = rx; a.body.rotation.z = rz; a.body.scale.set(1.1, 1.1 * sy, 1.1);
+      if (a.twin) {
+        const pdz2 = Math.sin(t * 1.9 + 1.2 + a.seed);
+        a.twin.rotation.y = faceY(a.heading) + Math.sin(t * 0.7) * 0.1;
+        a.twin.position.y = moving ? y : Math.abs(pdz2) * 0.015;
+        a.twin.rotation.z = Math.sin(t * 1.5 + a.seed + 1) * 0.04;
+      }
       if (sp.kind === 'hum' && !moving && near < 9) {
         const nt = (this.noteT.get(def.id) ?? 0) - dt;
         if (nt <= 0) { this.travFx.burst('spark', a.x, 1.85, a.z, 1, 0.22); this.noteT.set(def.id, 1.0 + (a.seed % 1)); } else this.noteT.set(def.id, nt);
       }
     }
+  }
+
+  /** Pass 6: worn garments, rug animation, Sanctum finishes and Soul-Motes. */
+  private updateRoster(rc: RenderContext, loc: Loc, t: number): void {
+    const { state } = rc;
+    const wsig = `${state.roster.worn.cloak}|${state.roster.worn.hat}|${state.roster.worn.top}|${state.roster.worn.accessory}`;
+    if (wsig !== this.wearSig) {
+      this.wearSig = wsig;
+      this.wearCloak.clear(); this.wearHat.clear(); this.wearTop.clear(); this.wearAcc.clear();
+      const tp = ITEMS[state.roster.worn.top]?.wear, ac = ITEMS[state.roster.worn.accessory]?.wear;
+      if (tp) this.wearTop.add(buildTop(tp as WearDef));
+      if (ac) this.wearAcc.add(buildAccessory(ac as WearDef));
+      const c = ITEMS[state.roster.worn.cloak]?.wear, h = ITEMS[state.roster.worn.hat]?.wear;
+      if (c) this.wearCloak.add(buildCloak(c as WearDef));
+      if (h) this.wearHat.add(buildHat(h as WearDef));
+      this.defCloak.visible = !c; this.defHat.visible = !h;
+    }
+    for (const r of this.rugs) {
+      const wp = r.getWorldPosition(this.tmpV);
+      animateRug(r, t, state.playerX, state.playerY, wp.x, wp.z);
+    }
+    this.sanctumFx.apply(state.roster.finish);
+    this.sanctumFx.update(t, state.playerX, state.playerY, loc === 'sanctum');
+    this.motes.update(state, t, loc === 'peninsula');
   }
 
   private projBuilt = new Set<string>();
@@ -1003,11 +1089,12 @@ export class World3D {
       const a = this.npcActors.get(def.id)!;
       const d = Math.hypot(state.playerX - a.x, state.playerY - a.z);
       if (d > 6.5) continue;
-      const s = this.screenOf(pv.set(a.x, 1.95, a.z));
+      const s = this.screenOf(pv.set(a.x, vis?.stall ? 3.0 : 1.95, a.z));
       if (!s.ok) continue;
       const rt = state.npcs[def.id];
       const kind = vis ? 'visitor' : spotOf(def.id, rt ? rt.tx : def.tx, rt ? rt.ty : def.ty, state.minuteOfDay).kind;
-      const sub = d < 2.0 ? '<i>E · Talk</i>' : vis ? `<em>${vis.role}</em>` : kind !== 'idle' && kind !== 'visitor' ? `<em>${HOBBY_LABEL[kind]}</em>` : '';
+      const perf = def.id === 'gideon' && performanceOn(state.minuteOfDay);
+      const sub = d < 2.0 ? '<i>E · Talk</i>' : vis ? `<em>${vis.role}</em>` : perf ? '<em>Performing ♪</em>' : kind !== 'idle' && kind !== 'visitor' ? `<em>${HOBBY_LABEL[kind]}</em>` : '';
       this.labels.show(`npc-${def.id}`, `<b>${def.name}</b>${sub}`, d < 2.0 ? 'near' : '', s.x, s.y);
     }
     const spots: Array<{ key: string; text: string; x: number; z: number; r: number; y: number; show: boolean }> = [
@@ -1050,7 +1137,7 @@ export class World3D {
 }
 
 /** Ground-dwelling critters scuttle along the sand instead of fluttering. */
-const isCrawler = (id: string): boolean => id === 'shore_crab' || id === 'salt_scarab' || id.endsWith('centipede');
+const isCrawler = (id: string): boolean => id === 'shore_crab' || id === 'salt_scarab' || id.endsWith('centipede') || isCrawlerForm(id);
 
 let poolTex: THREE.CanvasTexture | null = null;
 /** Posterised radial light-pool texture (5 hard rings, Nearest-filtered: GC-style glow). */

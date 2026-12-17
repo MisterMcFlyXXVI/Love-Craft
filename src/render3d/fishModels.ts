@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { FISH_BY_ID } from '../data/fishCatalog';
 import { ITEMS } from '../data/catalog';
 import { Kit, Tone } from './proceduralModels';
+import { isSea } from '../data/contentFauna';
+import { seaMesh } from './creatureModels';
 
 /**
  * Low-poly vertex-coloured fish for the catch fanfare and the Reliquary tanks.
@@ -13,6 +15,7 @@ const lighten = (hex: string, k: number): Tone => `#${new THREE.Color(hex).lerp(
 const darken = (hex: string, k: number): Tone => `#${new THREE.Color(hex).lerp(new THREE.Color('#000000'), k).getHexString()}`;
 
 export function fishMesh(fishId: string): THREE.Mesh {
+  if (isSea(fishId)) return seaMesh(fishId, ITEMS[fishId]?.color ?? '#8899aa');
   const def = FISH_BY_ID[fishId];
   const color = ITEMS[fishId]?.color ?? '#8899aa';
   const k = new Kit();

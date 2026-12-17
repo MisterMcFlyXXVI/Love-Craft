@@ -4,6 +4,8 @@ import { FISH_BY_ID } from '../data/fishCatalog';
 import { CASE_X, EXHIBIT_BY_ID, exhibitOf, ExhibitId, PEDESTAL_X, TANK_RECT } from '../data/museum';
 import type { SaveState } from '../types';
 import { fishDisplayLength, fishMesh } from './fishModels';
+import { isCrawlerForm } from './creatureModels';
+import { SEA_FORM } from '../data/contentFauna';
 import { applyGcShader } from './gcShader';
 import * as P from './propModels';
 import { Kit, Tone } from './proceduralModels';
@@ -177,7 +179,8 @@ export class MuseumExhibits {
         obj.scale.setScalar(len);
         const shape = def?.shape ?? 'fish';
         const big = def?.shadow === 'large' || def?.shadow === 'huge' || def?.shadow === 'anomaly';
-        const kind: FishAnim['kind'] = shape === 'flat' ? 'bottom' : shape === 'long' || shape === 'anomaly' ? 'eel' : horror ? 'horror' : big ? 'solo' : 'school';
+        const seaForm = SEA_FORM[id];
+        const kind: FishAnim['kind'] = seaForm ? (seaForm === 'jelly' || seaForm === 'octo' || seaForm === 'horse' || seaForm === 'ray' ? 'solo' : 'bottom') : shape === 'flat' ? 'bottom' : shape === 'long' || shape === 'anomaly' ? 'eel' : horror ? 'horror' : big ? 'solo' : 'school';
         const school = kind === 'school' ? Math.floor(schoolN++ / 3) : 0;
         const f: FishAnim = {
           obj, tank, kind, seed: i * 1.7 + (tank === 'abyss' ? 3 : 0), phase: kind === 'school' ? school * 2.2 + (schoolN % 3) * 0.28 : i * 2.4,
@@ -209,17 +212,17 @@ export class MuseumExhibits {
       this.content.add(ch.root); this.tendrils.push({ chain: ch, idx: i });
     }
     // ---- gallery: critter cases and relic pedestals
-    const bugs = don.filter((id) => ITEMS[id].museumWing === 'entomology').slice(0, CASE_X.length);
+    const bugs = don.filter((id) => ITEMS[id].museumWing === 'entomology').slice(-CASE_X.length);
     bugs.forEach((id, i) => {
       const rig = P.bugRig(id, (ITEMS[id].color ?? '#aaaaaa') as Tone);
-      const crawler = id === 'shore_crab' || id === 'salt_scarab' || id.endsWith('centipede');
+      const crawler = id === 'shore_crab' || id === 'salt_scarab' || id.endsWith('centipede') || isCrawlerForm(id);
       rig.group.scale.setScalar(1.25);
       rig.group.position.set(CASE_X[i], crawler ? 0.92 : 1.2, 2.14);
       rig.group.rotation.x = crawler ? -Math.PI / 2 : 0;
       this.content.add(rig.group);
       this.cases.push({ group: rig.group, wings: rig.wings, baseY: rig.group.position.y, seed: i * 1.1, crawler });
     });
-    const relics = don.filter((id) => ITEMS[id].museumWing === 'lithic').slice(0, PEDESTAL_X.length);
+    const relics = don.filter((id) => ITEMS[id].museumWing === 'lithic').slice(-PEDESTAL_X.length);
     relics.forEach((id, i) => {
       const m = P.pickupMesh(id, (ITEMS[id].color ?? '#aaaaaa') as Tone);
       m.scale.setScalar(1.5); m.position.set(PEDESTAL_X[i], 0.9, 3.5);
