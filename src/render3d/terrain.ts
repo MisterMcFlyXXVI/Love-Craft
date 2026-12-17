@@ -10,6 +10,7 @@ import {
   PUDDLES,
   TIDEPOOLS,
   TileKind,
+  cornerCuts,
 } from '../state/gameState';
 import { LANDMARKS, RAMPS, rampAt, rampHeight, TERRACE_H } from '../data/worldMap';
 import { applyGcShader } from './gcShader';
@@ -172,11 +173,8 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
       const eh = e * H;
       if (me.c === 'land') {
         // --- convex corners: round off any corner whose three outer neighbours all sit lower (and agree on what is there)
-        const cut = [false, false, false, false];
-        CORNERS.forEach((k, i) => {
-          const A = cls(x + k.a[0], y + k.a[1]), Bn = cls(x + k.b[0], y + k.b[1]), D = cls(x + k.d[0], y + k.d[1]);
-          if (ch(A) < me.h && ch(Bn) < me.h && sameLow(A, Bn) && sameLow(A, D)) cut[i] = true;
-        });
+        const mask = cornerCuts(x, y); // shared with the movement code, so what is drawn as water can never be stood on
+        const cut = [0, 1, 2, 3].map((i) => (mask & (1 << i)) !== 0);
         const pts: Array<[number, number]> = [];
         CORNERS.forEach((k, i) => {
           const px = x + k.cx, pz = y + k.cz;

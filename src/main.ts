@@ -35,6 +35,8 @@ import {
   tileElev,
   tileHeight,
   groundHeight,
+  inCutCorner,
+  rescuePlayer,
   saveWasReset,
   waterLevelAt,
   loadState,
@@ -2514,10 +2516,18 @@ function tick(now: number): void {
       const candX = state.playerX + nx * speed * dt;
       const candY = state.playerY + ny * speed * dt;
 
-      if (canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(candX), Math.floor(state.playerY))) {
+      // Probe a body radius ahead on the island so the avatar never hangs over water or a drop; cut (rounded) corners are water too.
+      const R = state.location === 'peninsula' ? 0.32 : 0;
+      const ctr = (x: number, y: number): number => Math.hypot(x - Math.floor(state.playerX) - 0.5, y - Math.floor(state.playerY) - 0.5);
+      const okAt = (x: number, y: number): boolean => state.location !== 'peninsula' || !inCutCorner(x, y, 0.22) ||
+        (inCutCorner(state.playerX, state.playerY, 0.22) && ctr(x, y) < ctr(state.playerX, state.playerY)); // always let a stuck avatar step back out
+      const probeX = candX + Math.sign(nx) * R, probeY = candY + Math.sign(ny) * R;
+      if (canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(probeX), Math.floor(state.playerY)) &&
+          canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(candX), Math.floor(state.playerY)) && okAt(candX, state.playerY)) {
         state.playerX = candX;
       }
-      if (canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(state.playerX), Math.floor(candY))) {
+      if (canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(state.playerX), Math.floor(probeY)) &&
+          canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(state.playerX), Math.floor(candY)) && okAt(state.playerX, candY)) {
         state.playerY = candY;
       }
 
@@ -2664,6 +2674,7 @@ requestAnimationFrame(tick);
     }
     if (px !== null) state.playerX = px;
     if (py !== null) state.playerY = py;
+    if (px !== null || py !== null) rescuePlayer(state); // never start a debug shot standing in water
     const loc = q.get('loc');
     if (loc === 'grotto') {
       state.projects.abyssal_seal = PROJECT_BY_ID.abyssal_seal.steps.length;
@@ -2678,6 +2689,7 @@ requestAnimationFrame(tick);
       state.playerY = py ?? INTERIOR_EXIT_POS.ty - 1.5;
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
+    (window as unknown as { __GC_STATE__?: SaveState }).__GC_STATE__ = state; // debug hooks only (autostart): lets the screenshot gate read positions
     if (q.has('overview')) { (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW = Number(q.get('overview')) || 70; document.body.classList.add('no-hud'); }
     if (q.has('bag')) window.setTimeout(() => openModal('inventory'), 400);
     if (q.has('wheel')) window.setTimeout(() => toolWheel?.toggle(), 400);

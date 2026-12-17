@@ -1,5 +1,5 @@
 import { ITEMS, NPCS } from '../data/catalog';
-import { buildIsland, CLUTTER_KINDS, GROVES, GROVE_OFFS, LAYOUT, NODES, plotAtTile, rampAt, rampHeight, REACH, sectorAt, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
+import { buildIsland, CLUTTER_KINDS, GROVES, LANDMARKS, GROVE_OFFS, LAYOUT, NODES, plotAtTile, rampAt, rampHeight, REACH, sectorAt, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
 import { isGrottoWalkable } from '../data/grotto';
 import { defaultRoster, normalizeRoster } from '../data/roster';
 import { START_TEETH, TEETH_MIGRATION_X } from '../data/economy';
@@ -115,6 +115,57 @@ export const waterLevelAt = (x: number, y: number): number => {
   const t = PENINSULA_GRID[Math.floor(y)]?.[Math.floor(x)];
   return t === 'channel' ? tileElev(x, y) * TERRACE_H : 0;
 };
+/**
+ * Rounded corners. A land tile's corner is cut (drawn as a diagonal, the lower ground or water showing through) when its two
+ * orthogonal neighbours and the diagonal one all sit lower and are the same thing (all water of one kind and level, or all land at one
+ * height). Shared by terrain.ts (what is drawn) and the movement code (where you can stand), so the player never stands on water.
+ * Bit i = corner i, in the order NW, NE, SE, SW.
+ */
+export const CORNER_DIRS: ReadonlyArray<{ cx: number; cz: number; a: [number, number]; b: [number, number]; d: [number, number] }> = [
+  { cx: 0, cz: 0, a: [0, -1], b: [-1, 0], d: [-1, -1] },
+  { cx: 1, cz: 0, a: [0, -1], b: [1, 0], d: [1, -1] },
+  { cx: 1, cz: 1, a: [0, 1], b: [1, 0], d: [1, 1] },
+  { cx: 0, cz: 1, a: [0, 1], b: [-1, 0], d: [-1, 1] },
+];
+const FLAT_SOLID_LM = new Set(LANDMARKS.filter((l) => l.solid && l.kind !== 'seaStack').map((l) => `${l.tx},${l.ty}`));
+/** Shape class of a tile: land (top height), water (surface level, a hair lower than land of the same tier) or 'x' (never reshaped). */
+export function shapeClass(x: number, y: number): { c: 'land' | 'water' | 'x'; h: number; t: TileKind | undefined } {
+  const t = PENINSULA_GRID[y]?.[x];
+  if (t === undefined || t === 'deep_water' || t === 'shallow_water') return { c: 'water', h: -0.05, t };
+  const h = (PENINSULA_ELEV[y]?.[x] ?? 0) * TERRACE_H;
+  if (t === 'channel') return { c: 'water', h: h - 0.05, t };
+  if (rampAt(x, y) || t === 'plank' || t === 'bridge_gap' || t === 'incline_gap') return { c: 'x', h, t };
+  if (t === 'cliff' && !FLAT_SOLID_LM.has(`${x},${y}`)) return { c: 'x', h: 0.85, t };
+  return { c: 'land', h, t };
+}
+let cutCache: Uint8Array | null = null;
+export function cornerCuts(x: number, y: number): number {
+  if (!cutCache) {
+    cutCache = new Uint8Array(PENINSULA_W * PENINSULA_H);
+    const same = (a: ReturnType<typeof shapeClass>, b: ReturnType<typeof shapeClass>): boolean =>
+      a.c === b.c && a.c !== 'x' && Math.abs(a.h - b.h) < 0.01 && (a.c === 'land' || a.t === b.t || ((a.t === undefined || a.t === 'deep_water') && (b.t === undefined || b.t === 'deep_water')));
+    for (let ty = 0; ty < PENINSULA_H; ty++) for (let tx = 0; tx < PENINSULA_W; tx++) {
+      const me = shapeClass(tx, ty);
+      if (me.c !== 'land') continue;
+      let m = 0;
+      CORNER_DIRS.forEach((k, i) => {
+        const A = shapeClass(tx + k.a[0], ty + k.a[1]), B = shapeClass(tx + k.b[0], ty + k.b[1]), D = shapeClass(tx + k.d[0], ty + k.d[1]);
+        if (A.h < me.h && B.h < me.h && same(A, B) && same(A, D)) m |= 1 << i;
+      });
+      cutCache[ty * PENINSULA_W + tx] = m;
+    }
+  }
+  return x < 0 || y < 0 || x >= PENINSULA_W || y >= PENINSULA_H ? 0 : cutCache[y * PENINSULA_W + x];
+}
+/** Is a point inside (or within `margin` of) a cut-away corner of its tile? */
+export function inCutCorner(px: number, py: number, margin = 0): boolean {
+  const tx = Math.floor(px), ty = Math.floor(py);
+  const m = cornerCuts(tx, ty);
+  if (!m) return false;
+  const u = px - tx, v = py - ty;
+  return CORNER_DIRS.some((k, i) => (m & (1 << i)) !== 0 && Math.abs(u - k.cx) + Math.abs(v - k.cz) < 0.5 + margin);
+}
+
 /** Height of a tile's edge as seen from the tile, walking toward (dx, dy). NaN for the walled sides of a ramp. */
 function edgeHeight(tx: number, ty: number, dx: number, dy: number): number {
   const r = rampAt(tx, ty);
@@ -219,15 +270,13 @@ export function isTileWalkable(
 
   if (tx < 0 || tx >= PENINSULA_W || ty < 0 || ty >= PENINSULA_H) return false;
   const tile = PENINSULA_GRID[ty][tx];
-  if (tile === 'deep_water' || tile === 'cliff' || tile === 'channel') return false;
+  // No wading: shallows, rivers, ponds and the sea are all water (rivers are crossed with the Vaulting Pole)
+  if (tile === 'deep_water' || tile === 'shallow_water' || tile === 'cliff' || tile === 'channel') return false;
   const brush = BRUSH_AT.get(`${tx},${ty}`);
   if (brush && nodeUp(state, brush)) return false;
   if (state.placedProps.some((p) => p.location === 'peninsula' && p.tx === tx && p.ty === ty && isTreeProp(p))) return false;
   if (tile === 'bridge_gap' && !state.bridgeUnlocked) return false;
   if (tile === 'incline_gap' && !state.inclineUnlocked) return false;
-  if (tile === 'shallow_water' && getTideLevel(state.day, state.minuteOfDay) === 'high') {
-    return false;
-  }
 
   // Building footprints: the Sanctum (player shack) and the Reliquary sit two rows above their doors
   if (tx >= SANCTUM_DOOR.tx - 1 && tx <= SANCTUM_DOOR.tx + 1 && ty >= SANCTUM_DOOR.ty - 2 && ty <= SANCTUM_DOOR.ty - 1) return false;
@@ -375,10 +424,13 @@ export function seedGroves(props: PlacedProp[]): PlacedProp[] {
   return out;
 }
 /** If the saved position is no longer standable (the shoreline was reshaped), put the player back on the plaza. */
-function rescuePlayer(st: SaveState): SaveState {
+export function rescuePlayer(st: SaveState): SaveState {
   if (st.location !== 'peninsula') return st;
   const tx = Math.floor(st.playerX), ty = Math.floor(st.playerY);
-  if (isTileWalkable(st, 'peninsula', tx, ty)) return st;
+  if (isTileWalkable(st, 'peninsula', tx, ty)) {
+    if (inCutCorner(st.playerX, st.playerY, 0.12)) { st.playerX = tx + 0.5; st.playerY = ty + 0.5; }
+    return st;
+  }
   for (let r = 1; r < 40; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
     const nx = tx + dx, ny = ty + dy;

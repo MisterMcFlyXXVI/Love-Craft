@@ -236,8 +236,8 @@ const WEATHER_LINES: Record<Mood, Record<WeatherKind, string>> = {
 };
 const TIDE_LINES: Record<TideLevel, string> = {
   low: 'The tide is out; the tidepools are showing their teeth.',
-  rising: 'The tide is coming in. Mind the shallows.',
-  high: 'High tide. The shallows are closed until the sea lets go.',
+  rising: 'The tide is coming in. The strand is shrinking.',
+  high: 'High tide. The sea has the whole strand tonight.',
   falling: 'The tide is draining out; the strand is giving things back.',
 };
 export function weatherRemark(archetype: string | undefined, kind: WeatherKind): string {

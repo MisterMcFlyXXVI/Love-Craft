@@ -366,6 +366,18 @@ export function buildIsland(): IslandBuild {
     if (same === 0) elev[y][x] = landN[0].e;
     else if (same === 1 && landN.length >= 3) { const lo = landN.filter((n) => n.e !== e); if (lo.length >= 3 && lo.every((n) => n.e === lo[0].e)) elev[y][x] = lo[0].e; }
   }
+  // one pass: fill one-tile notches of a pond or river bank (water with land on three sides at the same tier) so banks read as smooth curves
+  {
+    const fill: Array<[number, number, number]> = [];
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      if (grid[y][x] !== 'channel') continue;
+      const land = D4.filter(([dx, dy]) => { const t = grid[y + dy][x + dx]; return t !== 'channel' && t !== 'deep_water' && t !== 'shallow_water'; });
+      if (land.length < 3) continue;
+      const e0 = elev[y + land[0][1]][x + land[0][0]];
+      if (e0 === elev[y][x] && land.every(([dx, dy]) => elev[y + dy][x + dx] === e0)) fill.push([x, y, e0]);
+    }
+    for (const [x, y, e] of fill) { grid[y][x] = 'grass'; elev[y][x] = e; }
+  }
   // land touching the open sea drops to 0 only through cliffs (no sea-level ledge needed); sea level shores get beaches
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (grid[y][x] !== 'grass' || elev[y][x] !== 0) continue;
@@ -572,11 +584,11 @@ function pruneUnreachable(grid: TileKind[][], elev: number[][]): void {
   while (q.length) {
     const [x, y] = q.pop()!;
     const ra = rampAt(x, y);
-    const next: Array<[number, number]> = D4.map(([dx, dy]) => [x + dx, y + dy] as [number, number]).concat(extra.get(`${x},${y}`) ?? []);
-    for (const [nx, ny] of next) {
+    const jumps = extra.get(`${x},${y}`) ?? [];
+    const next: Array<[number, number, boolean]> = D4.map(([dx, dy]) => [x + dx, y + dy, false] as [number, number, boolean]).concat(jumps.map(([a, b]) => [a, b, true] as [number, number, boolean]));
+    for (const [nx, ny, jump] of next) {
       if (nx < 0 || ny < 0 || nx >= W || ny >= H || seen[ny][nx] || !walk(nx, ny)) continue;
-      const adj = Math.abs(nx - x) + Math.abs(ny - y) === 1;
-      if (adj && !ra && !rampAt(nx, ny) && elev[ny][nx] !== elev[y][x]) continue;
+      if (!jump && !ra && !rampAt(nx, ny) && elev[ny][nx] !== elev[y][x]) continue;
       seen[ny][nx] = true; q.push([nx, ny]);
     }
   }

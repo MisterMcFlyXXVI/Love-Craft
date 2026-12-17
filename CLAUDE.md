@@ -167,7 +167,7 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   cultist chores (max 3 shifts) after a break. `saveState` stamps `lastSeenAt`. Resting in the Sanctum no longer skips time: it restores Sanity/Dread, chores pay once per day (`clock.restDay`).
   Witching Hour is hours long now, so its passive Dread drift stops at 55 (`main.ts` tick).
 - **Tide** (`data/weather.ts`): 12h24m cycle over `day*1440+minute` -> `low | rising | high | falling` (`tideInfo`, `getTideLevel` is re-exported from `gameState`, `tideHeightAt` 0..1). Catalog `tides` arrays still use three words:
-  `tideIn(list, tide)` treats `rising` as mid-tide, so `falling` matches it. Shallows are impassable only at `high`; the renderer lifts the shallow layer continuously (`terrain.update(tide01, ...)`).
+  `tideIn(list, tide)` treats `rising` as mid-tide, so `falling` matches it. Shallows are never walkable since Pass 15 (no wading anywhere); the renderer lifts the shallow layer continuously (`terrain.update(tide01, ...)`).
   Shore wash-ups depend on the tide (low all, falling most, rising some, high none) and pickups respawn at every tide/weather turn.
 - **Weather** (`data/weather.ts`): `clear | fog | rain | storm`, 6-hour blocks hashed from the day (seasonal weights; fronts last about half a day); Dread >= 55 upgrades rain to a Storm Tide
   (labelled "Blood Tide Squall" at >= 60), >= 85 fog too. Pure function of (day, minute, season, dread): nothing extra is saved. `WEATHER_LOOK` table drives `render3d/weatherFx.ts` (eased fog/light/grey/chop/rain, rain streaks,
@@ -246,6 +246,7 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   The south river runs at sea level under the **Broken Bridge** (`bridge_gap`, repair at the Workbench for 2 Pearls) between Area 1 and Area 2.
 - Traversal: ladders (`LADDER_SPOTS`, snapped to straight cliff faces at build) only join tiers that differ by exactly 1 (0-1 Mid-Ledge, 1-2 Area 5 x2, 2-3 Summit, 1-2 Pond). Vault crossings (`VAULT_CROSSINGS`) span the rivers incl. Area 4 <-> Area 3 both ways;
   the Vaulting Pole is taken from the rack in Area 2 (`LAYOUT.poleRack`). Stairs (`RAMPS`, continuous height, `canStep` uses edge heights) join Area 2 to the SE 1 ht terrace for free. The Ladder blueprint/recipe need **Hollow Hardwood** from Area 4's hardwood trees.
-  `pruneUnreachable` drops nodes in cut-off pockets and exports `REACH` (pickups spawn only on reachable tiles).
+  **No wading**: shallows, rivers and ponds are never walkable. Rounded (cut) land corners are water too: `cornerCuts`/`inCutCorner` in `gameState.ts` are shared by `terrain.ts` and movement,
+  which also probes a 0.32-tile body radius so the avatar never hangs over water. `pruneUnreachable` drops nodes in cut-off pockets and exports `REACH` (pickups spawn only on reachable tiles).
 - Terrain (`terrain.ts`): cliff walls down to the lower ground/water, chamfered convex corners and filled concave corners (also on the shallow rim), stepped stone stairs, raised fresh-water mesh, broken vs repaired bridge.
 - **Save v13**: older saves are reset (`MAP_REWORK_VERSION`, toast on load). Hooks: `&trav=ladder|vault&travat=<index|crossingId>&travrev=1&travp=0..1`; whole map: `&overview=124&x=46&y=34`.
