@@ -1,5 +1,5 @@
 import { ITEMS, NPCS } from '../data/catalog';
-import { buildIsland, CLUTTER_KINDS, GROVES, LANDMARKS, GROVE_OFFS, LAYOUT, NODES, plotAtTile, rampAt, rampHeight, REACH, sectorAt, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
+import { buildIsland, CULT_AT, CLUTTER_KINDS, GROVES, LANDMARKS, GROVE_OFFS, LAYOUT, NODES, plotAtTile, rampAt, rampHeight, REACH, sectorAt, TERRACE_H, WORLD_H, WORLD_W, WorldNode } from '../data/worldMap';
 import { isGrottoWalkable } from '../data/grotto';
 import { defaultRoster, normalizeRoster } from '../data/roster';
 import { START_TEETH, TEETH_MIGRATION_X } from '../data/economy';
@@ -285,6 +285,7 @@ export function isTileWalkable(
   if (tx >= RELIQUARY_DOOR.tx - 1 && tx <= RELIQUARY_DOOR.tx + 1 && ty === RELIQUARY_DOOR.ty - 1 && reliquaryStage(state) < 2) return false; // the tent's table row
   if (atelierBuilt(state) && tx >= ATELIER_POS.tx - 1 && tx <= ATELIER_POS.tx + 1 && ty >= ATELIER_POS.ty - 1 && ty <= ATELIER_POS.ty) return false;
   if (tx === WORKBENCH_POS.tx && ty === WORKBENCH_POS.ty) return false;
+  if (CULT_AT.has(`${tx},${ty}`)) return false; // tithe shrine, ritual lanterns, sigil stones
   const plot = plotAtTile(tx, ty);
   if (plot && plotBuilt(state, plot.id)) return false; // a restored building is solid (its ruin is walkable rubble)
 

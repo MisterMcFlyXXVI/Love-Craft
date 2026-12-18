@@ -14,7 +14,7 @@ import {
 } from '../state/gameState';
 import { LANDMARKS, RAMPS, rampAt, rampHeight, TERRACE_H } from '../data/worldMap';
 import { applyGcShader } from './gcShader';
-import { cliffTexture, cobbleTexture, flagstoneTexture, foamTexture, grassTexture, plankTexture, sandTexture, waterTexture } from './pixelTextures';
+import { cliffTexture, cobbleTexture, flagstoneTexture, foamTexture, grassTexture, plankTexture, sandTexture, tuftMaskTexture, waterTexture } from './pixelTextures';
 
 /** World-aligned UVs: one 64px texture spans 2x2 tiles => 32 texels per tile. */
 const UV_PER_TILE = 0.5;
@@ -126,6 +126,21 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   const channel = new MeshBuilder();
   const foam = new MeshBuilder();
   const wet = new MeshBuilder();
+  // grass tufts overhanging sand / paving at the same height (uv = world, for the grass colour; uv1 = across the edge, for the mask)
+  const fringe = { pos: [] as number[], uv: [] as number[], uv1: [] as number[], idx: [] as number[] };
+  const FRINGE_W = 0.3;
+  const addFringe = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number, y: number): void => {
+    const base = fringe.pos.length / 3;
+    const along0 = (Math.abs(bx - ax) > 0 ? ax : az) * UV_PER_TILE, along1 = (Math.abs(bx - ax) > 0 ? bx : bz) * UV_PER_TILE;
+    const pts: Array<[number, number, number, number]> = [
+      [ax, az, along0, 0], [bx, bz, along1, 0], [bx + nx * FRINGE_W, bz + nz * FRINGE_W, along1, FRINGE_W * UV_PER_TILE], [ax + nx * FRINGE_W, az + nz * FRINGE_W, along0, FRINGE_W * UV_PER_TILE],
+    ];
+    for (const [px, pz, u, v] of pts) { fringe.pos.push(px, y, pz); fringe.uv.push(px * UV_PER_TILE, pz * UV_PER_TILE); fringe.uv1.push(u, v); }
+    // wind the quad so it faces up (+y): normal.y of (p1-p0) x (p2-p0) = dz1*dx2 - dx1*dz2 must be positive
+    const ex = bx - ax, ez = bz - az;
+    if (ez * nx - ex * nz > 0) fringe.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else fringe.idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  };
 
   const at = (x: number, y: number): TileKind | undefined => (x < 0 || y < 0 || x >= PENINSULA_W || y >= PENINSULA_H ? undefined : PENINSULA_GRID[y][x]);
   const fresh = new MeshBuilder();          // ponds and the upper rivers (tier 1-3): never tidal
@@ -186,6 +201,16 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
         });
         const top = t === 'cliff' ? (e > 0 ? B.grass : B.sand) : builderFor(t);
         top.poly(pts, eh, s);
+        if (top === B.grass && t !== 'cliff') {
+          for (const [dx, dz] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as Array<[number, number]>) {
+            const n = cls(x + dx, y + dz);
+            if (n.c !== 'land' || (n.t !== 'sand' && n.t !== 'cobble') || Math.abs(n.h - eh) > 0.01) continue;
+            const ci = dx === 0 ? (dz < 0 ? [0, 1] : [3, 2]) : dx > 0 ? [1, 2] : [0, 3];
+            if (cut[ci[0]] || cut[ci[1]]) continue;
+            const a = CORNERS[ci[0]], b = CORNERS[ci[1]];
+            addFringe(x + a.cx, y + a.cz, x + b.cx, y + b.cz, dx, dz, eh + 0.006);
+          }
+        }
         if (t === 'sand' && e === 0 && [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dx, dz]) => { const n = at(x + dx, y + dz); return n === 'shallow_water' || n === 'deep_water' || n === 'channel'; })) wet.poly(pts, 0.022, 1);
         // walls on the four edges (trimmed where a corner was cut), down to whatever is lower beyond
         const EDGES: Array<{ dx: number; dz: number; c0: number; c1: number }> = [
@@ -340,6 +365,19 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
   for (const k of Object.keys(B)) {
     const m = texturedMesh(B[k].build(), tex[k as keyof typeof tex], `terrain-${k}`, k === 'grass' ? 'grass' : 'pave');
     if (m) group.add(m);
+  }
+  if (fringe.pos.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(fringe.pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(fringe.uv, 2));
+    g.setAttribute('uv1', new THREE.Float32BufferAttribute(fringe.uv1, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(fringe.pos.map(() => 1), 3));
+    g.setIndex(fringe.idx);
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(fringe.pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); // flat ground: always up
+    const mask = tuftMaskTexture(); mask.channel = 1; mask.flipY = false; // row 0 = the grass edge
+    const fm = new THREE.Mesh(g, applyGcShader(new THREE.MeshLambertMaterial({ map: tex.grass, alphaMap: mask, alphaTest: 0.5, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), { season: 'grass' }));
+    fm.name = 'terrain-fringe';
+    group.add(fm);
   }
   const seabedMesh = texturedMesh(seabed.build(), tex.sand, 'seabed');
   if (seabedMesh) { (seabedMesh.material as THREE.MeshLambertMaterial).color.set('#9db6a8'); group.add(seabedMesh); }

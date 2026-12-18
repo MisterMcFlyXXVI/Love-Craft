@@ -9,7 +9,7 @@ import * as THREE from 'three';
  *   uOil    : 0..1 strength of the oil-slick iridescence on materials flagged `gcOil`.
  */
 export const gcUniforms = {
-  uCurve: { value: 0.004 },
+  uCurve: { value: 0.0085 },
   uCenter: { value: 12 },
   uDread: { value: 0 },
   uTime: { value: 0 },
@@ -24,6 +24,10 @@ export const gcUniforms = {
   uFoliMix: { value: 0.0 },
   uPave: { value: new THREE.Color('#ffffff') },
   uFrost: { value: 0 },
+  /** Sightline clearance: player chest in VIEW space (xyz) + the player's ground height (w). Set by the camera rig. */
+  uPlayerView: { value: new THREE.Vector4(0, 0, -20, 0) },
+  /** 0..1 strength of the foreground screen-door fade (off by default; World3D enables it in play, never in the overview / gallery). */
+  uSight: { value: 0 },
 };
 
 const HEADER = /* glsl */ `
@@ -39,8 +43,11 @@ uniform vec3 uFoliTone;
 uniform float uFoliMix;
 uniform vec3 uPave;
 uniform float uFrost;
+uniform vec4 uPlayerView;
+uniform float uSight;
 varying vec2 vGcWorld;
 varying float vGcH;
+varying vec3 vGcView;
 `;
 
 // Pixel-quantised speckle (1/10 tile cells) so frost and snow stay crisp like the 64px textures.
@@ -131,7 +138,31 @@ mvPosition = modelViewMatrix * mvPosition;
   mvPosition.x += uDread * 0.045 * sin(depth * 0.35 + uTime * 0.6) * depth * 0.1;
   mvPosition.y += uDread * 0.05 * sin(depth * 0.9 - uTime * 0.8);
 }
+vGcView = mvPosition.xyz;
 gl_Position = projectionMatrix * mvPosition;
+`;
+
+// Foreground sightline clearance: anything nearer the camera than the player, standing taller than the player's footing and
+// overlapping the player on screen, is thinned with a 4x4 ordered dither (a GameCube-era screen-door, no blending/sorting).
+const SIGHT = /* glsl */ `
+if (uSight > 0.0) {
+  float pd = -uPlayerView.z;
+  float fd = -vGcView.z;
+  if (fd < pd - 0.9 && vGcH > uPlayerView.w + 0.42) {
+    vec2 sp = (vGcView.xy / max(fd, 0.1) - uPlayerView.xy / pd) * pd;   // screen offset, in tiles at the player's depth
+    float e = length(vec2(sp.x / 1.15, (sp.y + 0.15) / 1.5));
+    float a = uSight * (1.0 - smoothstep(0.55, 1.0, e)) * smoothstep(0.0, 1.2, pd - fd);
+    if (a > 0.0) {
+      vec2 q = mod(floor(gl_FragCoord.xy), 4.0);
+      // 4x4 Bayer threshold
+      float bt = (q.y < 1.0) ? (q.x < 1.0 ? 0.0 : q.x < 2.0 ? 8.0 : q.x < 3.0 ? 2.0 : 10.0)
+               : (q.y < 2.0) ? (q.x < 1.0 ? 12.0 : q.x < 2.0 ? 4.0 : q.x < 3.0 ? 14.0 : 6.0)
+               : (q.y < 3.0) ? (q.x < 1.0 ? 3.0 : q.x < 2.0 ? 11.0 : q.x < 3.0 ? 1.0 : 9.0)
+               :               (q.x < 1.0 ? 15.0 : q.x < 2.0 ? 7.0 : q.x < 3.0 ? 13.0 : 5.0);
+      if ((bt + 0.5) / 16.0 < a * 0.8) discard;
+    }
+  }
+}
 `;
 
 export interface GcShaderOptions {
@@ -156,9 +187,10 @@ export function applyGcShader<T extends THREE.Material>(material: T, opts: GcSha
       .replace('#include <project_vertex>', PROJECT);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${HEADER}\n${SPECKLE}`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SIGHT}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${opts.oil ? OIL : ''}\n${opts.season ? SEASON_CODE[opts.season] : ''}\n${FRAG_SHIFT}`);
   };
-  material.customProgramCacheKey = () => `gc-rolling-log-v5-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
+  material.customProgramCacheKey = () => `gc-rolling-log-v6-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
   return material;
 }
 

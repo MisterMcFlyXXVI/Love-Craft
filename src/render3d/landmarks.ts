@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { ladderKey, LADDER_SPOTS, LANDMARKS, Landmark, NODES, WorldNode } from '../data/worldMap';
+import { CULT_SITES, ladderKey, LADDER_SPOTS, LANDMARKS, Landmark, NODES, WorldNode } from '../data/worldMap';
 import { nodeUp, tileHeight } from '../state/gameState';
 import type { SaveState } from '../types';
 import { applyGcShader } from './gcShader';
-import { makeBlobShadow } from './gcMaterial';
+import { getPoolTex, makeBlobShadow } from './gcMaterial';
 import { Kit, PROCEDURAL_MODELS, Tone, type ModelName } from './proceduralModels';
 
 /** Pass 3 scenery: sea-stacks, ruins, wrecks, the sealed grotto, ladder hooks / signposts, dig spots, brush and tree stumps. */
@@ -89,6 +89,7 @@ export class WorldDecor {
   constructor() {
     this.group.name = 'world-decor';
     for (const l of LANDMARKS) this.addLandmark(l);
+    this.addCult();
     this.addLadders();
     for (const n of NODES) this.addNode(n);
   }
@@ -120,6 +121,38 @@ export class WorldDecor {
       s.position.set(tx + 0.5 + dx, y + 0.014, ty + 0.5 + dz);
       this.group.add(s);
     }
+  }
+
+  /** Pass 1: the blood cult's shrine, lanterns and sigil stones; crimson light pools that wake at dusk and with Dread. */
+  private cultPools: THREE.Mesh[] = [];
+  readonly cultLight = new THREE.PointLight('#ff4a3a', 0, 5.5, 1.6);
+  private addCult(): void {
+    for (const c of CULT_SITES) {
+      const rot = c.rot * (Math.PI / 2);
+      if (c.kind === 'tithe_shrine') {
+        this.put(this.slot('tithe_shrine'), c.tx, c.ty, rot, 1.05, 0.62);
+        this.cultLight.position.set(c.tx + 0.5, tileHeight(c.tx, c.ty) + 0.9, c.ty + 0.95);
+        this.group.add(this.cultLight);
+      } else if (c.kind === 'ritual_lantern') {
+        // the hook arm points +X: mirror the right-hand lantern so both lamps lean in toward the shrine
+        const o = this.slot('ritual_lantern'); this.put(o, c.tx, c.ty, 0, 1.05, 0.3); if (c.rot === 2) o.scale.x = -1.05;
+      } else this.put(this.slot('sigil_stone'), c.tx, c.ty, rot + 0.25, 1.1, 0.4);
+      if (c.kind !== 'sigil_stone') {
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(c.kind === 'tithe_shrine' ? 1.5 : 1.0, 20), applyGcShader(new THREE.MeshBasicMaterial({ map: getPoolTex(), color: '#ff5a46', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })));
+        pool.rotation.x = -Math.PI / 2; pool.position.set(c.tx + 0.5 + (c.kind === 'ritual_lantern' ? (c.rot === 2 ? -0.36 : 0.36) : 0), tileHeight(c.tx, c.ty) + 0.03, c.ty + 0.6);
+        pool.renderOrder = 2; pool.userData.seed = c.tx * 1.7 + c.ty;
+        this.cultPools.push(pool); this.group.add(pool);
+      }
+    }
+  }
+  /** night 0..1 (dusk lanterns), d01 Dread: by day the shrine is a curiosity; at night and under Dread it burns. */
+  updateCult(t: number, night: number, d01: number): void {
+    const glow = Math.min(1, night * 0.9 + d01 * 0.5);
+    for (const p of this.cultPools) {
+      const f = 0.85 + 0.1 * Math.sin(t * 9.3 + p.userData.seed) + 0.05 * Math.sin(t * 23 + p.userData.seed * 2);
+      (p.material as THREE.MeshBasicMaterial).opacity = (0.05 + glow * 0.5) * f;
+    }
+    this.cultLight.intensity = (0.4 + glow * 9) * (0.9 + 0.1 * Math.sin(t * 11));
   }
 
   private addLandmark(l: Landmark): void {

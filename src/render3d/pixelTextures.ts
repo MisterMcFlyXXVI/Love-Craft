@@ -155,12 +155,12 @@ export function flagstoneTexture(): THREE.CanvasTexture {
 
 /** Chasm / headland rock with horizontal strata. */
 export function cliffTexture(): THREE.CanvasTexture {
-  const tones = [hex('#6b6a66'), hex('#5a5955'), hex('#7a776f'), hex('#4c4b49')];
+  const tones = [hex('#7a7468'), hex('#6a655c'), hex('#8a8478'), hex('#5d5850')];
   return paint((x, y) => {
     const band = Math.floor((y + Math.sin(x * 0.2) * 2) / 8);
     let c = tones[Math.floor(h2(band, 0, 5) * tones.length)];
     if (h2(Math.floor(x / 4), band, 3) > 0.72) c = shade(c, 0.8);
-    if ((y + Math.round(Math.sin(x * 0.2) * 2)) % 8 === 0) c = shade(c, 0.62);
+    if ((y + Math.round(Math.sin(x * 0.2) * 2)) % 8 === 0) c = shade(c, 0.74);
     if (h2(x, y, 15) > 0.95) c = shade(c, 1.2);
     return c;
   });
@@ -185,5 +185,23 @@ export function foamTexture(): THREE.CanvasTexture {
       const n = Math.sin(x * 0.5 + Math.sin(y * 0.4) * 1.5) + Math.sin(y * 0.8 + x * 0.2) * 0.8 + h2(x, y, 3) * 0.6;
       return n > 0.7 ? 0.95 : n > 0.35 ? 0.5 : 0;
     }
+  );
+}
+
+/**
+ * Grass-edge tuft mask (alpha only, read from the green channel). Row 0 is the grass edge; each column carries a blade or
+ * tuft 2..9 texels long, so where grass meets sand or paving the border reads as hand-placed tufts, not a tile seam.
+ * Mapped at the terrain's 32 texels per tile, so the pixels match the grass they extend.
+ */
+export function tuftMaskTexture(): THREE.CanvasTexture {
+  const len: number[] = [];
+  for (let x = 0; x < 64; x++) {
+    const clump = h2(Math.floor(x / 5), 0, 41);                   // tufts come in little clumps
+    const blade = h2(x, 1, 43);
+    len.push(Math.round(1 + clump * 4 + (blade > 0.72 ? 3 + blade * 2 : blade * 2)));
+  }
+  return paint(
+    () => [255, 255, 255],
+    (x, y) => (y < len[x] ? 1 : 0),
   );
 }

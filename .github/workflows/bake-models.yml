@@ -38,7 +38,7 @@ jobs:
       - name: List baked models
         run: |
           ls -l public/models/*.glb
-          for m in totem brazier bench gravestone specimen_jar archway lighthouse workbench sea_stack ruin_arch cairn wreck pole_rack trophy_plinth gramophone; do test -s public/models/$m.glb || { echo "missing $m.glb"; exit 1; }; done
+          for m in totem brazier bench gravestone specimen_jar archway lighthouse workbench sea_stack ruin_arch cairn wreck pole_rack trophy_plinth gramophone tithe_shrine ritual_lantern sigil_stone; do test -s public/models/$m.glb || { echo "missing $m.glb"; exit 1; }; done
 
       - name: Commit and push baked models
         run: |

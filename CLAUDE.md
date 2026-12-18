@@ -25,10 +25,10 @@ camera, high-poly), this file wins.**
 ## GameCube 3D Visual Rules (strict)
 
 ### 1. Camera & Rolling-Log Shader
-- **Fixed high-angle tilted perspective camera, ~48-52 degrees pitch** (default 50), fixed yaw, fov ~40. It follows the
-  player; it never orbits, zooms freely, or goes orthographic/top-down.
+- **Fixed tilted perspective camera, ~36 degrees pitch** (lowered from 50 in the Visual Pass 1; keep it within 32-40), fixed yaw, fov ~40,
+  leading slightly ahead of the player outdoors. It follows the player; it never orbits, zooms freely, or goes orthographic/top-down.
 - A **custom GLSL vertex shader curves the world along a subtle cylindrical "rolling log" horizon** as the player moves:
-  bend in *view space* (`mvPosition.y -= uCurve * (depth - uCenter)^2`, default `uCurve ~ 0.004`, `uCenter` = camera
+  bend in *view space* (`mvPosition.y -= uCurve * (depth - uCenter)^2`, default `uCurve ~ 0.0085` at the 36 degree pitch, `uCenter` = camera
   distance to the player), so the crest of the log is always under the player and the world falls away around them.
   Implemented in `src/render3d/gcShader.ts` (`applyGcShader`); `projectBent()` is its CPU twin (nameplates, tile picking).
 - **Every material in the world uses it**, including ground, water, blob shadows, decals and the stencil puddles.
@@ -60,7 +60,7 @@ camera, high-poly), this file wins.**
 
 ## Asset pipeline
 Source of truth is code: `scripts/bpy/bake_eldritch_props.py` builds `cottage`, `reliquary`, `villager`, `pine_tree`,
-`altar`, `dock` plus the Pass-2 placeables `totem`, `brazier`, `bench`, `gravestone`, `specimen_jar`, `archway` and the Pass-16 hero props (`lighthouse`, `workbench`, `sea_stack`, `ruin_arch`, `cairn`, `wreck`, `pole_rack`, `trophy_plinth`, `gramophone`) -> `public/models/*.glb`.
+`altar`, `dock` plus the Pass-2 placeables `totem`, `brazier`, `bench`, `gravestone`, `specimen_jar`, `archway` and the Pass-16 hero props (`lighthouse`, `workbench`, `sea_stack`, `ruin_arch`, `cairn`, `wreck`, `pole_rack`, `trophy_plinth`, `gramophone`) and the Visual-Pass-1 cult props (`tithe_shrine`, `ritual_lantern`, `sigil_stone`) -> `public/models/*.glb`.
 New props are authored in Three space via the `TK` adapter in the baker (numbers match `proceduralModels.ts` line for line). `pip install bpy` runs the baker locally: `python scripts/bpy/bake_eldritch_props.py [-- name]`. `.github/workflows/bake-models.yml` bakes on push to `scripts/bpy/**`, validates
 (COLOR_0 present, no UVs/textures, tri budget), commits the GLBs, then runs a headless render job.
 `src/render3d/models.ts` `loadModel()` loads the GLB and **falls back to the procedural mesh in
@@ -262,3 +262,14 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - Wearables stay procedural (each garment is recoloured per palette): hats are scaled 1.2 about the head centre and lifted so they sit on the sculpted hair; face pieces 1.7 (mask 1.55) and pushed forward to the eye plane.
 - UI: sticky `.modal-header` / `.guide-tabs` / `.craft-tabs` are opaque; tabs dock under the header via `--tabs-top` (ResizeObserver in `main.ts`), so a wrapping ribbon title never overlaps. Reliquary title is `Reliquary · N preserved`.
 - Debug hooks: `&zoom=N` (N tiles across, still follows the player) for close-ups; `window.__GC_PICKUPS__()` lists live pickups (autostart only).
+
+## Visual Pass 1: camera, edges, cozy vs cult
+- **Camera** 36 degree pitch, `W` 11.2 portrait / 14.2 landscape tiles, a small forward lead outdoors, fog pushed back (`near 1.45 - d*0.3`, `far 3.1 - d*0.9` x distance).
+- **Sightline clearance**: `uPlayerView` (player in view space + ground height) and `uSight` (eased 0..1; 0 in the model gallery, overview and traversals) make `applyGcShader` dither-discard
+  (4x4 Bayer) fragments that sit between the camera and the player, above the player's feet, inside a screen ellipse round them. Cache key `gc-rolling-log-v6`.
+- **Edges**: grass meets sand/cobble with a tufted fringe strip (`terrain-fringe`, `tuftMaskTexture()` alpha mask on uv1, grass colour on uv); cliff texture is warmer/lighter; daytime fog `#cdd6c6`, warmer hemi ground;
+  the player lantern is a faint glow by day and a real pool at night.
+- **Cult contrast**: `CULT_SITES` / `CULT_AT` in `worldMap.ts` (not in the grid: no RNG or save impact; the tiles are solid in `isTileWalkable`): a tithe shrine with two ritual lanterns in the river meadow (28,43) and sigil stones.
+  Drawn by `WorldDecor.addCult` / `updateCult` (crimson pool decals + a point light that wake at night and with Dread). **Sea tentacles** (`render3d/seaTentacles.ts`): rosy-violet jointed arms with pale suckers
+  that rise and curl out of the deep water off the south-west shore; at calm one or two wave lazily, with Dread more surface, taller and tighter.
+- No save change.

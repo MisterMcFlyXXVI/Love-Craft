@@ -37,7 +37,8 @@ import { fishDisplayLength, fishMesh } from './fishModels';
 import { isSea } from '../data/contentFauna';
 import { buildFurniture } from './furnitureModels';
 import { isCrawlerForm, seaMesh } from './creatureModels';
-import { gcTexture, makeBlobShadow } from './gcMaterial';
+import { getPoolTex, makeBlobShadow } from './gcMaterial';
+import { SeaTentacles } from './seaTentacles';
 import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
 import { loadModel, MODEL_NAMES, ModelName } from './models';
 import * as P from './propModels';
@@ -90,7 +91,9 @@ export interface RenderContext {
 }
 
 type Loc = 'peninsula' | 'sanctum' | 'reliquary' | 'grotto';
-const PITCH = THREE.MathUtils.degToRad(50);
+// Pass 1 (visual & living world): a lower, more intimate ~36deg tilt. The rolling-log bend (uCurve) is stronger to match,
+// so the far world falls away over the crest instead of showing a flat horizon line.
+const PITCH = THREE.MathUtils.degToRad(36);
 const lerpAngle = (a: number, b: number, t: number): number => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * t; };
 const faceY = (angleTile: number): number => Math.PI / 2 - angleTile; // tile-space heading -> three.js rotation.y for a +Z-front model
 
@@ -98,7 +101,7 @@ const faceY = (angleTile: number): number => Math.PI / 2 - angleTile; // tile-sp
 interface Sky { fog: string; sun: string; sunI: number; hemiSky: string; hemiGround: string; hemiI: number; lantern: number }
 const SKY: Array<[number, Sky]> = [
   [450, { fog: '#e9c9a4', sun: '#ffd9a0', sunI: 2.1, hemiSky: '#ffe6c8', hemiGround: '#7a6a45', hemiI: 1.15, lantern: 0.35 }],
-  [810, { fog: '#b9c8cc', sun: '#fff1d0', sunI: 2.3, hemiSky: '#d9e6ea', hemiGround: '#728058', hemiI: 1.25, lantern: 0.15 }],
+  [810, { fog: '#cdd6c6', sun: '#fff1d0', sunI: 2.3, hemiSky: '#d9e6ea', hemiGround: '#848652', hemiI: 1.25, lantern: 0.15 }],
   [1140, { fog: '#cc8a62', sun: '#ffb07a', sunI: 1.5, hemiSky: '#e6b095', hemiGround: '#52424a', hemiI: 0.9, lantern: 0.7 }],
   [1500, { fog: '#1f2a3d', sun: '#7088c4', sunI: 0.45, hemiSky: '#3a4a78', hemiGround: '#1b212e', hemiI: 0.55, lantern: 1.0 }],
 ];
@@ -217,9 +220,11 @@ export class World3D {
   private vh = 0;
   private camDist = 20;
   private tmpV = new THREE.Vector3();
+  private tmpV2 = new THREE.Vector3();
+  private tentacles = new SeaTentacles();
   private tmpCol = new THREE.Color();
   /** Current fog/sky colour as hex, and how strongly the DOM horizon haze should show (peninsula only). Read by main.ts. */
-  skyHex = '#b9c8cc';
+  skyHex = '#cdd6c6';
   skyHaze = 0;
   private lastLoc: Loc = 'peninsula';
 
@@ -374,7 +379,7 @@ export class World3D {
 
     // Pass 3: sea-stacks, ruins, wrecks, ladder hooks, dig spots, brush, stumps
     this.frontier = new FrontierLayer();
-    pen.add(this.decor.group, this.travFx.group, this.frontier.group);
+    pen.add(this.decor.group, this.travFx.group, this.frontier.group, this.tentacles.group);
     this.decor.eyeTargets.forEach((o, i) => this.fx.addEye(o, [0, 0.9 + (i % 3) * 0.3, 0.25], 0.12, 48 + (i % 5) * 8));
 
 
@@ -554,7 +559,7 @@ export class World3D {
     const aspect = vw / vh;
     const ov = (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW;
     const zm = (window as unknown as { __GC_ZOOM?: number }).__GC_ZOOM;          // debug close-up (&zoom=N tiles across), still follows the player
-    const W = ov ? ov : zm ? zm : aspect < 1 ? 12.6 : 15.6;                              // world tiles across the screen at the player's depth
+    const W = ov ? ov : zm ? zm : aspect < 1 ? 11.2 : 14.2;                              // world tiles across the screen at the player's depth
     const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(W / (2 * 20 * aspect))), 34, 52);
     this.camera.fov = fov;
     this.camera.aspect = aspect;
@@ -630,8 +635,8 @@ export class World3D {
     this.skyHaze = peninsulaOn ? 1 : 0;
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(sallow);
-    fog.near = this.camDist * (peninsulaOn ? (1.1 - d01 * 0.25) * sl.fogNear * wl.fogMul : loc === 'grotto' ? 1.15 : 1.6);
-    fog.far = this.camDist * (peninsulaOn ? (2.5 - d01 * 0.8) * sl.fogFar * (0.55 + wl.fogMul * 0.45) : loc === 'grotto' ? 2.5 : 3.4);
+    fog.near = this.camDist * (peninsulaOn ? (1.45 - d01 * 0.3) * sl.fogNear * wl.fogMul : loc === 'grotto' ? 1.15 : 1.6);
+    fog.far = this.camDist * (peninsulaOn ? (3.1 - d01 * 0.9) * sl.fogFar * (0.55 + wl.fogMul * 0.45) : loc === 'grotto' ? 2.5 : 3.4);
     this.sun.color.set(sky.sun);
     if (peninsulaOn) this.sun.color.lerp(sl.sunTint, sl.sunMix * daylight);
     this.sun.intensity = sky.sunI * (peninsulaOn ? sl.sunMul * Math.min(1, wl.lightMul) : 1) * (1 + rc.flash);
@@ -673,7 +678,7 @@ export class World3D {
     this.lantern.getWorldPosition(this.tmpV);
     this.playerLight.position.set(this.tmpV.x, this.tmpV.y + 0.35, this.tmpV.z);
     const lanternTool = state.activeTool === 'lantern';
-    this.playerLight.intensity = (22 + night * 26) * flick * (lanternTool ? 1.45 : 1);
+    this.playerLight.intensity = (5 + night * 43) * flick * (lanternTool ? 1.45 : 1);
     this.playerLight.distance = lanternTool ? 12 : 9;
     this.toolRod.visible = state.activeTool === 'rod';
     this.toolNet.visible = state.activeTool === 'net';
@@ -698,6 +703,8 @@ export class World3D {
     this.frontier.sync(state);
     this.frontier.update(t);
     this.decor.update(t, d01);
+    this.decor.updateCult(t, night, d01);
+    this.tentacles.update(t, dt, d01, loc === 'peninsula');
     this.travFx.update(dt);
     if (this.toolNet.visible) {
       const swing = rc.netSwingTimer > 0 ? (0.25 - rc.netSwingTimer) * 5 : 0;
@@ -706,6 +713,8 @@ export class World3D {
 
     // --- camera rig: fixed yaw, ~50deg pitch, crest of the rolling log at the player
     const want = this.tmpV.set(state.playerX, 0.35 + ph, state.playerY);
+    // at the low tilt the camera leads a little ahead (north) so the player sits just below centre and you see where you are going
+    if (loc !== 'sanctum') want.z -= this.vw < this.vh ? 0.45 : 1.05;
     if (loc === 'sanctum') {
       // each room is framed on its own: the camera favours the room's centre and only drifts toward the player
       const R = ROOM_BY_ID[this.curRoom], cx = (R.x0 + R.x1 + 1) / 2, cz = (R.y0 + R.y1 + 1) / 2 + 0.5;
@@ -720,6 +729,12 @@ export class World3D {
     if (shake > 0.01) this.camera.position.add(this.tmpV.set((Math.random() - 0.5) * 0.3 * shake, (Math.random() - 0.5) * 0.22 * shake, (Math.random() - 0.5) * 0.12 * shake)); // the bite's micro-shake
     this.camera.lookAt(this.camTarget);
     this.camera.updateMatrixWorld();
+    { // sightline clearance: where the player stands, in view space (chest height) + their footing for the shader's fade
+      const pv = this.tmpV2.set(state.playerX, ph + 0.62, state.playerY).applyMatrix4(this.camera.matrixWorldInverse);
+      gcUniforms.uPlayerView.value.set(pv.x, pv.y, pv.z, ph);
+      const wantSight = ovw ? 0 : (rc.traverse ? 0.6 : 1);
+      gcUniforms.uSight.value += (wantSight - gcUniforms.uSight.value) * (1 - Math.exp(-dt * 6));
+    }
     this.sun.position.set(this.camTarget.x - 6, 10, this.camTarget.z + 7);
     this.sun.target.position.copy(this.camTarget);
     setGcLook(d01, t, this.camDist);
@@ -1327,26 +1342,6 @@ export class World3D {
 
 /** Ground-dwelling critters scuttle along the sand instead of fluttering. */
 const isCrawler = (id: string): boolean => id === 'shore_crab' || id === 'salt_scarab' || id.endsWith('centipede') || isCrawlerForm(id);
-
-let poolTex: THREE.CanvasTexture | null = null;
-/** Posterised radial light-pool texture (5 hard rings, Nearest-filtered: GC-style glow). */
-function getPoolTex(): THREE.CanvasTexture {
-  if (poolTex) return poolTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  const img = g.createImageData(64, 64);
-  for (let py = 0; py < 64; py++) for (let px = 0; px < 64; px++) {
-    const d = Math.hypot(px - 31.5, py - 31.5) / 32;
-    const a = d > 1 ? 0 : Math.ceil((1 - d) * 4) / 4;
-    const i = (py * 64 + px) * 4;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-    img.data[i + 3] = Math.round(255 * a * a);
-  }
-  g.putImageData(img, 0, 0);
-  poolTex = gcTexture(c);
-  return poolTex;
-}
 
 /** Decorative pines on the cliff-tops and meadows: deterministic, kept off paths, cliff lips, water banks, reserved sites and nodes. */
 function scenicPineSpots(): Array<[number, number]> {
