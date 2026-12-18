@@ -18,7 +18,8 @@
  * viewport it stages the player and the villagers on a clear patch of grass and drives the debug close-up camera
  * (window.__GC_CHARCAM, see World3D.applyCharCam) through front / three-quarter / side / back angles, outing poses, and a
  * night lantern shot, writing verify_shots/chars/<shot>-<viewport>-dreadNNN.png plus one contact sheet per Dread x viewport
- * (verify_shots/chars/sheet-<viewport>-dreadNNN.png). Inspecting those sheets is part of the visual gate (CLAUDE.md).
+ * (verify_shots/chars/sheet-<viewport>-dreadNNN.png), and a 4-angle turnaround sheet (chars/turn-<viewport>-dreadNNN.png:
+ * front / 3/4 / profile / back for the player and each kin archetype). Inspecting those sheets is part of the visual gate (CLAUDE.md).
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -73,6 +74,31 @@ const CHAR_SHOTS = [
   { name: 'player-lantern-night', cam: { target: 'player', yaw: 30 }, night: true },
   { name: 'obediah-lamp-night', cam: { target: 'malakor', yaw: -35, pose: 'lamp' }, night: true },
 ];
+/**
+ * Turnaround gate: every row is one character seen from the four TURN_ANGLES, on one sheet per Dread x viewport
+ * (verify_shots/chars/turn-<viewport>-dreadNNN.png). Rows cover the player (bare, in worn gear, and by lantern light at night)
+ * and each kin archetype: dream/snout (Obediah), cephalopod (Keziah), deep-one fins + goggles (Zadok), carapace (Armitage),
+ * deep-one bob (Lavinia). `scene` picks the page: day 13:30, night 21:00, or day with hat + face wearables on the player.
+ */
+const TURN_ANGLES = [['front', 0], ['3/4', 40], ['profile', 90], ['back', 180]];
+const TURN_ROWS = [
+  { label: 'player', target: 'player', scene: 'day' },
+  { label: 'obediah (dream)', target: 'malakor', scene: 'day' },
+  { label: 'keziah (cephalopod)', target: 'vespera', scene: 'day' },
+  { label: 'zadok (deep)', target: 'barnaby', scene: 'day' },
+  { label: 'armitage (carapace)', target: 'mordecai', scene: 'day' },
+  { label: 'lavinia (deep)', target: 'gideon', scene: 'day' },
+  { label: 'player hood+mask+habit', target: 'player', scene: 'worn' },
+  { label: 'player tricorn+patch+coat', target: 'player', scene: 'worn2' },
+  { label: 'player lantern night', target: 'player', scene: 'night' },
+  { label: 'keziah night', target: 'vespera', scene: 'night' },
+];
+const TURN_SCENES = {
+  day: 'minute=810',
+  night: 'minute=1260',
+  worn: 'minute=810&wear=wear_cultist_plum,wear_mask_bone,wear_habit_bone',
+  worn2: 'minute=810&wear=wear_tricorn_heather,wear_eyepatch_rust,wear_coat_oilskin',
+};
 
 async function startVite(port) {
   // Run vite's JS entry with our own node so kill() hits the real server (npx would leave a grandchild alive).
@@ -237,6 +263,59 @@ try {
         await sp.close();
         await writeFile(path.join(outDir, `sheet-${tag}.png`), Buffer.from(sheetB64, 'base64'));
         report.push({ file: path.join(path.basename(args.out), 'chars', `sheet-${tag}.png`), sheet: true, ok: true });
+
+        // turnaround: rows = characters, columns = front / 3/4 / profile / back
+        const turn = new Map();
+        for (const [scene, sq] of Object.entries(TURN_SCENES)) {
+          const rows = TURN_ROWS.filter((r) => r.scene === scene);
+          if (!rows.length) continue;
+          const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: vp.label === 'portrait' });
+          const page = await ctx.newPage();
+          const errors = [];
+          page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+          page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+          await page.goto(`${base}/?${STAGE}&${sq}${dread === null ? '' : `&dread=${dread}`}`, { waitUntil: 'load' });
+          await page.waitForFunction(() => window.__GC_READY__, null, { timeout: 60000 }).catch(() => errors.push('never ready'));
+          await page.evaluate(() => document.body.classList.add('no-hud'));
+          for (const row of rows) {
+            const cells = [];
+            for (const [angle, yaw] of TURN_ANGLES) {
+              await page.evaluate((cam) => { window.__GC_CHARCAM = cam; }, { target: row.target, yaw });
+              await page.waitForTimeout(Math.max(700, args.waitMs * 0.6));
+              const png = await page.screenshot();
+              const stats = await frameStats(browser, png);
+              const issues = [...errors.splice(0)];
+              if (stats.distinctColors < 24) issues.push(`turnaround looks flat (${stats.distinctColors} colours)`);
+              if (stats.nearBlackPct > 60) issues.push(`turnaround is ${stats.nearBlackPct}% near-black`);
+              if (issues.length) problems.push(`chars/turn ${row.label} ${angle} ${tag}: ${issues.join('; ')}`);
+              cells.push(png.toString('base64'));
+            }
+            turn.set(row.label, cells);
+          }
+          await ctx.close();
+        }
+        const tp = await browser.newPage();
+        const turnB64 = await tp.evaluate(async ({ rows, angles, w, h }) => {
+          // crop the centre of each frame (the character) so a 10 x 4 grid stays legible
+          const cw = Math.round(Math.min(w, h) * 0.62), chh = Math.round(cw * 1.25), lw = 150, pad = 4;
+          const c = document.createElement('canvas'); c.width = lw + angles.length * (cw + pad); c.height = 20 + rows.length * (chh + pad);
+          const g = c.getContext('2d'); g.fillStyle = '#1b1d22'; g.fillRect(0, 0, c.width, c.height);
+          g.font = '13px sans-serif'; g.fillStyle = '#efe4c4';
+          angles.forEach((a, i) => g.fillText(a, lw + i * (cw + pad) + 4, 14));
+          for (let r = 0; r < rows.length; r++) {
+            const y = 20 + r * (chh + pad);
+            g.fillText(rows[r][0], 4, y + chh / 2);
+            for (let i = 0; i < rows[r][1].length; i++) {
+              const img = new Image(); img.src = `data:image/png;base64,${rows[r][1][i]}`; await img.decode();
+              const sw = Math.min(w, cw / chh * h), sh = sw * chh / cw;
+              g.drawImage(img, (w - sw) / 2, (h - sh) / 2, sw, sh, lw + i * (cw + pad), y, cw, chh);
+            }
+          }
+          return c.toDataURL('image/png').split(',')[1];
+        }, { rows: TURN_ROWS.filter((r) => turn.has(r.label)).map((r) => [r.label, turn.get(r.label)]), angles: TURN_ANGLES.map((a) => a[0]), w: vp.width * args.scale, h: vp.height * args.scale });
+        await tp.close();
+        await writeFile(path.join(outDir, `turn-${tag}.png`), Buffer.from(turnB64, 'base64'));
+        report.push({ file: path.join(path.basename(args.out), 'chars', `turn-${tag}.png`), sheet: true, ok: true });
       }
     }
   }

@@ -65,6 +65,8 @@ function split(src: THREE.BufferGeometry, m: THREE.Matrix4): Record<Part, THREE.
       geo.setAttribute(name, new THREE.BufferAttribute(arr, sz, a.normalized));
     }
     if (part !== 'core') { const p = PIVOT[part]; geo.translate(-p[0], -p[1], -p[2]); }
+    // ACNH reset: characters are smooth-shaded (props stay faceted). Weld each shell by position + colour and average its normals.
+    smoothNormals(geo);
     geo.computeBoundingSphere();
     out[part] = geo;
   }
@@ -126,4 +128,31 @@ export function pose(limbs: Limbs, p: Pose, ease = 1): void {
   set(limbs.armP, p.armP ?? 0, (p.spreadP ?? 0) + 0.06, 1);
   set(limbs.legN, p.legN ?? 0, 0, -1);
   set(limbs.legP, p.legP ?? 0, 0, 1);
+}
+
+/**
+ * ACNH reset: soft shading for characters. Area-weighted face normals are averaged per welded position (colours and baked AO
+ * are left alone, so this works on the GLB and the procedural twin alike). Edges sharper than ~70 degrees stay crisp.
+ */
+export function smoothNormals(geo: THREE.BufferGeometry, crease = 1.2): void {
+  const g = geo.index ? null : geo;
+  if (!g) { geo.computeVertexNormals(); return; }
+  const pos = g.attributes.position, n = pos.count;
+  const fn: THREE.Vector3[] = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let t = 0; t < n / 3; t++) {
+    a.fromBufferAttribute(pos, t * 3); b.fromBufferAttribute(pos, t * 3 + 1); c.fromBufferAttribute(pos, t * 3 + 2);
+    fn.push(new THREE.Vector3().crossVectors(b.sub(a), c.sub(a)));   // length = 2 * area
+  }
+  const key = (i: number): string => `${Math.round(pos.getX(i) * 2000)},${Math.round(pos.getY(i) * 2000)},${Math.round(pos.getZ(i) * 2000)}`;
+  const groups = new Map<string, number[]>();
+  for (let i = 0; i < n; i++) { const k = key(i); const l = groups.get(k); if (l) l.push(i); else groups.set(k, [i]); }
+  const out = new Float32Array(n * 3), cosC = Math.cos(crease), mine = new THREE.Vector3(), acc = new THREE.Vector3(), un = new THREE.Vector3(), uo = new THREE.Vector3();
+  for (const list of groups.values()) for (const i of list) {
+    mine.copy(fn[Math.floor(i / 3)]); un.copy(mine).normalize(); acc.set(0, 0, 0);
+    for (const j of list) { const o = fn[Math.floor(j / 3)]; uo.copy(o).normalize(); if (un.dot(uo) >= cosC) acc.add(o); }
+    if (acc.lengthSq() < 1e-12) acc.copy(un);
+    acc.normalize(); out[i * 3] = acc.x; out[i * 3 + 1] = acc.y; out[i * 3 + 2] = acc.z;
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
 }

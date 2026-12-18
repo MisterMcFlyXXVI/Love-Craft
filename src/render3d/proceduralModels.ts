@@ -32,6 +32,7 @@ export class Kit {
   private tmp = new THREE.Color();
   /** Pass 12: chamfer every chunky box (min side >= 0.1) so furniture, shrines and stalls never read as raw cubes. Baked-twin models pass false. */
   constructor(private bevel = true) {}
+  get empty(): boolean { return this.parts.length === 0; }
 
   private add(geo: THREE.BufferGeometry, tone: Tone, m: THREE.Matrix4): void {
     const g = geo.index ? geo.toNonIndexed() : geo; // faceted: no shared vertices

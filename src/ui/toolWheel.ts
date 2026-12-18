@@ -45,7 +45,7 @@ export function createToolWheel(host: HTMLElement, chipHost: HTMLElement, api: W
       const mid = -90 + i * step, a0 = mid - step / 2 + GAP / 2, a1 = mid + step / 2 - GAP / 2;
       const [cx, cy] = pt((R_OUT + R_IN) / 2 + 2, mid).split(' ').map(Number);
       const cls = `wedge${it.id === act ? ' active' : ''}${i === hi ? ' hi' : ''}${it.passive ? ' passive' : ''}`;
-      wedges += `<g class="${cls}" data-i="${i}"><path d="${wedgePath(a0, a1)}"/><g class="ico" transform="translate(${cx - 12 * 1.35},${cy - 12 * 1.35 - 3}) scale(1.35)" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[it.id] ?? ICON.hand}"/></g><text x="${cx}" y="${cy + 17}" text-anchor="middle">${it.key ?? ''}</text></g>`;
+      wedges += `<g class="${cls}" data-i="${i}"><path d="${wedgePath(a0, a1)}"/><g class="ico" transform="translate(${cx - 12 * 1.35},${cy - 12 * 1.35 - 3}) scale(1.35)" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[it.id] ?? ICON.hand}"/></g><text x="${cx}" y="${cy + 17}" text-anchor="middle">${it.key ?? (it.passive ? 'carried' : '')}</text></g>`;
     });
     const cur = items[hi];
     layer.innerHTML = `<div class="tool-wheel${open ? ' open' : ''}"><svg viewBox="-100 -100 200 200">${wedges}<circle class="hub" r="${R_IN - 3}"/></svg><div class="hub-read"><b>${cur ? cur.label : ''}</b><i>${cur?.tier ? `Tier ${cur.tier}` : cur?.passive ? 'Carried' : ''}</i><small>${cur?.note ?? (cur?.id === act ? 'In hand' : 'Tap to equip')}</small></div></div>`;

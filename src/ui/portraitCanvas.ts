@@ -1,33 +1,24 @@
+import { facePortrait, headLookFor } from '../render3d/charHeads';
+
 /**
- * Draws an NPC portrait PNG onto a dialogue portrait canvas and layers
- * live uncanny overlays: asynchronous eye blinking, cursor-tracking pupils,
- * subtle jaw/neck micro-jitter at high Dread, and creeping barnacle tendrils
- * at high Devotion.
+ * Dialogue portrait: painted live from the speaker's head look + face atlas (the same character as on the island),
+ * with an occasional blink, a worried face at high Dread, a small jitter above Dread 55 and creeping tendrils at high Devotion.
+ * `portraitUrl` / the pointer are kept in the signature for callers but no longer used (the old PNG portraits predate the ACNH heads).
  */
-
 export class PortraitOverlay {
-  private cache = new Map<string, HTMLImageElement>();
-
   public draw(
     canvas: HTMLCanvasElement,
     npcId: string,
-    portraitUrl: string,
-    pointerNormX: number,
-    pointerNormY: number,
+    _portraitUrl: string,
+    _pointerNormX: number,
+    _pointerNormY: number,
     timeSec: number,
     dread: number,
-    devotion: number
+    devotion: number,
+    twin = false
   ): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-
-    let img = this.cache.get(npcId);
-    if (!img) {
-      img = new Image();
-      img.src = portraitUrl;
-      this.cache.set(npcId, img);
-    }
-
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
@@ -37,46 +28,10 @@ export class PortraitOverlay {
     ctx.save();
     ctx.translate(jitter, 0);
 
-    if (img.complete && img.naturalWidth > 0) {
-      ctx.drawImage(img, 0, 0, w, h);
-    } else {
-      ctx.fillStyle = '#181a1c';
-      ctx.fillRect(0, 0, w, h);
-    }
-
-    // Cursor-tracking pupils + asynchronous blinking (aligned to 256x256 portrait proportions)
-    if (npcId !== 'malakor') {
-      const asym = npcId === 'barnaby' ? 5 : npcId === 'vespera' ? -3 : npcId === 'mordecai' ? 6 : 2;
-      const lx = (110 / 256) * w;
-      const ly = (92 / 256) * h;
-      const rx = (146 / 256) * w;
-      const ry = ((92 - asym) / 256) * h;
-      const ox = (pointerNormX - 0.5) * 4.5;
-      const oy = (pointerNormY - 0.5) * 3.0;
-
-      const blinkL = Math.sin(timeSec * 1.45 + 0.5) > 0.965;
-      const blinkR = Math.sin(timeSec * 1.9 + 2.7) > 0.965;
-
-      ctx.fillStyle = dread > 70 ? '#7a3b2a' : '#111315';
-      if (!blinkL) {
-        ctx.beginPath();
-        ctx.arc(lx + ox, ly + oy, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = '#8b8370';
-        ctx.fillRect(lx - 7, ly - 2, 14, 5);
-      }
-
-      ctx.fillStyle = dread > 70 ? '#7a3b2a' : '#111315';
-      if (!blinkR) {
-        ctx.beginPath();
-        ctx.arc(rx + ox, ry + oy, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillStyle = '#8b8370';
-        ctx.fillRect(rx - 7, ry - 2, 14, 5);
-      }
-    }
+    // the portrait is painted from the villager's own head look + face atlas (charHeads), so it matches the 3D character;
+    // the blink and the worried face follow the same rules as on the island
+    const blink = Math.sin(timeSec * 1.45 + 0.5) > 0.965;
+    facePortrait(canvas, headLookFor(npcId, twin), blink ? 'blink' : dread > 72 ? 'worried' : 'neutral', dread / 100);
 
     // Seam leakage tendrils along portrait border at high Devotion
     if (devotion >= 30) {

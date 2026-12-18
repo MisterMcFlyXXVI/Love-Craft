@@ -31,7 +31,7 @@ jobs:
       # Builds every model in MODELS (cottage / reliquary / villager / pine_tree / altar / dock / totem / brazier /
       # bench / gravestone / specimen_jar / archway + the decoration-pass heroes from recipes/heroes.json) as faceted,
       # vertex-coloured, AO-baked low-poly GLBs and validates each one (COLOR_0 present,
-      # no UVs/textures, triangle budget). Any failure exits non-zero and fails the job.
+      # no UVs/textures except face atlases listed in FACE_TEXTURED, triangle budget). Any failure exits non-zero and fails the job.
       - name: Bake low-poly vertex-coloured GLBs
         run: blender -b -P scripts/bpy/bake_eldritch_props.py
 

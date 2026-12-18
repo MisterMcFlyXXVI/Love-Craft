@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FrontierLayer } from './frontier';
 import { ATELIER_POS, atelierBuilt, homeTile, npcHome, npcUnlocked, reliquaryStage, TENT_SPOT } from '../data/unlocks';
-import { buildLids } from './npcDress';
+import { buildHead, headLookFor, setExpr, type Expr } from './charHeads';
 import { buildAtelier, buildFieldPost } from './campModels';
 import { ITEMS, NPCS } from '../data/catalog';
 import {
@@ -41,7 +41,7 @@ import { getPoolTex, makeBlobShadow } from './gcMaterial';
 import { SeaTentacles } from './seaTentacles';
 import { AmbientLife } from './ambientLife';
 import { villagerOuting, walkRoute } from '../state/outings';
-import { rigBody, toLimb, pose, type Limbs, type Pose } from './charRig';
+import { rigBody, toLimb, pose, smoothNormals, type Limbs, type Pose } from './charRig';
 import { heightSway } from './sway';
 import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
 import { loadModel, MODEL_NAMES, ModelName } from './models';
@@ -176,6 +176,7 @@ export class World3D {
   private wearHat = new THREE.Group();
   private wearTop = new THREE.Group();
   private wearAcc = new THREE.Group();
+  private wearSleeves: THREE.Object3D[] = [];
   private defCloak = new THREE.Group();
   private defHat = new THREE.Group();
   private pickupGroup = new THREE.Group();
@@ -499,13 +500,13 @@ export class World3D {
     let twin: THREE.Object3D | undefined;
     let limbs: Limbs | undefined, twinLimbs: Limbs | undefined;
     if (def.id === 'wisp') body.add(buildWisp());
-    else { const rb = rigBody(this.inst('villager')); limbs = rb.limbs; body.add(rb.root, this.dress(dressUp(def), limbs), buildLids()); }
+    else { const rb = rigBody(this.inst('villager')); limbs = rb.limbs; body.add(rb.root, buildHead(headLookFor(def.id)), this.dress(dressUp(def), limbs)); }
     body.scale.setScalar(1.1);
     group.add(body);
     if (vis?.twin) {
       twin = new THREE.Group();
       const rb = rigBody(this.inst('villager')); twinLimbs = rb.limbs;
-      twin.add(rb.root, this.dress(dressUp(def, twinDress(def.id, vis.twin as Dress)), twinLimbs), buildLids());
+      twin.add(rb.root, buildHead(headLookFor(def.id, true)), this.dress(dressUp(def, twinDress(def.id, vis.twin as Dress)), twinLimbs));
       twin.scale.setScalar(1.0);
       body.position.x = -0.42; twin.position.x = 0.42;
       group.add(twin);
@@ -524,6 +525,7 @@ export class World3D {
   }
   /** Move a dress's sleeve shells (named sleeveN / sleeveP, built in body space) onto the arm pivots so they swing with the arms. */
   private dress(d: THREE.Object3D, limbs: Limbs): THREE.Object3D {
+    d.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.geometry.userData.smooth) { smoothNormals(m.geometry); m.geometry.userData.smooth = true; } });
     for (const side of ['N', 'P'] as const) { const sl = d.getObjectByName(`sleeve${side}`); if (sl) { d.remove(sl); toLimb(limbs, side === 'N' ? 'armN' : 'armP', sl); } }
     return d;
   }
@@ -534,7 +536,7 @@ export class World3D {
     const body = new THREE.Group();
     const rb = rigBody(this.inst('villager'));
     this.playerLimbs = rb.limbs;
-    body.add(rb.root);
+    body.add(rb.root, buildHead(headLookFor('player')));
     // Groundskeeper's weathered teal cloak + hood
     // Character pass: a back cloak that hangs from the shoulders (arms stay free), the hood bunched at the nape, a knitted scarf
     // with a tail, and a peaked cap on the shared hat mount (lifted and tipped back, so the brows and eyes stay clear)
@@ -550,8 +552,8 @@ export class World3D {
       .loft([[1.255, 0.425, 0.405, 0, -0.005], [1.3, 0.428, 0.408, 0, -0.005]], '#2f5652', 10)
       .lump(0.18, [0, 1.29, 0.37], '#2f5652', 5, [1.1, 0.17, 0.8], 0.06, 0)
       .lump(0.045, [0, 1.52, -0.03], '#d9864a', 1, [1, 1, 1], 0.1, 0);
-    this.defCloak.add(ck.build()); this.defHat.add(hatMount(ch.build()));
-    this.wearHat.position.y = 0.07;   // wearable hats: the sculpted head sits a touch higher than the old chibi
+    const ckm = ck.build(), chm = ch.build(); smoothNormals(ckm.geometry); smoothNormals(chm.geometry);
+    this.defCloak.add(ckm); this.defHat.add(hatMount(chm));
     body.add(this.defCloak, this.defHat, this.wearCloak, this.wearHat, this.wearTop, this.wearAcc);
     body.scale.setScalar(1.1);
     visual.add(body);
@@ -718,6 +720,7 @@ export class World3D {
       if (tvp && tvp.kind === 'ladder') { const c = Math.sin(tvp.p * 14); pp.armN = 2.7 + c * 0.35; pp.armP = 2.7 - c * 0.35; pp.legN = 0.5 + c * 0.45; pp.legP = 0.5 - c * 0.45; }
       if (tvp && tvp.kind === 'vault') { pp.armN = pp.armP = 1.1; pp.legN = 0.6 - tvp.p * 0.9; pp.legP = -0.2 + tvp.p * 0.9; }
       pose(this.playerLimbs, pp, 1 - Math.exp(-dt * 16));
+      this.faceExpr(p, t, state.dread / 100, rc.fishing.active && rc.fishing.phase === 'result' ? 'happy' : rc.seated ? 'happy' : state.dread > 72 ? 'worried' : 'neutral');
       // the lantern hangs plumb from the hand and swings a little with the stride
       const an = this.playerLimbs.armN.rotation;
       this.lantern.rotation.set(-an.x + (moving ? Math.sin(walkPhase + 0.9) * 0.22 : Math.sin(t * 1.4) * 0.05), 0, -an.z + (moving ? Math.sin(walkPhase) * 0.1 : 0));
@@ -788,7 +791,7 @@ export class World3D {
     this.sun.target.position.copy(this.camTarget);
     setGcLook(d01, t, this.camDist);
     gcUniforms.uOil.value = 0.03 + d01 * 0.26;
-    { const cc = charCam(); if (cc) this.applyCharCam(cc); }
+    { const cc = charCam(); if (cc) this.applyCharCam(cc); else if (!this.player.group.visible || this.camera.near !== 0.5) { this.player.group.visible = true; this.camera.near = 0.5; this.camera.updateProjectionMatrix(); } }
     // wind sway: weather breeze outdoors (gusts swell slowly), a steady deep current in the grotto, still air indoors
     { const gust = 0.85 + 0.15 * Math.sin(t * 0.23) * Math.sin(t * 0.41 + 1.3);
       const wantWind = peninsulaOn ? THREE.MathUtils.clamp(wl.wind * gust + d01 * 0.12, 0, 1) : loc === 'grotto' ? 0.3 : 0;
@@ -835,8 +838,11 @@ export class World3D {
   private applyCharCam(cc: CharCam): void {
     const a = cc.target === 'player' ? this.player : this.npcActors.get(cc.target);
     if (!a) return;
+    this.player.group.visible = cc.target === 'player';   // an NPC close-up must never be blocked by the player standing beside them
+    if (cc.target !== 'player') this.playerLight.intensity = 0;   // ...nor lit by their (hidden) lantern from 1.5 tiles away
     const p = a.group.position, dir = a.heading + THREE.MathUtils.degToRad(cc.yaw ?? 0), dist = cc.dist ?? (this.vw < this.vh ? 6.4 : 4.4);
-    this.camera.fov = cc.fov ?? 30; this.camera.updateProjectionMatrix();
+    // clip anything between the camera and the character (walls, stalls, a villager walking past): near plane ~1 tile in front of them
+    this.camera.fov = cc.fov ?? 30; this.camera.near = Math.max(0.5, dist - 1.1); this.camera.updateProjectionMatrix();
     this.camera.position.set(p.x + Math.cos(dir) * dist, p.y + (cc.h ?? 1.35), p.z + Math.sin(dir) * dist);
     this.camera.lookAt(p.x, p.y + (cc.look ?? 0.86), p.z);
     this.camera.updateMatrixWorld();
@@ -1090,18 +1096,17 @@ export class World3D {
   }
   private npcHomeOf(id: string): Loc { return (NPCS.find((n) => n.id === id) ?? VISITOR_BY_ID[id]).homeLocation; }
   private noteT = new Map<string, number>();
-  private blinkEyes(a: Actor, t: number, dread01: number): void {
-    const lids = a.body.getObjectByName('lids');
-    if (!lids) return;
+  /** Faces are a painted atlas: blink by swapping the expression (slower, one eye lagging is gone with the lids; Dread lengthens the blink). */
+  private faceExpr(a: Actor, t: number, dread01: number, mood: Expr): void {
     const b = a.blink ?? (a.blink = { next: t + 1 + (a.seed % 3), start: -9, dur: 0.16, lag: 0 });
-    if (t >= b.next && t - b.start > b.dur + b.lag + 0.1) {
-      b.start = t; b.dur = 0.15 + dread01 * 0.5; b.lag = dread01 > 0.5 && Math.random() < 0.5 ? 0.18 * dread01 : 0;
+    if (t >= b.next && t - b.start > b.dur + 0.1) {
+      b.start = t; b.dur = 0.13 + dread01 * 0.4;
       b.next = t + 2.2 + Math.random() * 3.5 + (dread01 > 0.5 ? Math.random() * 3 : 0);
     }
-    const close = (u: number): number => { const x = u / b.dur; return x < 0 || x > 1 ? 0 : Math.sin(x * Math.PI); };
-    const l = lids.getObjectByName('lidL'), r = lids.getObjectByName('lidR');
-    if (l) { l.scale.y = Math.max(0.001, close(t - b.start)); l.visible = l.scale.y > 0.01; }
-    if (r) { r.scale.y = Math.max(0.001, close(t - b.start - b.lag)); r.visible = r.scale.y > 0.01; }
+    const cc = charCam();
+    // close-ups hold a steady face (no random blink in a gate screenshot) unless `blink` is asked for
+    const e: Expr = cc && !cc.blink ? cc.expr ?? mood : t - b.start < b.dur ? 'blink' : mood;
+    for (const o of [a.body, a.twin]) { const h = o?.getObjectByName('head'); if (h) setExpr(h, e); }
   }
   /** Wander offset around an NPC's spot. Returns the effective spot (base + offset). */
   /** Visual Pass 2: the little tool a villager carries for their outing (broom, watering can, taper), plus small sparks. */
@@ -1176,7 +1181,8 @@ export class World3D {
       const home = npcHome(state, def);
       const cc = charCam();
       const staged = !!cc && cc.target === def.id;          // debug close-up: stand this character beside the player
-      const show = staged || ((vis ? here.has(def.id) : npcUnlocked(state, def.id)) && home === loc);
+      // in an NPC close-up only that NPC is drawn, so nobody wanders between the lens and them
+      const show = staged || (!(cc && cc.target !== 'player') && (vis ? here.has(def.id) : npcUnlocked(state, def.id)) && home === loc);
       a.group.visible = show; a.shadow.visible = show;
       if (!show) continue;
       const root = staged ? loc : home;
@@ -1254,7 +1260,7 @@ export class World3D {
       if (a.wisp) { y = 0.35 + Math.sin(t * 1.3 + a.seed) * 0.14; rx = 0; rz = Math.sin(t * 0.8) * 0.06; }
       if (def.id === 'gideon' && performanceOn(state.minuteOfDay) && !moving) { rz = Math.sin(t * 3.2 + a.seed) * 0.16; y += Math.abs(Math.sin(t * 3.2)) * 0.03; }
       // blinking: quick and together at low Dread; slower, with one eye lagging, as Dread rises
-      this.blinkEyes(a, t, state.dread / 100);
+      this.faceExpr(a, t, dread01, averting || dread01 > 0.72 ? 'worried' : (a.nod ?? 0) > 0.05 || sp.kind === 'hum' || sp.kind === 'chant' ? 'happy' : 'neutral');
       // awareness body language
       if (a.nod && a.nod > 0) rx += Math.sin((a.nod / 0.7) * Math.PI) * 0.16;
       if (watching && !moving) { rx += 0.06 + Math.sin(t * 0.7 + a.seed) * 0.02; }
@@ -1294,6 +1300,13 @@ export class World3D {
       const c = ITEMS[state.roster.worn.cloak]?.wear, h = ITEMS[state.roster.worn.hat]?.wear;
       if (c) this.wearCloak.add(buildCloak(c as WearDef));
       if (h) this.wearHat.add(buildHat(h as WearDef));
+      // garment sleeves ride the arm pivots (like villager dress sleeves); drop the previous outfit's first
+      for (const sl of this.wearSleeves) sl.removeFromParent();
+      this.wearSleeves = [];
+      for (const g of [this.wearTop, this.wearCloak]) for (const side of ['N', 'P'] as const) {
+        const sl = g.getObjectByName(`sleeve${side}`);
+        if (sl) { sl.removeFromParent(); toLimb(this.playerLimbs, side === 'N' ? 'armN' : 'armP', sl); this.wearSleeves.push(sl); }
+      }
       this.defCloak.visible = !c; this.defHat.visible = !h;
     }
     for (const r of this.rugs) {
@@ -1539,7 +1552,7 @@ function hardwoodTree(i: number): THREE.Group {
  * Character pass: limb poses per activity. Values are forward swing / outward spread in radians (see charRig.pose).
  * Every hobby and outing reads from the arms and legs as well as the body lean, so a villager is legible at the game camera.
  */
-export interface CharCam { target: string; yaw?: number; dist?: number; h?: number; look?: number; fov?: number; pose?: string; walk?: boolean; face?: number; ox?: number; oz?: number }
+export interface CharCam { target: string; yaw?: number; dist?: number; h?: number; look?: number; fov?: number; pose?: string; walk?: boolean; face?: number; ox?: number; oz?: number; expr?: Expr; blink?: boolean }
 const charCam = (): CharCam | undefined => (window as unknown as { __GC_CHARCAM?: CharCam }).__GC_CHARCAM;
 
 function limbPose(kind: string, t: number, seed: number, o: { nod: number; averting: boolean; watching: boolean; dread01: number }): Pose {

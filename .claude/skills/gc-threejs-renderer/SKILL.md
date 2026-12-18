@@ -15,6 +15,7 @@ The look is **Animal Crossing (2001/2002) diorama + creeping cosmic horror**. Th
 | `src/render3d/terrain.ts` | Peninsula tile meshes (per-surface merged, world-aligned UVs), cliffs, tide water, foam, puddles; `buildInterior()` |
 | `src/render3d/pixelTextures.ts` | 64x64 per-pixel painters: grass, hex cobble, sand, planks, flagstone, cliff, water, foam |
 | `src/render3d/propModels.ts` | Procedural landmarks/furniture/pickups/lurkers (`Kit`-based); `dreadFx.ts` eyes + tendrils |
+| `src/render3d/charHeads.ts` | Smooth ACNH runtime heads: skull + `headShell` hair/hat shells, 128px 4-expression face atlas on a face shell (`setExpr`), per-villager `headLookFor` |
 | `src/render3d/gcMaterial.ts` | `gcVertexMaterial()` (shared Lambert + vertex colours), `gcTexture(canvas)` (64/128 + Nearest), `makeBlobShadow(r)` |
 | `src/render3d/models.ts` | `loadModel(name)` -> baked `public/models/<name>.glb`, else procedural fallback |
 | `src/render3d/proceduralModels.ts` | Three.js twins of the Blender props (keep in sync with `scripts/bpy/bake_eldritch_props.py`) |
@@ -38,7 +39,7 @@ Every world material goes through `applyGcShader(mat)`. It replaces `#include <p
 - Stencil reflections need `new WebGLRenderer({ stencil: true })` (off by default in modern three).
 
 ## Recipe: textures (painted pixel-art, not PBR)
-Draw 64x64 or 128x128 canvases (or PNGs) and wrap with `gcTexture()`: `NearestFilter` mag + min, no mipmaps, `SRGBColorSpace`, `RepeatWrapping`. Subjects: clover-speckled grass, hexagonal cobblestone plazas, weathered timber planks, corrugated tin roofs, wide-eyed chibi faces (big white eyes, dark pupils, blush dots). Props mostly need **no texture at all**: they use vertex colours. Never use `LinearFilter`, mipmaps, normal maps, roughness/metalness maps, or textures larger than 128.
+Draw 64x64 or 128x128 canvases (or PNGs) and wrap with `gcTexture()`: `NearestFilter` mag + min, no mipmaps, `SRGBColorSpace`, `RepeatWrapping`. Subjects: clover-speckled grass, hexagonal cobblestone plazas, weathered timber planks, corrugated tin roofs, wide-eyed chibi faces (big white eyes, dark pupils, blush dots). Props mostly need **no texture at all**: they use vertex colours. Character faces are the exception: features are painted into the face atlas (`charHeads.ts`), never modelled as protruding lid/brow/cheek geometry. Never use `LinearFilter`, mipmaps, normal maps, roughness/metalness maps, or textures larger than 128.
 
 ## Recipe: lighting
 `MeshLambertMaterial` only (no Standard/Physical). One warm `DirectionalLight` (~`#fff1c9`) + a `HemisphereLight` sky/ground. Lantern pools = small warm `PointLight`s (cap ~4 active) or baked additive discs. **No shadow maps**: grounding is `makeBlobShadow()` under every character and tree. No bloom, SSAO or PBR post.

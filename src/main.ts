@@ -612,7 +612,7 @@ function initToolWheel(): void {
   toolWheel = createToolWheel(host, hudBottom, {
     items: wheelItems,
     active: () => state.activeTool,
-    select: (id) => { if (id === 'pole' || id === 'ladder') showToast(id === 'pole' ? 'The Vaulting Pole is carried: face a tidal channel and press E.' : 'The Ladder is carried: face a bracketed ledge and press E.'); else selectTool(id as ToolId); },
+    select: (id) => { if (id === 'pole' || id === 'ladder') showToast(id === 'pole' ? 'Vaulting Pole (carried): walk to a river crossing marked by teal pennants, face the water and press E / ACT.' : 'Portable Ladder (carried): face a cliff with brass brackets and press E / ACT to climb.'); else selectTool(id as ToolId); },
   });
 }
 

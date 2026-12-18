@@ -116,13 +116,14 @@ export function dressUp(def: NpcDef, override?: Dress): THREE.Object3D {
   if (d.hat) out.add(hatMount(hk.build()));
   // faces and beards
   if (d.extra === 'beard') {
-    k.lump(0.2, [0, 0.9, 0.2], T('#efe4c4'), 2, [1.15, 1.2, 0.7], 0.18, 1);
-    k.lump(0.12, [-0.12, 0.8, 0.22], T('#efe4c4'), 4, [1, 1.3, 0.7], 0.2, 0);
-    k.lump(0.12, [0.12, 0.8, 0.22], T('#efe4c4'), 6, [1, 1.3, 0.7], 0.2, 0);
+    // a soft beard under the mouth line: it frames the chin and never reaches the eyes
+    k.lump(0.17, [0, 0.86, 0.25], T('#efe4c4'), 2, [1.25, 0.95, 0.6], 0.14, 1);
+    k.lump(0.1, [-0.13, 0.8, 0.22], T('#efe4c4'), 4, [1, 1.2, 0.7], 0.16, 0);
+    k.lump(0.1, [0.13, 0.8, 0.22], T('#efe4c4'), 6, [1, 1.2, 0.7], 0.16, 0);
   }
   if (d.extra === 'glasses') {
-    for (const s of [-1, 1]) { const pts: Array<[number, number, number, number]> = []; for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; pts.push([s * 0.155 + Math.cos(a) * 0.1, 1.1 + Math.sin(a) * 0.1, 0.425, 0.012]); } k.tube(pts, T('#d9a43d'), 4); }
-    k.tube([[-0.06, 1.12, 0.43, 0.01], [0, 1.14, 0.44, 0.01], [0.06, 1.12, 0.43, 0.01]], T('#d9a43d'), 4);
+    for (const s of [-1, 1]) { const pts: Array<[number, number, number, number]> = []; for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; pts.push([s * 0.116 + Math.cos(a) * 0.075, 1.158 + Math.sin(a) * 0.075, 0.405, 0.011]); } k.tube(pts, T('#d9a43d'), 4); }
+    k.tube([[-0.042, 1.165, 0.405, 0.01], [0, 1.18, 0.415, 0.01], [0.042, 1.165, 0.405, 0.01]], T('#d9a43d'), 4);
   }
   // quiet cosmic tells
   if (d.horns) for (const s of [-1, 1]) {
@@ -160,15 +161,4 @@ export function dressUp(def: NpcDef, override?: Dress): THREE.Object3D {
   }
   out.add(k.build());
   return out;
-}
-
-/** Pass 12: two skin-coloured eyelids that sit just in front of the eyeballs; scaling them in Y from ~0 to 1 closes the eye (blink). */
-export function buildLids(): THREE.Group {
-  const g = new THREE.Group(); g.name = 'lids';
-  for (const s of [-1, 1]) {
-    const lid = new Kit(false).lump(0.13, [0, 0, 0], T('#f3c9a1'), 3 + s, [1.0, 1.05, 0.85], 0.03, 1).build();
-    lid.position.set(s * 0.155, 1.1, 0.345); lid.scale.y = 0.001; lid.name = s < 0 ? 'lidL' : 'lidR';
-    g.add(lid);
-  }
-  return g;
 }

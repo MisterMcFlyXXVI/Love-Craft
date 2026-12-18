@@ -36,14 +36,18 @@ camera, high-poly), this file wins.**
 
 ### 2. Textures & Filtering
 - Painted pixel-art textures at exactly **64x64 or 128x128**: clover grass, hexagonal cobblestone plazas, weathered timber
-  planks, corrugated roofs, wide-eyed chibi villager faces.
+  planks, corrugated roofs, and the character **face/expression atlases** (`charHeads.ts`, 128px = four 64px expression cells).
 - **`THREE.NearestFilter` for both mag and min filter, mipmaps off** (`gcTexture()` in `src/render3d/gcMaterial.ts`).
   Texels must look authentically GameCube, never blurry. No `LinearFilter`, no normal/roughness/metalness maps, nothing
   larger than 128px.
 
 ### 3. Geometry & Lighting
-- Chunky **low-poly faceted `.glb` meshes** with **baked vertex ambient occlusion** and vertex colours (no UVs/textures
-  on props). Flat shaded. Triangle budgets are enforced in `scripts/bpy/bake_eldritch_props.py`.
+- Chunky **low-poly faceted `.glb` meshes** with **baked vertex ambient occlusion** (linear `FLOAT_COLOR`) and vertex colours (no UVs/textures
+  on props, buildings, terrain, cliffs, trees or character bodies). Flat shaded. Triangle budgets are enforced in `scripts/bpy/bake_eldritch_props.py`.
+- **Characters are the one exception** (two classes, keep them apart): heads are smooth-shaded runtime meshes (`charHeads.ts`), and the face is a
+  crisp 64/128px `NearestFilter` expression atlas (`gcTexture`) on a thin shell hugging the skull. **Never model eyes, brows, cheeks or mouths as
+  geometry** (that is what made the old poly-cage faces with protruding slabs). Bodies/dress keep vertex colours but get `smoothNormals()`.
+  The baker's `FACE_TEXTURED` set is the only place a baked GLB may carry `TEXCOORD_0` + one Nearest-sampled atlas (empty today: faces are never baked).
 - **Warm directional sunlight + lantern pools** (`MeshLambertMaterial`, one `DirectionalLight` + `HemisphereLight`, a few
   warm point lights). No PBR, no real-time shadow maps, no bloom/SSAO.
 - **Soft circular blob shadows** (`makeBlobShadow`) under every character and tree.
@@ -293,7 +297,19 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 ## Character sculpting & close-up gate
 - **Body** = `villager` recipe (`scripts/recipes/gen.mjs` -> `recipes/villager.json`; GLB and procedural twin both play it). Chibi proportions with clear parts:
   cuffed boots, trousered legs, a short tunic with belt and buckle, a shirt collar and a visible neck, rounded shoulders, sleeved arms with cuffs, hands with a thumb,
-  and the sculpted head (eyes set wide open: upper lid high, brows lifted clear of the lid, fringe stops above the brows). Never go back to one tapered torso loft.
+  ending at the neck. Never go back to one tapered torso loft. `villager.glb` is the **body only** (budget 1100).
+- **Heads** (`render3d/charHeads.ts`, built at runtime): ACNH volume (`HEAD_C` 0,1.11,0.02; wide, flatter front, soft chin), smooth normals, no slabs.
+  `headLookFor(id)` picks skin (`KIN_SKIN` per kin), hair style (`headShell` cap/bob/bun/tuft/long/bald, rim above the brows), ears (round/fin/long/pointed),
+  snout, antennae, eye style (round/sleepy/beady/goggle/slit/wide) and mouth. The face atlas has 4 cells (neutral/blink/happy/worried); `setExpr()` shifts
+  the texture offset (blinks, happy when nodding/humming/catching, worried when averting or Dread > 72). Dread still bleaches faces through the shader.
+- **Wearable hats** (`rosterFx.buildHat`) are skull-hugging `capMesh` shells (outer cloth + darker lining) whose front rim stays above the brows, with short
+  brims; nothing may hang in front of the eyes. Face pieces (eyepatch/spectacles/mask) sit just in front of the face shell at eye height (y ~1.16).
+- **Wearable garments** (`rosterFx.buildTop/buildCloak`) are torso-following lofts (`bodice()` over the villager torso rings, `backCape()`), never cylinder plugs;
+  sleeves are `sleeveN/sleeveP` shells that `World3D.updateRoster` moves onto the player's arm pivots (`wearSleeves`).
+- **Dialogue portraits** are painted live from the same look + face atlas (`facePortrait` in `charHeads.ts`, used by `ui/portraitCanvas.ts`); the old PNGs in
+  `public/assets/portraits/` are no longer drawn. Short landscape: the dialogue box scrolls and compacts (`acnhUi.css`), the speaker line always stays visible.
+- Charcam close-ups hold a steady face (`expr`, `blink` fields), hide the player for NPC targets (and their lantern light), hide other villagers and push the
+  camera near plane to ~1 tile in front of the subject so walls never block a profile shot.
 - **Rig** (`render3d/charRig.ts`): no skinning and no extra bake data. `rigBody()` splits the merged body into recipe shells (union-find on shared positions) and
   classifies each by its centre: legs below y 0.30, arms at |x| > 0.20 between y 0.28 and 0.72; pivots at the shoulders (+-0.235, 0.655) and hips (+-0.1, 0.36).
   Keep new body shells inside those bands. `toLimb()` moves body-space parts onto a pivot (dress sleeves named `sleeveN/sleeveP`, held outing props, the player's
@@ -306,3 +322,5 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - **Lantern light** sits 0.9 tiles ahead of the held lantern at lantern height (2.2 by day, up to ~32 at night) so it pools on the ground instead of blowing out the wearer.
 - **Close-up hook**: `&charcam=player|<npcId>[:yaw[:dist]]&pose=<kind>&walk=1` (or `window.__GC_CHARCAM`): yaw relative to the character's facing, NPC staged 1.8 tiles
   east of the player, rolling-log bend, sightline fade, ambient critters and HUD off. The verify script stages everything at `x=30.5&y=50.5&unlock=all`.
+- **Turnaround gate**: `verify_3d.mjs` also writes `chars/turn-<viewport>-dreadNNN.png` (rows = player bare / in hood+mask+habit / tricorn+eyepatch+coat / at night,
+  Obediah, Keziah, Zadok, Armitage, Lavinia; columns = front, 3/4, profile, back). Open every turnaround sheet before pushing character work.
