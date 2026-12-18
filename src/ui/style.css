@@ -482,7 +482,7 @@ button.eldritch-btn.primary {
 }
 
 .gc-label b { display: block; font-weight: 700; letter-spacing: 0.02em; }
-.gc-label i { display: block; font-style: normal; font-size: 0.58rem; color: #ffd877; }
+.gc-label i { display: block; font-style: normal; font-size: 0.64rem; color: #ffd877; }
 .gc-label.near { border-color: #ffd877; background: rgba(40, 30, 18, 0.9); }
 .gc-label.prompt { border-radius: 4px; }
 
@@ -513,7 +513,11 @@ button.eldritch-btn.primary {
 .catch-name { font-size: 1rem; color: #ffe9a8; margin: 2px 0; }
 .catch-size { font-size: 0.78rem; color: var(--bone); }
 .catch-quip { font-size: 0.72rem; font-style: italic; opacity: 0.85; margin: 3px 0; }
-.catch-hint { font-size: 0.6rem; opacity: 0.55; }
+.catch-hint { font-size: 0.64rem; opacity: 0.55; }
+@media (max-width: 720px) and (orientation: portrait) {
+  /* Clear the touch joystick and ACT button on tall phone screens. */
+  .catch-card { bottom: 156px; }
+}
 
 /* Field Guide */
 .guide-head { margin: 0 0 6px; font-size: 0.78rem; color: var(--bone); }
@@ -528,43 +532,45 @@ button.eldritch-btn.primary {
 .g-shadow.large { color: #fc8; } .g-shadow.huge { color: #f98; } .g-shadow.anomaly { color: #b8f0d0; border-color: #6fb; }
 .g-status { margin-left: auto; opacity: 0.6; }
 .g-status.caught { color: #ffd877; opacity: 1; } .g-status.donated { color: #9be0c0; opacity: 1; }
-.g-place { font-size: 0.62rem; opacity: 0.7; margin-bottom: 2px; }
-.g-row { display: flex; align-items: center; gap: 3px; font-size: 0.62rem; margin: 1px 0; flex-wrap: wrap; }
+.g-place { font-size: 0.64rem; opacity: 0.7; margin-bottom: 2px; }
+.g-row { display: flex; align-items: center; gap: 3px; font-size: 0.64rem; margin: 1px 0; flex-wrap: wrap; }
 .g-k { width: 44px; opacity: 0.6; }
 .chip { padding: 0 4px; border: 1px solid #333; color: #555; }
 .chip.on { color: var(--bone); border-color: #777; background: #23272a; }
 .chip.now { color: #1a1408; background: #ffd877; border-color: #ffd877; }
-.g-note, .g-now { font-size: 0.62rem; color: #ffd877; }
+.g-note, .g-now { font-size: 0.64rem; color: #ffd877; }
 .g-now { color: #9ccf7a; font-weight: bold; }
 .g-desc { font-size: 0.64rem; opacity: 0.8; margin: 2px 0; }
-.g-rec { font-size: 0.62rem; opacity: 0.65; }
+.g-rec { font-size: 0.64rem; opacity: 0.65; }
 .donate-all { margin: 0 0 6px; }
 
-/* Short landscape (e.g. 480x320): shrink the HUD so the 3D diorama stays visible */
+/* Short landscape (e.g. 480x320): compact but readable HUD; keep gameplay labels at 10px or larger */
 @media (max-height: 400px) and (orientation: landscape) {
   .hud-top { top: 3px; left: 3px; right: 3px; gap: 4px; }
-  .hud-pill { padding: 2px 6px; font-size: 0.58rem; line-height: 1.2; }
+  .hud-pill { padding: 2px 6px; font-size: 0.66rem; line-height: 1.2; }
   .stat-meters { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 1px; }
   .meter-bar { width: 34px; height: 3px; }
-  .hud-actions { gap: 2px; flex-direction: column; flex-wrap: nowrap; align-items: flex-end; max-width: none; }
-  button.eldritch-btn { padding: 1px 6px; font-size: 0.54rem; }
-  .toast-banner { top: 3px; bottom: auto; left: auto; right: 64px; transform: none; padding: 2px 6px; font-size: 0.56rem; max-width: 34vw; white-space: normal; line-height: 1.15; }
-  .context-prompt { bottom: 30px; padding: 1px 6px; font-size: 0.54rem; max-width: 46vw; }
-  .hud-bottom { bottom: 3px; padding: 2px 5px; gap: 3px; }
-  .tool-btn { padding: 1px 6px; font-size: 0.54rem; }
+  .hud-actions { gap: 4px; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; max-width: 56vw; }
+  button.eldritch-btn { padding: 3px 7px; font-size: 0.68rem; }
+  .toast-banner { top: 88px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%); padding: 2px 8px; font-size: 0.66rem; max-width: 62vw; white-space: normal; line-height: 1.15; }
+  .context-prompt { bottom: 30px; padding: 2px 7px; font-size: 0.66rem; max-width: 46vw; }
+  .hud-bottom { bottom: 3px; padding: 3px 5px; gap: 3px; }
+  .tool-btn { padding: 3px 7px; font-size: 0.68rem; }
   .joystick-base { width: 54px; height: 54px; left: 8px; bottom: 8px; }
   .joystick-knob { width: 26px; height: 26px; margin-left: -13px; margin-top: -13px; }
-  .touch-action-btn { width: 44px; height: 44px; right: 8px; bottom: 6px; font-size: 0.58rem; }
-  .gc-label { font-size: 0.56rem; padding: 1px 5px 2px; }
-  #hud-season { font-size: 0.54rem; gap: 3px; }
-  #hud-season i { font-size: 0.5rem; }
-  #hud-clock, #hud-wx { font-size: 0.5rem; }
+  .touch-action-btn { width: 44px; height: 44px; right: 8px; bottom: 6px; font-size: 0.68rem; }
+  .gc-label { font-size: 0.64rem; padding: 1px 5px 2px; }
+  .gc-label em { font-size: 0.64rem; }
+  #hud-season { font-size: 0.66rem; gap: 3px; }
+  #hud-season i { font-size: 0.64rem; }
+  #hud-clock, #hud-wx { font-size: 0.64rem; }
   .season-dot { width: 6px; height: 6px; }
-  .fishing-hud { bottom: 30px; padding: 2px 8px; font-size: 0.56rem; width: min(50vw, 220px); }
+  .fishing-hud { bottom: 30px; padding: 3px 8px; font-size: 0.66rem; width: min(50vw, 220px); }
   .fishing-track { height: 6px; margin: 2px 0; }
-  .catch-card { bottom: 34px; top: auto; left: 4px; transform: none; width: 190px; padding: 3px 7px; }
-  .catch-name { font-size: 0.74rem; margin: 0; } .catch-size { font-size: 0.58rem; } .catch-quip { font-size: 0.54rem; margin: 1px 0; } .catch-hint { display: none; }
-  .catch-top { min-height: 0; } .catch-new, .catch-record { font-size: 0.5rem; padding: 0 3px; }
+  /* Centre the catch card above the hotbar/dock, clear of both the left joystick and the right ACT button. */
+  .catch-card { bottom: 46px; top: auto; left: 50%; transform: translateX(-50%); width: min(56vw, 230px); padding: 4px 8px; }
+  .catch-name { font-size: 0.8rem; margin: 0; } .catch-size { font-size: 0.68rem; } .catch-quip { font-size: 0.66rem; margin: 1px 0; } .catch-hint { display: none; }
+  .catch-top { min-height: 0; } .catch-new, .catch-record { font-size: 0.64rem; padding: 0 4px; }
 }
 
 /* Pass 2: Workbench / Recipe Book */
@@ -581,21 +587,21 @@ button.eldritch-btn.primary {
 .craft-lock { font-size: 0.64rem; color: #e0907a; margin-top: 2px; }
 #btn-stash { border-color: #9e8647; }
 @media (max-height: 400px) and (orientation: landscape) {
-  .ing { font-size: 0.5rem; padding: 0 3px; }
-  .craft-bar .guide-head { font-size: 0.56rem; }
+  .ing { font-size: 0.64rem; padding: 0 3px; }
+  .craft-bar .guide-head { font-size: 0.64rem; }
 }
 
 /* Pass 4: villagers, visitors and the Village Ledger */
-.dlg-meta { display: block; font-size: 0.62rem; font-weight: 400; color: #c9b88a; opacity: 0.85; letter-spacing: 0.02em; }
-.gc-label em { display: block; font-style: normal; font-size: 0.54rem; color: #b9cbd0; opacity: 0.9; }
+.dlg-meta { display: block; font-size: 0.64rem; font-weight: 400; color: #c9b88a; opacity: 0.85; letter-spacing: 0.02em; }
+.gc-label em { display: block; font-style: normal; font-size: 0.64rem; color: #b9cbd0; opacity: 0.9; }
 .ledger-h { margin: 10px 0 4px; font-size: 0.8rem; color: #d9c48a; border-bottom: 1px solid #4a4030; padding-bottom: 2px; letter-spacing: 0.04em; }
 .card-tile .dim, .dim { opacity: 0.75; font-size: 0.7rem; }
 .card-tile .ok, b.ok { color: #9ccf7a; }
 .card-tile .miss { color: #e0907a; }
 @media (max-height: 360px) {
-  .dlg-meta { font-size: 0.5rem; display: inline; margin-left: 6px; }
-  .ledger-h { margin: 5px 0 2px; font-size: 0.66rem; }
-  .card-tile .dim, .dim { font-size: 0.56rem; }
+  .dlg-meta { font-size: 0.64rem; display: inline; margin-left: 6px; }
+  .ledger-h { margin: 5px 0 2px; font-size: 0.7rem; }
+  .card-tile .dim, .dim { font-size: 0.64rem; }
 }
 
 /* Pass 5: the Abyssal Grotto's pressure vignette (deep-water squeeze, breathes slowly) */
@@ -658,19 +664,19 @@ button.eldritch-btn.primary {
 .guide-tabs, .craft-tabs { position: sticky; top: 28px; z-index: 4; background: rgba(26, 24, 22, 0.97); padding: 4px 0; }
 button.eldritch-btn:focus-visible, .chip-btn:focus-visible, .tool-btn:focus-visible { outline: 2px solid #ffd877; outline-offset: 1px; }
 @media (max-height: 400px) and (orientation: landscape) {
-  .hud-wallet { font-size: 0.52rem; margin-top: 0; }
-  .stat-meters > div { font-size: 0.52rem; }
-  .hud-actions { max-width: none; }
-  .hud-menu { padding: 3px; gap: 2px; }
-  .hud-menu .eldritch-btn { min-width: 70px; }
-  .toast-banner { top: 3px; }
-  .craft-search { padding: 3px 6px; font-size: 0.6rem; }
-  .chip-btn { padding: 1px 6px; font-size: 0.54rem; }
+  .hud-wallet { font-size: 0.64rem; margin-top: 0; }
+  .stat-meters > div { font-size: 0.64rem; }
+  .hud-actions { max-width: 56vw; gap: 4px; flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+  .hud-menu { padding: 4px; gap: 3px; }
+  .hud-menu .eldritch-btn { min-width: 96px; padding: 4px 8px; font-size: 0.68rem; }
+  .toast-banner { top: 88px; }
+  .craft-search { padding: 3px 6px; font-size: 0.68rem; }
+  .chip-btn { padding: 2px 6px; font-size: 0.64rem; }
   .guide-tabs, .craft-tabs { top: 20px; }
 }
 
-.gc-label em.bark { white-space: normal; max-width: 176px; font-style: italic; font-size: 0.62rem; line-height: 1.2; color: #fff1c8; margin-top: 1px; }
-@media (max-height: 400px) and (orientation: landscape) { .gc-label em.bark { max-width: 130px; font-size: 0.5rem; } }
+.gc-label em.bark { white-space: normal; max-width: 176px; font-style: italic; font-size: 0.64rem; line-height: 1.2; color: #fff1c8; margin-top: 1px; }
+@media (max-height: 400px) and (orientation: landscape) { .gc-label em.bark { max-width: 150px; font-size: 0.64rem; } }
 
 /* Pass 9: atmospheric depth: the far edge of the rolling-log world dissolves into the sky colour */
 .sky-haze { position: absolute; left: 0; right: 0; top: 0; height: 30%; pointer-events: none; z-index: 2; opacity: var(--haze, 0);
@@ -688,8 +694,8 @@ button.eldritch-btn:focus-visible, .chip-btn:focus-visible, .tool-btn:focus-visi
 @media (max-height: 420px) {
   .room-banner { top: 4px; left: auto; right: 60px; transform: translateY(-4px); padding: 3px 8px; max-width: 36vw; }
   .room-banner.visible { transform: none; }
-  .room-banner b { font-size: 0.66rem; }
-  .room-banner span { font-size: 0.52rem; }
+  .room-banner b { font-size: 0.7rem; }
+  .room-banner span { font-size: 0.64rem; }
 }
 
 /* ---- Pass 11: big Bell-scale Teeth, sell counter, storage chest ---- */

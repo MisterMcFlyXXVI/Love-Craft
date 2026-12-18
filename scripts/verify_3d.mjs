@@ -9,7 +9,13 @@
  *
  * Renders at 390x844 (phone portrait) and 480x320 (GBA-ish landscape), writes PNGs to
  * verify_shots/, then prints per-shot health stats and exits 1 on: no WebGL, page errors,
- * console errors, a missing canvas, or a (near-)blank frame.
+ * console errors, a missing canvas, or a (near-)blank frame. Touch emulation (hasTouch) is
+ * enabled on both viewports.
+ *
+ * For the game page it also captures and checks the Pass 1 save-recovery UI:
+ *  - a pre-v13 save produces the reset notice with Export backup and Continue fresh, keeps
+ *    the raw save untouched in the backup slot, and hides Continue;
+ *  - a failing localStorage save write surfaces the persistent save warning.
  *
  * The app may expose `window.__GC_READY__` (truthy when the first 3D frame is drawn); the
  * script waits for it when present and otherwise just waits for a <canvas> + --wait-ms.
@@ -25,6 +31,8 @@ const VIEWPORTS = [
   { label: 'portrait', width: 390, height: 844 },
   { label: 'landscape', width: 480, height: 320 },
 ];
+const SAVE_KEY = 'drowned_hollow_save_v1';
+const SAVE_BACKUP_KEY = 'drowned_hollow_save_backup_v1';
 
 function parseArgs(argv) {
   const a = { page: '/', url: null, out: path.join(ROOT, 'verify_shots'), dread: [], scale: 1, waitMs: 1200, port: 5199, clean: true };
@@ -110,47 +118,130 @@ const browser = await loadChromium();
 const problems = [];
 const report = [];
 
+function wireErrors(page, errors) {
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+}
+
+async function captureShot(page, errors, name, kind = null, extraIssues = []) {
+  const hasCanvas = await page.waitForSelector('canvas', { timeout: 15000 }).then(() => true, () => false);
+  const gl = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('webgl2') || c.getContext('webgl');
+    if (!ctx) return null;
+    const ext = ctx.getExtension('WEBGL_debug_renderer_info');
+    return ext ? ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'webgl';
+  });
+  // If the app publishes a ready flag, wait for it (up to 15s).
+  const ready = await page.waitForFunction(() => window.__GC_READY__ !== undefined || undefined, null, { timeout: 15000 }).then(
+    async (h) => h.jsonValue(), () => false);
+  await page.waitForTimeout(args.waitMs);
+  const readyInfo = await page.evaluate(() => window.__GC_READY__ ?? null);
+
+  const png = await page.screenshot({ path: path.join(args.out, name) });
+  const stats = await frameStats(browser, png);
+
+  const issues = [];
+  if (!hasCanvas) issues.push('no <canvas> found');
+  if (!gl) issues.push('WebGL unavailable');
+  if (errors.length) issues.push(...errors.slice(0, 5));
+  if (stats.distinctColors < 8) issues.push(`frame looks blank (${stats.distinctColors} distinct colours)`);
+  if (stats.nearBlackPct > 97) issues.push(`frame is ${stats.nearBlackPct}% near-black`);
+  issues.push(...extraIssues);
+  if (issues.length) problems.push(`${name}: ${issues.join('; ')}`);
+  report.push({ file: path.join(path.basename(args.out), name), renderer: gl, ready: ready ? readyInfo : null, ...stats, ok: issues.length === 0, ...(kind ? { kind } : {}) });
+}
+
+function gameTarget(searchParams) {
+  const target = new URL(args.page, `${base}/`);
+  for (const [key, value] of Object.entries(searchParams)) target.searchParams.set(key, value);
+  return target.href;
+}
+
 try {
   const dreads = args.dread.length ? args.dread : [null];
   const pageName = new URL(args.page, 'http://x').pathname.replace(/^\//, '').replace(/\.html$/, '').replace(/[^\w-]+/g, '_') || 'game';
+  const isGamePage = new URL(args.page, 'http://x').pathname === '/';
+
   for (const dread of dreads) {
     for (const vp of VIEWPORTS) {
-      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: vp.label === 'portrait' });
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
       const page = await ctx.newPage();
       const errors = [];
-      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-      page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+      wireErrors(page, errors);
 
       const target = new URL(args.page, `${base}/`);
       if (dread !== null) target.searchParams.set('dread', String(dread));
       await page.goto(target.href, { waitUntil: 'load' });
 
-      const hasCanvas = await page.waitForSelector('canvas', { timeout: 15000 }).then(() => true, () => false);
-      const gl = await page.evaluate(() => {
-        const c = document.createElement('canvas');
-        const ctx = c.getContext('webgl2') || c.getContext('webgl');
-        if (!ctx) return null;
-        const ext = ctx.getExtension('WEBGL_debug_renderer_info');
-        return ext ? ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'webgl';
-      });
-      // If the app publishes a ready flag, wait for it (up to 15s).
-      const ready = await page.waitForFunction(() => window.__GC_READY__ !== undefined || undefined, null, { timeout: 15000 }).then(
-        async (h) => h.jsonValue(), () => false);
-      await page.waitForTimeout(args.waitMs);
-      const readyInfo = await page.evaluate(() => window.__GC_READY__ ?? null);
-
       const name = `${pageName}-${vp.label}-${vp.width}x${vp.height}${dread === null ? '' : `-dread${String(dread).padStart(3, '0')}`}.png`;
-      const png = await page.screenshot({ path: path.join(args.out, name) });
-      const stats = await frameStats(browser, png);
+      await captureShot(page, errors, name);
+      await ctx.close();
+    }
+  }
 
-      const issues = [];
-      if (!hasCanvas) issues.push('no <canvas> found');
-      if (!gl) issues.push('WebGL unavailable');
-      if (errors.length) issues.push(...errors.slice(0, 5));
-      if (stats.distinctColors < 8) issues.push(`frame looks blank (${stats.distinctColors} distinct colours)`);
-      if (stats.nearBlackPct > 97) issues.push(`frame is ${stats.nearBlackPct}% near-black`);
-      if (issues.length) problems.push(`${name}: ${issues.join('; ')}`);
-      report.push({ file: path.join(path.basename(args.out), name), renderer: gl, ready: ready ? readyInfo : null, ...stats, ok: issues.length === 0 });
+  if (isGamePage) {
+    // Pass 1 recovery UI #1: a pre-v13 save triggers the reset notice; the raw save must stay in backup.
+    const oldSaveRaw = JSON.stringify({ version: 12, teeth: 5000, day: 9, note: 'legacy fixture save' });
+    for (const vp of VIEWPORTS) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+      await ctx.addInitScript(({ saveKey, raw }) => {
+        try { if (!localStorage.getItem(saveKey)) localStorage.setItem(saveKey, raw); } catch { /* ignore */ }
+      }, { saveKey: SAVE_KEY, raw: oldSaveRaw });
+      const page = await ctx.newPage();
+      const errors = [];
+      wireErrors(page, errors);
+      await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1' }), { waitUntil: 'load' });
+
+      const extraIssues = [];
+      try {
+        await page.locator('#save-notice').waitFor({ state: 'visible', timeout: 8000 });
+        const notice = await page.evaluate(({ backupKey }) => ({
+          title: document.getElementById('save-notice-title')?.textContent?.trim() ?? '',
+          buttons: [...document.querySelectorAll('#save-notice button')].map((b) => b.textContent?.trim() ?? ''),
+          continueDisplay: getComputedStyle(document.getElementById('btn-continue')).display,
+          backup: localStorage.getItem(backupKey),
+        }), { backupKey: SAVE_BACKUP_KEY });
+        if (!/reset/i.test(notice.title)) extraIssues.push(`reset notice title missing: ${JSON.stringify(notice.title)}`);
+        if (!notice.buttons.some((t) => /export/i.test(t))) extraIssues.push('reset notice has no Export button');
+        if (!notice.buttons.some((t) => /continue fresh/i.test(t))) extraIssues.push('reset notice has no Continue fresh button');
+        if (notice.continueDisplay !== 'none') extraIssues.push('Continue button is still visible after reset');
+        if (notice.backup !== oldSaveRaw) extraIssues.push('raw reset save was not kept in the backup slot');
+      } catch {
+        extraIssues.push('reset notice not visible');
+      }
+      const name = `recovery-reset-notice-${vp.label}-${vp.width}x${vp.height}.png`;
+      await captureShot(page, errors, name, 'recovery-reset-notice', extraIssues);
+      await ctx.close();
+    }
+
+    // Pass 1 recovery UI #2: failing localStorage writes surface the persistent save warning.
+    for (const vp of VIEWPORTS) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+      await ctx.addInitScript(() => {
+        const originalSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function setItem(key, value) {
+          if (String(key).startsWith('drowned_hollow_save')) {
+            throw Object.assign(new Error('Storage quota exceeded'), { name: 'QuotaExceededError' });
+          }
+          return originalSetItem.call(this, key, value);
+        };
+      });
+      const page = await ctx.newPage();
+      const errors = [];
+      wireErrors(page, errors);
+      await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1' }), { waitUntil: 'load' });
+
+      const extraIssues = [];
+      try {
+        await page.locator('#save-warning').waitFor({ state: 'visible', timeout: 8000 });
+        const warning = (await page.locator('#save-warning').innerText()).trim();
+        if (!/storage is full/i.test(warning)) extraIssues.push(`save warning text unexpected: ${JSON.stringify(warning)}`);
+      } catch {
+        extraIssues.push('save warning not visible');
+      }
+      const name = `recovery-save-warning-${vp.label}-${vp.width}x${vp.height}.png`;
+      await captureShot(page, errors, name, 'recovery-save-warning', extraIssues);
       await ctx.close();
     }
   }
