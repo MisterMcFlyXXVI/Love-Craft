@@ -371,6 +371,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
     g.setAttribute('position', new THREE.Float32BufferAttribute(fringe.pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(fringe.uv, 2));
     g.setAttribute('uv1', new THREE.Float32BufferAttribute(fringe.uv1, 2));
+    g.setAttribute('aSway', new THREE.Float32BufferAttribute(fringe.uv1.filter((_, i) => i % 2 === 1).map((v) => (v > 0 ? 0.035 : 0)), 1)); // tuft tips stir
     g.setAttribute('color', new THREE.Float32BufferAttribute(fringe.pos.map(() => 1), 3));
     g.setIndex(fringe.idx);
     g.setAttribute('normal', new THREE.Float32BufferAttribute(fringe.pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); // flat ground: always up

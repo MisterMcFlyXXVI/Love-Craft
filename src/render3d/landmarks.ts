@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MODEL_SWAY, setSway } from './sway';
 import { CULT_SITES, ladderKey, LADDER_SPOTS, LANDMARKS, Landmark, NODES, WorldNode } from '../data/worldMap';
 import { nodeUp, tileHeight } from '../state/gameState';
 import type { SaveState } from '../types';
@@ -24,6 +25,9 @@ function signPost(color: Tone, tall: number, vault: boolean): THREE.Object3D {
   if (vault) {
     // turquoise pennant + wave glyph: "pole-vault here"
     k.box([0.5, 0.26, 0.04], [0.26, tall - 0.16, 0], color, [0, 0, 0.05]).box([0.34, 0.04, 0.05], [0.22, tall - 0.12, 0.01], '#f4efc6').box([0.26, 0.04, 0.05], [0.2, tall - 0.2, 0.01], '#f4efc6');
+    const m = k.build();
+    setSway(m.geometry, (x, y) => (x > 0.04 && y > tall - 0.32 ? 0.06 * Math.min(1, (x - 0.04) / 0.47) : 0)); // the pennant flutters from the pole
+    return m;
   } else {
     // brass board with an up-chevron: "ladder here"
     k.box([0.46, 0.42, 0.05], [0, tall - 0.14, 0], color).box([0.05, 0.26, 0.06], [0, tall - 0.14, 0.01], '#3b2a18')
@@ -98,7 +102,7 @@ export class WorldDecor {
   private slots: Array<{ g: THREE.Group; name: ModelName }> = [];
   private slot(name: ModelName): THREE.Group {
     const g = new THREE.Group(); g.name = `hero-${name}`;
-    const m = PROCEDURAL_MODELS[name](); m.userData.heroBody = true; g.add(m);
+    const m = PROCEDURAL_MODELS[name](); m.userData.heroBody = true; MODEL_SWAY[name]?.(m.geometry); g.add(m);
     this.slots.push({ g, name });
     return g;
   }

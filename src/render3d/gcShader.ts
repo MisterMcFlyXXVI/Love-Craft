@@ -28,6 +28,9 @@ export const gcUniforms = {
   uPlayerView: { value: new THREE.Vector4(0, 0, -20, 0) },
   /** 0..1 strength of the foreground screen-door fade (off by default; World3D enables it in play, never in the overview / gallery). */
   uSight: { value: 0 },
+  /** Visual Pass 2 wind: 0..1 strength (weather breeze -> storm gusts) and the prevailing direction (world xz). */
+  uWind: { value: 0.2 },
+  uWindDir: { value: new THREE.Vector2(0.8, 0.6) },
 };
 
 const HEADER = /* glsl */ `
@@ -45,9 +48,29 @@ uniform vec3 uPave;
 uniform float uFrost;
 uniform vec4 uPlayerView;
 uniform float uSight;
+uniform float uWind;
+uniform vec2 uWindDir;
 varying vec2 vGcWorld;
 varying float vGcH;
 varying vec3 vGcView;
+`;
+
+// Visual Pass 2 wind sway. Geometry opts in with a per-vertex `aSway` amplitude (object units; 0 = rigid, and a geometry
+// without the attribute reads 0). Cozy breeze when calm, gusty in storms; with Dread the plants stop agreeing with the
+// wind and slowly writhe on their own. Applied to `transformed` before the rolling-log bend, so the bend still wins.
+const SWAY = /* glsl */ `
+if (aSway > 0.0) {
+  vec3 swW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  float swP = dot(swW.xz, vec2(0.37, 0.23));
+  float swGust = 0.55 + 0.45 * sin(uTime * 0.7 + swW.x * 0.11 + swW.z * 0.07);
+  float swS = sin(uTime * (1.5 + uWind * 1.6) + swP) * swGust;
+  vec2 swOwn = vec2(sin(swP * 5.0), cos(swP * 3.0));
+  vec2 swDir = normalize(mix(uWindDir, swOwn, uDread * 0.85) + vec2(1e-4));
+  float swA = aSway * (0.6 + uWind * 1.2);
+  float swWrithe = uDread * sin(uTime * 0.45 + swP * 2.0) * 0.7;
+  transformed.xz += swDir * swA * (swS * 0.65 + uWind * 0.45 + swWrithe);
+  transformed.y -= swA * swA * 0.6;
+}
 `;
 
 // Pixel-quantised speckle (1/10 tile cells) so frost and snow stay crisp like the 64px textures.
@@ -182,15 +205,15 @@ export function applyGcShader<T extends THREE.Material>(material: T, opts: GcSha
       ? `transformed.y += (sin(transformed.x * 2.1 + uTime * (1.3 + uChop * 0.9)) + sin(transformed.z * 1.7 - uTime * (1.1 + uChop * 0.8)) + uChop * sin(transformed.x * 4.3 + transformed.z * 3.1 + uTime * 2.6)) * (0.03 + uChop * 0.07);`
       : '';
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${HEADER}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${wave}\nvGcWorld = (modelMatrix * vec4(transformed, 1.0)).xz;\nvGcH = (modelMatrix * vec4(transformed, 1.0)).y;`)
+      .replace('#include <common>', `#include <common>\n${HEADER}\nattribute float aSway;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY}\n${wave}\nvGcWorld = (modelMatrix * vec4(transformed, 1.0)).xz;\nvGcH = (modelMatrix * vec4(transformed, 1.0)).y;`)
       .replace('#include <project_vertex>', PROJECT);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${HEADER}\n${SPECKLE}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SIGHT}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${opts.oil ? OIL : ''}\n${opts.season ? SEASON_CODE[opts.season] : ''}\n${FRAG_SHIFT}`);
   };
-  material.customProgramCacheKey = () => `gc-rolling-log-v6-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
+  material.customProgramCacheKey = () => `gc-rolling-log-v7-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
   return material;
 }
 

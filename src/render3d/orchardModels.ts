@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { heightSway } from './sway';
 import { Kit, Tone } from './proceduralModels';
 import type { TreeSpecies } from '../data/orchard';
 
@@ -24,6 +25,7 @@ function trunk(k: Kit, t: Tone, h: number, lean: number, flare: number): void {
 
 export function buildTree(sp: TreeSpecies, stage: 'sapling' | 'bare' | 'ripe'): THREE.Object3D {
   const m = buildTreeRaw(sp, stage);
+  heightSway(m.geometry, stage === 'sapling' ? 0.05 : 0.09, stage === 'sapling' ? 0.35 : 0.42, 1.4);
   if (stage !== 'sapling') m.scale.setScalar(1.22);          // trees read small at the game camera
   return m;
 }

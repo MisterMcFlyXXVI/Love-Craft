@@ -15,6 +15,7 @@ import { NODE_YIELDS } from './data/abyssCatalog';
 import { planTraverse, TraversePlan } from './state/traversal';
 import { DAYS_PER_SEASON, FISH_BY_ID, ROD_NAMES, SEASON_INFO, SEASON_ORDER } from './data/fishCatalog';
 import { RenderContext, World3D } from './render3d/world3d';
+import { villagerOuting } from './state/outings';
 import {
   addItem,
   assignChoreEffect,
@@ -1469,7 +1470,11 @@ function npcSpot(def: NpcDef): { x: number; z: number } {
   if (def.id === 'mordecai' && reliquaryStage(state) < 2) return TENT_SPOT;
   const rt = state.npcs[def.id];
   const ht = homeTile(state, def.id);
-  const sp = spotOf(def.id, ht ? ht.tx : rt ? rt.tx : def.tx, ht ? ht.ty : rt ? rt.ty : def.ty, state.minuteOfDay);
+  const hx = ht ? ht.tx : rt ? rt.tx : def.tx, hz = ht ? ht.ty : rt ? rt.ty : def.ty;
+  // Visual Pass 2: out and about (same pure schedule the renderer walks them to)
+  const out = npcHome(state, def) === 'peninsula' ? villagerOuting(state, def.id, hx, hz) : null;
+  if (out) return { x: out.x, z: out.z };
+  const sp = spotOf(def.id, hx, hz, state.minuteOfDay);
   return { x: sp.x, z: sp.z };
 }
 /** Villagers plus whichever visitors are in town right now. */
@@ -2703,6 +2708,7 @@ requestAnimationFrame(tick);
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
     (window as unknown as { __GC_STATE__?: SaveState }).__GC_STATE__ = state; // debug hooks only (autostart): lets the screenshot gate read positions
     (window as unknown as { __GC_PICKUPS__?: () => WorldPickup[] }).__GC_PICKUPS__ = () => pickups; // debug: find wash-ups for close-ups
+    (window as unknown as { __GC_LIFE__?: () => unknown }).__GC_LIFE__ = () => world?.lifeStats; // debug: ambient critter counts
     if (q.has('zoom')) (window as unknown as { __GC_ZOOM?: number }).__GC_ZOOM = Math.max(3, Number(q.get('zoom')) || 5);
     if (q.has('overview')) { (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW = Number(q.get('overview')) || 70; document.body.classList.add('no-hud'); }
     if (q.has('bag')) window.setTimeout(() => openModal('inventory'), 400);

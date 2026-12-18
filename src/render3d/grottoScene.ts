@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { heightSway } from './sway';
 import {
   COLOSSUS_TILES, GROTTO_EXIT, GROTTO_GLOWS, GROTTO_GRID, GROTTO_H, GROTTO_NODES, GROTTO_PILLARS, GROTTO_RUBBLE, GROTTO_W, grottoTile, GrottoNode, nodeUpG,
 } from '../data/grotto';
@@ -80,7 +81,7 @@ function nodeMeshes(kind: GrottoNode['kind'], seed: number): { rock: THREE.Mesh 
     case 'kelp':
       rk.blob(0.2, [0, 0.05, 0], '#33403a', [1.3, 0.45, 1.3], 0);
       for (let i = 0; i < 6; i++) { const a = i * 1.05; gk.cyl(0.04, 0.7 + (i % 3) * 0.14, [Math.cos(a) * 0.1, 0.4 + (i % 3) * 0.07, Math.sin(a) * 0.1], i % 2 ? '#4fe0b8' : '#8affd8', 3, 0.012); }
-      return { rock: rk.build(), glow: gk.build(), sway: true };
+      { const glow = gk.build(); heightSway(glow.geometry, 0.12, 0.1, 1.2); return { rock: rk.build(), glow, sway: true }; }
     case 'clam':
       rk.blob(0.4, [0, 0.14, 0], '#46494f', [1.1, 0.4, 1.0], 1).blob(0.38, [0, 0.36, -0.08], '#5b5f68', [1.1, 0.28, 0.95], 1).blob(0.2, [0, 0.2, 0.1], '#1d2030', [1, 0.7, 1], 1);
       gk.blob(0.13, [0, 0.31, 0.1], '#8ac8ff', [1, 1, 1], 1);
