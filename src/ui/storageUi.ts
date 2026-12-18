@@ -2,6 +2,7 @@ import { fmtT, STORAGE_CAP } from '../data/economy';
 import { ITEMS } from '../data/catalog';
 import { soundEngine } from '../audio/soundEngine';
 import { addItem, removeItem, saveState } from '../state/gameState';
+import { tutorialNoteExchange } from '../data/tutorial';
 import type { SaveState } from '../types';
 import type { Ui } from './rosterUi';
 import { itemIconSvg } from './itemIcon';
@@ -95,6 +96,7 @@ export function renderSellCounter(root: HTMLElement, st: SaveState, ui: Ui): voi
     const q = Math.min(qty, st.inventory[id] ?? 0); if (q <= 0 || !removeItem(st, id, q)) return 0;
     const t = unitPrice(id) * q, pl = ITEMS[id].valuePearls * q;
     st.teeth += t; st.pearls += pl; st.unlocks.sold += t;
+    tutorialNoteExchange(st.tutorial);
     return t;
   };
   const paint = (): void => {

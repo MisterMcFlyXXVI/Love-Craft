@@ -10,6 +10,7 @@ import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import { SEA_SHORE_DEFS } from '../data/contentFauna';
 import { getTideLevel, shoreWashupKeep, tideIn, weatherAt } from '../data/weather';
 import { defaultClock, gameNowMs, minuteOf, normalizeClock, stampClock } from './clock';
+import { defaultTutorial, normalizeTutorial } from '../data/tutorial';
 import {
   ChoreType,
   NpcRuntime,
@@ -410,6 +411,7 @@ export function createInitialState(): SaveState {
     storage: {},
     unlocks: { ...defaultUnlocks(false), groves: true },
     clock: defaultClock(1),
+    tutorial: defaultTutorial(),
   };
 }
 
@@ -642,6 +644,8 @@ export function loadState(): SaveState {
       sanctum: normalizeSanctum(parsed.sanctum),
       // v7 -> v8 migration: real-time clock anchor (an old save continues from its own day, on today's date)
       clock: normalizeClock(parsed.clock, typeof parsed.day === 'number' ? parsed.day : 1),
+      // Pass 20: arrival intro + shoreline guide. Existing v13 saves have no tutorial block and stay hidden/completed.
+      tutorial: normalizeTutorial(parsed.tutorial),
     };
     // v11 -> v12: the wild orchard groves are planted once, and a player left standing in what is now sea is moved to dry land
     // v11 -> v12: a gated v11 game keeps the villagers and shops it already met (their plots count as restored)

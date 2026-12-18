@@ -63,7 +63,7 @@ import {
 import { FishSim, SimEnv, SimEvent } from './state/fishSim';
 import { dateLabel, freezeClock, gameNowMs, resumeClock, ResumeReport, setClockTo, stepClock } from './state/clock';
 import { fishingMood, fmtDuration, forceTide, tideEffect, tideInfo, tideName, tideRemark, tideTable, TideInfo, WeatherInfo, weatherAt, weatherDrift, weatherName, weatherOutlook, weatherRemark, wxDebug } from './data/weather';
-import { RoomId, CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, TideLevel, ToolId, WeatherKind, WorldPickup } from './types';
+import { RoomId, CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, TideLevel, ToolId, TutorialSave, WeatherKind, WorldPickup } from './types';
 import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuide';
 import { renderExhibits } from './ui/exhibits';
 import { EXHIBITS, EXHIBIT_BY_ID, exhibitOf, ExhibitId } from './data/museum';
@@ -77,6 +77,9 @@ import { COSTS, fmtT } from './data/economy';
 import { isTreeProp, MAX_TREES, treeCount, treeDaysLeft, treeReady, treeSpeciesOf, treeYield, treeYoung } from './data/orchard';
 import { ARCHIVE_LINES, CELLAR_LINES, doorAt, doorOpen, DOORS, MANOR_FOR_TIER, ROOM_BY_ID, ROOM_SPOTS, roomNear, RoomSpot, roomUnlocked, ROOMS, setFinish } from './data/sanctumRooms';
 import { donationBanner, gatherMote, loadBait, malakorReply, nearMote, openInspectOwned, renderLedgerRoster, renderShop, rosterChoices, setPipTab, setShop, tickPerformance, toggleWear, Ui, visitorGreeting, curatorLineNow, setCuratorLine, forgeryCount } from './ui/rosterUi';
+import { ARRIVAL_PLAQUES } from './data/arrivalIntro';
+import { defaultTutorial, dismissTutorial, legacyTutorial, restartTutorial, tutorialNoteCatch, tutorialNoteCraft, tutorialNoteExchange, tutorialNotePickup, tutorialNoteSatchel, tutorialNoteToolUse, tutorialView } from './data/tutorial';
+import { renderTutorialPlaque } from './ui/tutorialPlaque';
 
 const root = document.getElementById('app')!;
 
@@ -130,6 +133,7 @@ root.innerHTML = `
       </div>
     </div>
 
+    <aside class="quest-plaque" id="quest-plaque" aria-live="polite" aria-label="Shoreline guide" style="display:none;"></aside>
     <div class="grotto-vignette" id="grotto-vignette"></div>
     <div class="toast-banner" id="toast-banner"></div>
     <div class="save-warning" id="save-warning" role="alert" style="display:none;"></div>
@@ -193,6 +197,27 @@ root.innerHTML = `
       </section>
     </div>
 
+    <div class="intro-layer" id="intro-layer" role="dialog" aria-modal="true" aria-labelledby="intro-title" aria-hidden="true">
+      <div class="intro-plaque">
+        <svg class="intro-flourish tl" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+        <svg class="intro-flourish tr" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+        <svg class="intro-flourish bl" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+        <svg class="intro-flourish br" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+        <div class="intro-inner">
+          <div class="intro-kicker" id="intro-kicker">I · The Shore</div>
+          <div class="intro-art" id="intro-art"></div>
+          <h2 class="intro-title" id="intro-title">Washed Ashore</h2>
+          <p class="intro-body" id="intro-body"></p>
+          <div class="intro-dots" id="intro-dots" aria-hidden="true"></div>
+          <div class="intro-actions">
+            <button type="button" class="eldritch-btn" id="intro-back">Back</button>
+            <button type="button" class="eldritch-btn" id="intro-skip">Skip Intro</button>
+            <button type="button" class="eldritch-btn primary" id="intro-next">Next</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="hud-bottom" id="hud-bottom" style="display:none;">
       <button class="tool-btn active" data-tool="hand">1 Hand</button>
       <button class="tool-btn" data-tool="net">2 Net</button>
@@ -248,6 +273,9 @@ let lastSpawnCheck = 0;
 let placementItemId: string | null = null;
 let placementRotation: 0 | 1 | 2 | 3 = 0;
 let activeModal: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 'shop' | null = null;
+let introActive = false;
+let introIndex = 0;
+let introReplay = false;
 let giftTarget = '';
 let lastVisitors = '__init';
 let lastPerf = false;
@@ -299,6 +327,16 @@ const modalContent = document.getElementById('modal-content')!;
   new ResizeObserver(dock).observe(hdr);
 }
 const touchControlsEl = document.getElementById('touch-controls')!;
+const introLayerEl = document.getElementById('intro-layer')!;
+const introKickerEl = document.getElementById('intro-kicker')!;
+const introArtEl = document.getElementById('intro-art')!;
+const introTitleEl = document.getElementById('intro-title')!;
+const introBodyEl = document.getElementById('intro-body')!;
+const introDotsEl = document.getElementById('intro-dots')!;
+const introBackBtn = document.getElementById('intro-back') as HTMLButtonElement;
+const introSkipBtn = document.getElementById('intro-skip') as HTMLButtonElement;
+const introNextBtn = document.getElementById('intro-next') as HTMLButtonElement;
+const questPlaqueEl = document.getElementById('quest-plaque')!;
 
 try {
   if (!saveWasReset && localStorage.getItem(SAVE_KEY)) {
@@ -377,6 +415,80 @@ setSaveWriteErrorHandler((message) => {
 if (saveWriteError) showSaveWarning(saveWriteError);
 showSaveResetNotice();
 
+// ---- Pass 20: diegetic Arrival Intro + Shoreline Guide --------------------------------------------
+function paintArrivalIntro(): void {
+  const p = ARRIVAL_PLAQUES[introIndex] ?? ARRIVAL_PLAQUES[0];
+  introKickerEl.textContent = p.kicker;
+  introArtEl.innerHTML = p.art;
+  introTitleEl.textContent = p.title;
+  introBodyEl.textContent = p.body;
+  introDotsEl.innerHTML = ARRIVAL_PLAQUES.map((_, i) => `<span class="intro-dot${i === introIndex ? ' on' : ''}"></span>`).join('');
+  introBackBtn.style.display = introIndex === 0 ? 'none' : '';
+  introSkipBtn.textContent = introReplay ? 'Close' : 'Skip Intro';
+  introNextBtn.textContent = introIndex === ARRIVAL_PLAQUES.length - 1 ? (introReplay ? 'Close' : 'Step Ashore') : 'Next';
+}
+function showArrivalIntro(index: number, replay: boolean): void {
+  introActive = true;
+  introReplay = replay;
+  introIndex = Math.max(0, Math.min(ARRIVAL_PLAQUES.length - 1, index));
+  introLayerEl.classList.add('show');
+  introLayerEl.setAttribute('aria-hidden', 'false');
+  paintArrivalIntro();
+  updateTutorialHud();
+  checkTouchMode();
+}
+function finishArrivalIntro(): void {
+  if (!introActive) return;
+  introActive = false;
+  introLayerEl.classList.remove('show');
+  introLayerEl.setAttribute('aria-hidden', 'true');
+  if (!introReplay) {
+    state.tutorial.introSeen = true;
+    saveState(state);
+    showToast('Welcome to Drowned Hollow, Groundskeeper.');
+  }
+  updateTutorialHud();
+  checkTouchMode();
+}
+function stepArrivalIntro(delta: number): void {
+  if (!introActive) return;
+  const next = introIndex + delta;
+  if (next < 0) return;
+  if (next >= ARRIVAL_PLAQUES.length) { finishArrivalIntro(); return; }
+  introIndex = next;
+  paintArrivalIntro();
+}
+introBackBtn.addEventListener('click', () => stepArrivalIntro(-1));
+introNextBtn.addEventListener('click', () => stepArrivalIntro(1));
+introSkipBtn.addEventListener('click', finishArrivalIntro);
+questPlaqueEl.addEventListener('click', (e) => {
+  const target = e.target as HTMLElement | null;
+  if (!target?.closest('#quest-skip')) return;
+  dismissTutorial(state.tutorial);
+  saveState(state);
+  updateTutorialHud();
+  showToast('Shoreline guide dismissed. Replay the intro any time from the Ledger (L).');
+});
+/** Record an onboarding milestone, save it, and announce the new step once. */
+function tutorialNote(mut: (t: TutorialSave) => boolean): void {
+  const before = state.tutorial.step;
+  if (!mut(state.tutorial)) return;
+  saveState(state);
+  if (state.tutorial.step !== before && state.tutorial.step <= 3) {
+    const v = tutorialView(state);
+    if (v) showToast(`Shoreline Errands: ${v.title}.`);
+  }
+  updateTutorialHud();
+}
+function updateTutorialHud(): void {
+  if (!started || introActive || activeModal || activeDialogueNpcId || (fishing.active && fishing.phase === 'result')) {
+    if (questPlaqueEl.style.display !== 'none') questPlaqueEl.style.display = 'none';
+    questPlaqueEl.dataset.sig = '';
+    return;
+  }
+  renderTutorialPlaque(questPlaqueEl, state);
+}
+
 // ---- real-time clock, tide & weather ---------------------------------------
 let tideCache: { key: number; info: TideInfo } | null = null;
 let wxCache: { key: number; dread: number; info: WeatherInfo } | null = null;
@@ -406,7 +518,7 @@ function updateBarks(dt: number): void {
   barkScan -= dt;
   if (barkScan > 0) return;
   barkScan = 1.2;
-  if (state.location !== 'peninsula' || activeModal || activeDialogueNpcId || Object.keys(barks).length) return;
+  if (state.location !== 'peninsula' || activeModal || activeDialogueNpcId || introActive || Object.keys(barks).length) return;
   for (const def of liveNpcs()) {
     if (npcHome(state, def) !== 'peninsula') continue;
     const a = npcSpot(def);
@@ -472,7 +584,7 @@ function simEnv(): SimEnv {
   };
 }
 
-function beginGame(reset: boolean): void {
+function beginGame(reset: boolean, opts: { skipIntro?: boolean } = {}): void {
   soundEngine.unlock();
   if (reset) {
     state = createInitialState();
@@ -495,9 +607,14 @@ function beginGame(reset: boolean): void {
   hudTop.style.display = 'flex';
   hudBottom.style.display = 'flex';
   checkTouchMode();
-  showToast('Welcome to Drowned Hollow, Groundskeeper.');
+  if (!opts.skipIntro && !state.tutorial.introSeen) {
+    showArrivalIntro(0, false); // new games, or a Continue after quitting mid-intro (progress is kept)
+  } else {
+    showToast('Welcome to Drowned Hollow, Groundskeeper.');
+  }
   if (resumeRep) welcomeBack(resumeRep);
   world?.snapWeather();
+  updateTutorialHud();
 }
 
 document.getElementById('btn-start-new')!.addEventListener('click', () => beginGame(true));
@@ -505,7 +622,7 @@ btnContinue.addEventListener('click', () => beginGame(false));
 
 function checkTouchMode(): void {
   const isNarrow = window.innerWidth <= 760 || 'ontouchstart' in window;
-  touchControlsEl.classList.toggle('enabled', started && isNarrow);
+  touchControlsEl.classList.toggle('enabled', started && isNarrow && !introActive);
 }
 window.addEventListener('resize', checkTouchMode);
 
@@ -518,6 +635,13 @@ window.addEventListener('keydown', (e) => {
   if (!started) return;
   const k = e.key.toLowerCase();
   keys.add(k);
+
+  if (introActive) {
+    if (k === 'escape') { e.preventDefault(); finishArrivalIntro(); }
+    else if (k === 'arrowleft') { e.preventDefault(); stepArrivalIntro(-1); }
+    else if (k === 'enter' || k === ' ') { e.preventDefault(); stepArrivalIntro(1); }
+    return;
+  }
 
   if (k === 'escape') {
     if (toolWheel?.isOpen()) toolWheel.close();
@@ -579,7 +703,7 @@ window.addEventListener('mousemove', (e) => updateAimFromClient(e.clientX, e.cli
 scene3d.addEventListener('click', (e) => handleCanvasClick(e.clientX, e.clientY));
 
 function handleCanvasClick(cx: number, cy: number): void {
-  if (!started || activeModal || activeDialogueNpcId) return;
+  if (!started || activeModal || activeDialogueNpcId || introActive) return;
   soundEngine.unlock();
   updateAimFromClient(cx, cy);
   if (placementItemId) {
@@ -800,6 +924,7 @@ function placePropAt(tx: number, ty: number): void {
 }
 
 function performContextAction(): void {
+  if (introActive) return;
   if (trav) return;
   if (seatedOn) { standUp(); return; }
   if (placementItemId) {
@@ -949,6 +1074,7 @@ function performContextAction(): void {
       }
       soundEngine.playSfx('pickup');
       showToast(`Netted ${names.join(' and ')}!`);
+      tutorialNote((t) => tutorialNoteCatch(t));
       saveState(state);
     }
     return;
@@ -982,6 +1108,7 @@ function performContextAction(): void {
       state.dread = Math.min(100, state.dread + 8);
       state.sanity = Math.max(0, state.sanity - 5);
     }
+    tutorialNote((t) => tutorialNotePickup(t, picked.itemId));
     saveState(state);
     return;
   }
@@ -1122,6 +1249,7 @@ function useNode(n: WorldNode): void {
     soundEngine.playSfx('pickup');
     loot([...tally.entries()], 'Dug up');
     if ((n.depth ?? 0) === 2) { state.dread = Math.min(100, state.dread + 2); state.sanity = Math.max(0, state.sanity - 1.5); }
+    tutorialNote((t) => tutorialNoteToolUse(t, 'dig'));
     return;
   }
   const need = AXE_SWINGS[tier];
@@ -1134,6 +1262,7 @@ function useNode(n: WorldNode): void {
   world?.burst(n.kind === 'tree' ? 'chip' : 'leaf', cx, gy + 0.5, cz, 18, 1.4);
   if (n.kind === 'tree') {
     loot(rollChop(tier, Math.random, n.hard), n.hard ? 'Hardwood!' : 'Timber!');
+    tutorialNote((t) => tutorialNoteToolUse(t, 'chop'));
     if (n.hard && !state.blueprints.includes('ladder')) {
       state.blueprints.push('ladder');
       showToast('Hardwood this strong could bear a ladder. Learned: Ladder Plans (4 Hardwood + 1 Whalebone at the Workbench).');
@@ -1262,7 +1391,7 @@ function gatherPrompt(): string {
   return '';
 }
 function checkDiscovery(): void {
-  if (state.location !== 'peninsula') return;
+  if (state.location !== 'peninsula' || introActive) return;
   const sec = sectorAt(state.playerX, state.playerY);
   if (!sec || state.discovered.includes(sec.id)) return;
   state.discovered.push(sec.id);
@@ -1535,6 +1664,7 @@ function applyCatch(result: CatchResult): void {
   }
   soundEngine.playSfx('fanfare');
   if (FISH_BY_ID[id]?.horror) soundEngine.playSfx('choir');
+  tutorialNote((t) => tutorialNoteCatch(t));
   saveState(state);
 }
 
@@ -1789,6 +1919,12 @@ function renderLedger(): void {
     const c = card(body, done ? 'ready' : lock ? 'locked' : '');
     if (!done && !lock && st) btn(c, 'Contribute', () => contributeProject(pj.id), true, st.need.some(([it, q]) => (state.inventory[it] ?? 0) < q) || state.teeth < (st.teeth ?? 0));
   }
+  h('Groundskeeper\'s Journal');
+  {
+    const jc = card(`<div><strong>Arrival at Drowned Hollow</strong><span class="dim"> — washed ashore with a lantern and a ledger.</span><div class="dim">Replay the opening plaques, or restart the shoreline guide if you dismissed it.</div></div>`);
+    btn(jc, 'Replay Intro', () => { closeModal(); showArrivalIntro(0, true); }, false);
+    if (state.tutorial.skipped) btn(jc, 'Restart Shoreline Guide', () => { restartTutorial(state.tutorial); saveState(state); renderLedger(); updateTutorialHud(); }, false);
+  }
   renderLedgerRoster(modalContent, state);
   modalContent.scrollTop = keep;
 }
@@ -1994,7 +2130,9 @@ function closeDialogue(): void {
 }
 
 function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 'shop'): void {
+  if (introActive) return;
   activeModal = kind;
+  if (kind === 'inventory') tutorialNote((t) => tutorialNoteSatchel(t));
   const panel = modalBackdrop.querySelector('.modal-panel') as HTMLElement | null;
   if (panel) { panel.dataset.modal = kind; panel.classList.remove('storage-panel'); }
   modalBackdrop.style.display = 'flex';
@@ -2105,6 +2243,7 @@ function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 
             state.teeth += def.valueTeeth;
             state.pearls += def.valuePearls;
             soundEngine.playSfx('pickup');
+            tutorialNote((t) => tutorialNoteExchange(t));
             saveState(state);
             openModal('inventory');
           }
@@ -2278,6 +2417,7 @@ function craftCard(r: RecipeDef): HTMLDivElement {
       showToast(`Crafted ${r.name}!`);
       const crafted = ITEMS[r.resultId];
       if (crafted?.rodTier !== undefined && crafted.rodTier > state.rodTier) equipRod(crafted.rodTier);
+      tutorialNote((t) => tutorialNoteCraft(t, r.resultId));
       saveState(state);
       renderCraft();
     });
@@ -2325,6 +2465,7 @@ function renderMuseum(): void {
     state.donations.push(id);
     state.devotion += 10;
     state.pearls += 1;
+    tutorialNote((t) => tutorialNoteExchange(t));
     const ban = donationBanner(id);
     setCuratorLine(`${ban.rattled ? '😰' : '📚'} ${ban.line}`);
     if (!quiet) {
@@ -2530,6 +2671,7 @@ function updateHud(): void {
     (document.getElementById('catch-record') as HTMLElement).style.display = res.isRecord ? 'inline-block' : 'none';
     card.classList.toggle('horror', def.rarity === 'eldritch');
   }
+  updateTutorialHud();
 }
 
 let fishEvents: SimEvent[] = [];
@@ -2637,7 +2779,7 @@ function tick(now: number): void {
     if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
     if (keys.has('d') || keys.has('arrowright')) mx += 1;
 
-    const wantsMove = !trav && !activeModal && !activeDialogueNpcId && !fishing.active && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+    const wantsMove = !trav && !activeModal && !activeDialogueNpcId && !fishing.active && !introActive && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
     if (seatedOn && wantsMove) standUp();
     const moving = wantsMove && !seatedOn;
     if (!activeModal && !activeDialogueNpcId) updatePropEffects(dt);
@@ -2795,7 +2937,8 @@ requestAnimationFrame(tick);
   const q = new URLSearchParams(location.search);
   if (q.get('debug')) document.getElementById('btn-season')!.style.display = 'inline-block';
   if (q.has('autostart')) {
-    beginGame(true);
+    beginGame(true, { skipIntro: true });
+    state.tutorial = legacyTutorial(); // autostart is a free-roam debug launch; &tutorial=N and &intro=N stage the onboarding UI
     const num = (k: string): number | null => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null);
     const dread = num('dread'), minute = num('minute'), px = num('x'), py = num('y');
     if (dread !== null) state.dread = Math.max(0, Math.min(100, dread));
@@ -2829,6 +2972,7 @@ requestAnimationFrame(tick);
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
     (window as unknown as { __GC_STATE__?: SaveState }).__GC_STATE__ = state; // debug hooks only (autostart): lets the screenshot gate read positions
+    (window as unknown as { __GC_TUTORIAL_REFRESH__?: () => void }).__GC_TUTORIAL_REFRESH__ = () => updateTutorialHud();
     (window as unknown as { __GC_PICKUPS__?: () => WorldPickup[] }).__GC_PICKUPS__ = () => pickups; // debug: find wash-ups for close-ups
     (window as unknown as { __GC_LIFE__?: () => unknown }).__GC_LIFE__ = () => world?.lifeStats; // debug: ambient critter counts
     if (q.has('charcam')) { // character close-up: &charcam=player|npcId[:yaw[:dist]] [&pose=sit|sweep|...] [&walk=1]
@@ -2941,6 +3085,24 @@ requestAnimationFrame(tick);
     if (guide === 'fish' || guide === 'bugs' || guide === 'sea') { museumTab = guide; openModal('museum'); }
     if (guide === 'relics') { museumTab = 'relics'; openModal('museum'); }
     if (q.has('exhibit')) { museumTab = 'exhibits'; museumFocus = (['coastal', 'abyss', 'gallery'].includes(String(q.get('exhibit'))) ? q.get('exhibit') : null) as ExhibitId | null; openModal('museum'); }
+    if (q.has('intro')) {
+      // &intro=1..4 opens the overlay at that plaque (1 = Washed Ashore).
+      const n = Math.max(0, Math.min(ARRIVAL_PLAQUES.length - 1, (Number(q.get('intro')) || 1) - 1));
+      showArrivalIntro(n, true);
+    }
+    if (q.has('tutorial')) {
+      const tv = String(q.get('tutorial'));
+      if (tv === 'done' || tv === 'off' || tv === 'skip') state.tutorial = legacyTutorial();
+      else {
+        const n = Math.max(0, Math.min(3, Number(tv) || 0));
+        state.tutorial = {
+          ...defaultTutorial(), introSeen: true, step: n,
+          fetched: n >= 1 ? 3 : 0, satchel: n >= 1,
+          crafted: n >= 2, toolUsed: n >= 2, caught: n >= 3, exchanged: n >= 3,
+        };
+      }
+      updateTutorialHud();
+    }
   }
 }
 

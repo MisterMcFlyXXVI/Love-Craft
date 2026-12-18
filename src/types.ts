@@ -222,6 +222,22 @@ export interface FishingState {
   result: CatchResult | null;
 }
 
+export interface TutorialSave {
+  /** The Arrival Intro has been finished or skipped (legacy saves default to true). */
+  introSeen: boolean;
+  /** The player dismissed the Shoreline Guide; it stays hidden until restarted from the Ledger. */
+  skipped: boolean;
+  /** 0 Shore Fetch, 1 First Tool Craft, 2 First Catch & Exchange, 3 Next Horizons (dismissible). */
+  step: number;
+  /** Tide-line wash-ups of starter materials gathered (driftwood, sea glass or whalebone), 0..3. */
+  fetched: number;
+  satchel: boolean;
+  crafted: boolean;
+  toolUsed: boolean;
+  caught: boolean;
+  exchanged: boolean;
+}
+
 export interface SaveState {
   version: number;
   day: number;
@@ -276,6 +292,8 @@ export interface SaveState {
   unlocks: import('./data/unlocks').UnlockSave;
   /** v8: real-time clock anchor (see state/clock.ts). */
   clock: ClockSave;
+  /** Arrival Intro + guided Shoreline & Workbench onboarding questline (save stays v13; older v13 saves default to hidden). */
+  tutorial: TutorialSave;
 }
 
 /** v8: the in-game calendar follows the real wall clock. These anchors keep `day` continuous across breaks. */

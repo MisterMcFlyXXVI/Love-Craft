@@ -605,6 +605,273 @@ try {
       await captureShot(page, errors, `ui-catch-card-${vp.label}-${vp.width}x${vp.height}.png`, 'ui-catch-card', extraIssues);
       await ctx.close();
     }
+    // Pass 20 onboarding gate: Arrival Intro plaque, active Shoreline Guide step cue, and post-tutorial HUD clearance
+    // at both viewports across every Dread level (0, 50, 100).
+    {
+      const gateDreads = dreads.filter((d) => d !== null);
+      const list = gateDreads.length ? gateDreads : [0];
+      for (const dread of list) {
+        for (const vp of VIEWPORTS) {
+          const dtag = `-dread${String(dread).padStart(3, '0')}`;
+          const baseQ = { autostart: '1', minute: '810', freeze: '1', dread: String(dread) };
+
+          // A. Arrival Intro: woodcut plaque, custom fonts, four flourishes, Next/Back/Skip navigation, no clipping.
+          {
+            const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+            const page = await ctx.newPage();
+            const errors = []; wireErrors(page, errors);
+            const introIssues = [];
+            try {
+              await page.goto(gameTarget({ ...baseQ, intro: '1' }), { waitUntil: 'load' });
+              await page.locator('#intro-layer.show').waitFor({ state: 'visible', timeout: 15000 });
+              const fonts = await uiFonts(page);
+              if (fonts.fraunces !== true || fonts.nunito !== true) introIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+              const info = await page.evaluate(() => {
+                const layer = document.getElementById('intro-layer');
+                const plaque = layer.querySelector('.intro-plaque');
+                const inner = layer.querySelector('.intro-inner');
+                const title = document.getElementById('intro-title');
+                const body = document.getElementById('intro-body');
+                const next = document.getElementById('intro-next');
+                const skip = document.getElementById('intro-skip');
+                const r = plaque.getBoundingClientRect(), nr = next.getBoundingClientRect(), sr = skip.getBoundingClientRect();
+                return {
+                  visible: layer.classList.contains('show') && getComputedStyle(layer).display !== 'none',
+                  title: title?.textContent?.trim() ?? '', body: body?.textContent?.trim() ?? '',
+                  kicker: document.getElementById('intro-kicker')?.textContent?.trim() ?? '',
+                  art: layer.querySelectorAll('.intro-art-svg path, .intro-art-svg circle').length,
+                  flourish: layer.querySelectorAll('.intro-flourish').length,
+                  titleFont: title ? getComputedStyle(title).fontFamily : '', bodyFont: body ? getComputedStyle(body).fontFamily : '',
+                  next: next?.textContent?.trim() ?? '', skip: skip?.textContent?.trim() ?? '',
+                  backHidden: getComputedStyle(document.getElementById('intro-back')).display === 'none',
+                  plaqueOut: r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1,
+                  // The corner flourishes overhang the plaque on purpose, so check the text body for clipping only.
+                  overflowX: inner.scrollWidth > inner.clientWidth + 1,
+                  nextIn: nr.width > 10 && nr.left >= -1 && nr.right <= innerWidth + 1 && nr.top >= -1 && nr.bottom <= innerHeight + 1,
+                  skipIn: sr.width > 10 && sr.left >= -1 && sr.right <= innerWidth + 1 && sr.top >= -1 && sr.bottom <= innerHeight + 1,
+                  dots: { count: layer.querySelectorAll('.intro-dot').length, on: layer.querySelectorAll('.intro-dot.on').length },
+                };
+              });
+              if (!info.visible) introIssues.push('arrival intro overlay is not visible');
+              if (info.flourish !== 4) introIssues.push(`expected 4 intro flourishes, found ${info.flourish}`);
+              if (!/^I/.test(info.kicker) || !/The Shore/.test(info.kicker)) introIssues.push(`intro kicker unexpected: ${JSON.stringify(info.kicker)}`);
+              if (!/Washed Ashore/.test(info.title)) introIssues.push(`intro title unexpected: ${JSON.stringify(info.title)}`);
+              if (info.body.length < 80) introIssues.push('intro body is missing');
+              if (info.art < 8) introIssues.push(`intro art too sparse: ${info.art}`);
+              if (info.dots.count !== 4 || info.dots.on !== 1) introIssues.push(`intro dots unexpected: ${JSON.stringify(info.dots)}`);
+              if (!/Fraunces/.test(info.titleFont) || !/Nunito/.test(info.bodyFont)) introIssues.push(`intro fonts unexpected: ${info.titleFont} / ${info.bodyFont}`);
+              if (info.plaqueOut) introIssues.push('intro plaque clips outside the viewport');
+              if (info.overflowX) introIssues.push('intro plaque overflows horizontally');
+              if (!info.nextIn || !info.skipIn) introIssues.push('intro action buttons are clipped');
+              if (!info.backHidden) introIssues.push('intro Back button should be hidden on the first plaque');
+              if (!/Next/.test(info.next) || !/(Skip|Close)/i.test(info.skip)) introIssues.push(`intro actions unexpected: ${info.next} / ${info.skip}`);
+              // Navigate the four plaques, then Back, then close with the skip/close action.
+              await page.locator('#intro-next').click();
+              const second = await page.evaluate(() => ({
+                title: document.getElementById('intro-title')?.textContent?.trim() ?? '',
+                kicker: document.getElementById('intro-kicker')?.textContent?.trim() ?? '',
+                backShown: getComputedStyle(document.getElementById('intro-back')).display !== 'none',
+                dotsOn: document.querySelectorAll('.intro-dot.on').length,
+              }));
+              if (!/A Hollow to Restore/.test(second.title) || !/^II/.test(second.kicker)) introIssues.push(`intro Next did not advance: ${JSON.stringify(second)}`);
+              if (!second.backShown) introIssues.push('intro Back button is hidden after advancing');
+              await page.locator('#intro-back').click();
+              const backTitle = await page.evaluate(() => document.getElementById('intro-title')?.textContent?.trim() ?? '');
+              if (!/Washed Ashore/.test(backTitle)) introIssues.push('intro Back did not return to the first plaque');
+              await page.locator('#intro-next').click();
+              await page.locator('#intro-next').click();
+              await page.locator('#intro-next').click();
+              const last = await page.evaluate(() => ({
+                title: document.getElementById('intro-title')?.textContent?.trim() ?? '',
+                kicker: document.getElementById('intro-kicker')?.textContent?.trim() ?? '',
+                next: document.getElementById('intro-next')?.textContent?.trim() ?? '',
+                dotsOn: document.querySelectorAll('.intro-dot.on').length,
+              }));
+              if (!/The Door Below/.test(last.title) || !/^IV/.test(last.kicker)) introIssues.push(`intro final plaque unexpected: ${JSON.stringify(last)}`);
+              if (!/(Step Ashore|Close)/.test(last.next)) introIssues.push(`intro final action unexpected: ${last.next}`);
+              if (last.dotsOn !== 1) introIssues.push('intro final dot not active');
+              await page.locator('#intro-skip').click();
+              await page.waitForTimeout(120);
+              const closed = await page.evaluate(() => {
+                const layer = document.getElementById('intro-layer');
+                return { show: layer.classList.contains('show'), display: getComputedStyle(layer).display, active: layer.getAttribute('aria-hidden') };
+              });
+              if (closed.show || closed.display !== 'none') introIssues.push('intro Skip/Close did not dismiss the overlay');
+              if (closed.active !== 'true') introIssues.push('intro overlay aria-hidden not reset');
+              // Clean stage for the screenshot: plaque I with the overlay open.
+              await page.goto(gameTarget({ ...baseQ, intro: '1' }), { waitUntil: 'load' });
+              await page.locator('#intro-layer.show').waitFor({ state: 'visible', timeout: 15000 });
+              await uiFonts(page);
+            } catch {
+              introIssues.push('arrival intro shot did not render');
+            }
+            await captureShot(page, errors, `ui-arrival-intro-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-arrival-intro', introIssues);
+            await ctx.close();
+          }
+
+          // B. Active Shoreline Guide step cue: readable plaque clear of the HUD, controls and capture card; Skip hides it.
+          {
+            const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+            const page = await ctx.newPage();
+            const errors = []; wireErrors(page, errors);
+            const tutIssues = [];
+            try {
+              await page.goto(gameTarget({ ...baseQ, tutorial: '0' }), { waitUntil: 'load' });
+              await page.locator('#quest-plaque').waitFor({ state: 'visible', timeout: 15000 });
+              const fonts = await uiFonts(page);
+              if (fonts.fraunces !== true || fonts.nunito !== true) tutIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+              const info = await page.evaluate(() => {
+                const el = document.getElementById('quest-plaque');
+                const inner = el.querySelector('.quest-plaque-inner');
+                const title = el.querySelector('.quest-title');
+                const goal = el.querySelector('.quest-goal');
+                const skip = document.getElementById('quest-skip');
+                const r = el.getBoundingClientRect();
+                return {
+                  title: title?.textContent?.trim() ?? '', goal: goal?.textContent?.trim() ?? '',
+                  step: el.querySelector('.quest-step')?.textContent?.trim() ?? '',
+                  kicker: el.querySelector('.quest-kicker')?.textContent?.trim() ?? '',
+                  checks: el.querySelectorAll('.quest-check').length, checkText: [...el.querySelectorAll('.quest-check')].map((n) => n.textContent?.trim() ?? '').join(' | '),
+                  skip: skip?.textContent?.trim() ?? '', skipVisible: !!skip && skip.getBoundingClientRect().width > 10 && skip.getBoundingClientRect().height > 8,
+                  overflowX: (inner ? inner.scrollWidth > inner.clientWidth + 1 : false) || el.scrollWidth > el.clientWidth + 1,
+                  clip: r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1,
+                  rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+                  titleFont: title ? getComputedStyle(title).fontFamily : '', goalFont: goal ? getComputedStyle(goal).fontFamily : '',
+                  goalSize: goal ? parseFloat(getComputedStyle(goal).fontSize) : 0,
+                };
+              });
+              const pill = await rectOf(page, '.hud-top .hud-pill');
+              const actions = await rectOf(page, '.hud-actions');
+              const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom');
+              if (!/Shore Fetch/.test(info.title)) tutIssues.push(`tutorial title unexpected: ${JSON.stringify(info.title)}`);
+              if (!/1 \/ 4/.test(info.step)) tutIssues.push(`tutorial step counter unexpected: ${JSON.stringify(info.step)}`);
+              if (!/Shoreline Guide/.test(info.kicker)) tutIssues.push(`tutorial kicker unexpected: ${JSON.stringify(info.kicker)}`);
+              if (info.goal.length < 50) tutIssues.push('tutorial goal is missing');
+              if (info.checks !== 2 || !/0\/3/.test(info.checkText) || !/Satchel/.test(info.checkText)) tutIssues.push(`tutorial checks unexpected: ${info.checkText}`);
+              if (!/Skip/i.test(info.skip) || !info.skipVisible) tutIssues.push('tutorial Skip button missing or hidden');
+              if (!/Fraunces/.test(info.titleFont) || !/Nunito/.test(info.goalFont)) tutIssues.push(`tutorial fonts unexpected: ${info.titleFont} / ${info.goalFont}`);
+              if (info.goalSize < 10.2) tutIssues.push(`tutorial goal text too small: ${info.goalSize}px`);
+              if (info.overflowX) tutIssues.push('tutorial plaque overflows horizontally');
+              if (info.clip) tutIssues.push('tutorial plaque clips outside the viewport');
+              for (const [name, rect] of [['HUD pill', pill], ['HUD actions', actions], ['joystick', joy], ['ACT button', act], ['tool dock', dock]]) {
+                if (overlap(info.rect, rect)) tutIssues.push(`tutorial plaque overlaps the ${name}`);
+              }
+              // The Next Horizons state lists the bridge, manor milestone and daily errands; Dismiss remains available.
+              const horizon = await page.evaluate(() => {
+                const st = window.__GC_STATE__;
+                Object.assign(st.tutorial, { skipped: false, introSeen: true, step: 3, fetched: 3, satchel: true, crafted: true, toolUsed: true, caught: true, exchanged: true });
+                window.__GC_TUTORIAL_REFRESH__?.();
+                const items = [...document.querySelectorAll('#quest-plaque .quest-horizon-item')].map((n) => n.textContent ?? '');
+                const skip = document.getElementById('quest-skip')?.textContent?.trim() ?? '';
+                const title = document.querySelector('#quest-plaque .quest-title')?.textContent?.trim() ?? '';
+                Object.assign(st.tutorial, { step: 0, fetched: 0, satchel: false, crafted: false, toolUsed: false, caught: false, exchanged: false });
+                window.__GC_TUTORIAL_REFRESH__?.();
+                return { items, skip, title };
+              });
+              const htext = horizon.items.join(' | ');
+              if (horizon.title !== 'Next Horizons' || horizon.items.length !== 3) tutIssues.push(`horizon view unexpected: ${JSON.stringify(horizon)}`);
+              if (!/Broken Bridge/.test(htext) || !/Area 2/.test(htext) || !/98,000 Teeth/.test(htext) || !/Village Ledger/.test(htext)) tutIssues.push(`horizon pointers missing: ${htext}`);
+              if (!/Dismiss/.test(horizon.skip)) tutIssues.push('horizon view has no Dismiss action');
+              // Skip hides the cue and persists the dismissed flag; restore for the clean screenshot.
+              await page.locator('#quest-skip').click();
+              await page.waitForTimeout(140);
+              const skipped = await page.evaluate(() => ({
+                display: getComputedStyle(document.getElementById('quest-plaque')).display,
+                skipped: window.__GC_STATE__?.tutorial?.skipped,
+              }));
+              if (skipped.display !== 'none' || skipped.skipped !== true) tutIssues.push(`tutorial Skip did not hide/dismiss: ${JSON.stringify(skipped)}`);
+              await page.evaluate(() => { window.__GC_STATE__.tutorial.skipped = false; window.__GC_TUTORIAL_REFRESH__?.(); });
+              await page.locator('#quest-plaque').waitFor({ state: 'visible', timeout: 4000 });
+              // Ledger journal: Replay Intro reopens the arrival plaques without touching tutorial progress.
+              try {
+                await page.keyboard.press('l');
+                await page.locator('#modal-backdrop').waitFor({ state: 'visible', timeout: 4000 });
+                const replayBtn = page.getByRole('button', { name: 'Replay Intro' });
+                if ((await replayBtn.count()) < 1) tutIssues.push('Ledger has no Replay Intro button');
+                else {
+                  await replayBtn.first().click();
+                  await page.locator('#intro-layer.show').waitFor({ state: 'visible', timeout: 4000 });
+                  const replayTitle = await page.evaluate(() => document.getElementById('intro-title')?.textContent?.trim() ?? '');
+                  if (!/Washed Ashore/.test(replayTitle)) tutIssues.push('Replay Intro did not open the first arrival plaque');
+                  await page.locator('#intro-skip').click();
+                  await page.waitForTimeout(140);
+                  const afterReplay = await page.evaluate(() => ({
+                    intro: getComputedStyle(document.getElementById('intro-layer')).display,
+                    quest: getComputedStyle(document.getElementById('quest-plaque')).display,
+                  }));
+                  if (afterReplay.intro !== 'none') tutIssues.push('Replay Intro Close did not hide the overlay');
+                  if (afterReplay.quest === 'none') tutIssues.push('tutorial cue did not return after closing Replay Intro');
+                }
+              } catch {
+                tutIssues.push('Ledger Replay Intro check failed');
+              }
+              // Clean stage for the screenshot: fresh step-one guide with no lingering toast.
+              await page.goto(gameTarget({ ...baseQ, tutorial: '0' }), { waitUntil: 'load' });
+              await page.locator('#quest-plaque').waitFor({ state: 'visible', timeout: 15000 });
+              await uiFonts(page);
+            } catch {
+              tutIssues.push('active tutorial cue shot did not render');
+            }
+            await captureShot(page, errors, `ui-tutorial-step-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-tutorial-step', tutIssues);
+            await ctx.close();
+          }
+
+          // C. Post-tutorial HUD clearance: no guide or intro residue, HUD inside the viewport, no overlaps, legible buttons.
+          {
+            const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+            const page = await ctx.newPage();
+            const errors = []; wireErrors(page, errors);
+            const doneIssues = [];
+            try {
+              await page.goto(gameTarget({ ...baseQ, tutorial: 'done' }), { waitUntil: 'load' });
+              await page.waitForFunction(() => window.__GC_READY__ !== undefined, null, { timeout: 15000 }).catch(() => {});
+              const fonts = await uiFonts(page);
+              if (fonts.fraunces !== true || fonts.nunito !== true) doneIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+              const info = await page.evaluate(() => {
+                const quest = document.getElementById('quest-plaque');
+                const intro = document.getElementById('intro-layer');
+                const pill = document.querySelector('.hud-top .hud-pill');
+                const actions = document.querySelector('.hud-actions');
+                const wallet = document.querySelector('.hud-wallet');
+                const pr = pill?.getBoundingClientRect(), ar = actions?.getBoundingClientRect();
+                const btns = [...document.querySelectorAll('.hud-actions .eldritch-btn')].filter((b) => b.offsetParent !== null);
+                const labels = [...document.querySelectorAll('.gc-label')].filter((el) => getComputedStyle(el).display !== 'none');
+                return {
+                  questDisplay: quest ? getComputedStyle(quest).display : 'missing',
+                  introDisplay: intro ? getComputedStyle(intro).display : 'missing',
+                  pillOverflow: pill ? pill.scrollWidth > pill.clientWidth + 1 : true,
+                  walletOverflow: wallet ? wallet.scrollWidth > wallet.clientWidth + 1 : true,
+                  pill: pr ? { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom } : null,
+                  actions: ar ? { left: ar.left, right: ar.right, top: ar.top, bottom: ar.bottom } : null,
+                  minFont: btns.length ? Math.min(...btns.map((b) => parseFloat(getComputedStyle(b).fontSize))) : 0,
+                  labels: labels.length, labelClasses: labels.map((el) => el.className),
+                };
+              });
+              const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom');
+              if (info.questDisplay !== 'none') doneIssues.push('tutorial plaque still visible after dismissal');
+              if (info.introDisplay !== 'none') doneIssues.push('arrival intro layer still visible after dismissal');
+              if (info.pillOverflow) doneIssues.push('HUD pill overflows after the tutorial');
+              if (info.walletOverflow) doneIssues.push('HUD wallet overflows after the tutorial');
+              if (!info.pill || info.pill.left < -1 || info.pill.right > vp.width + 1 || info.pill.top < -1 || info.pill.bottom > vp.height + 1) doneIssues.push('HUD pill clips outside the viewport');
+              if (!info.actions || info.actions.left < -1 || info.actions.right > vp.width + 1 || info.actions.top < -1 || info.actions.bottom > vp.height + 1) doneIssues.push('HUD actions clip outside the viewport');
+              if (overlap(info.pill, info.actions)) doneIssues.push('HUD actions overlap the HUD pill after the tutorial');
+              for (const [name, rect] of [['HUD pill', info.pill], ['HUD actions', info.actions]]) {
+                for (const [cname, crect] of [['joystick', joy], ['ACT button', act], ['tool dock', dock]]) {
+                  if (overlap(rect, crect)) doneIssues.push(`${name} overlaps the ${cname} after the tutorial`);
+                }
+              }
+              if (info.minFont < 10.2) doneIssues.push(`HUD button font below 10.2px: ${info.minFont}`);
+              if (info.labels > 1) doneIssues.push(`expected at most one proximity cue, found ${info.labels} labels`);
+              if (info.labelClasses.some((c) => !/\b(cue|speech)\b/.test(c))) doneIssues.push(`unexpected standing label: ${info.labelClasses.join(', ')}`);
+            } catch {
+              doneIssues.push('post-tutorial HUD shot did not render');
+            }
+            await captureShot(page, errors, `ui-tutorial-done-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-tutorial-done', doneIssues);
+            await ctx.close();
+          }
+        }
+      }
+    }
   }
   // ---------------------------------------------------------------- character close-up pass
   if (args.chars && isGamePage) {
