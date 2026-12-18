@@ -7,6 +7,7 @@
 //      cyl  {r, h, p, c, s: segs, t: top radius, rot}   (t = 0 makes a cone)
 //      blob {r, p, c, sc:[x,y,z], d: detail}            (icosphere; detail 0 = 20 tris, 1 = 80)
 //      lump / tube: as in recipes/villager.json
+
 import { writeFileSync } from 'node:fs';
 
 const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -16,6 +17,8 @@ const C = {
   brass: '#c9a24a', brassDark: '#8f7330', moss: '#5f8a45', mossHi: '#79a556', iron: '#3c4347', rope: '#c8b07a', glass: '#9fd6d8',
   eyeDark: '#2a1f2d', trim: '#f2e3a4', teal: '#34c7b0', tealDark: '#1f8a7a', kelp: '#4f7a4a', barnacle: '#d8cfb8', sail: '#d9cba6',
   vinyl: '#1e1a22', red: '#c0453a', cream: '#f6edd2', soil: '#5a4430',
+  // Pass 1 blood-cult accents: crimson cloth and glass, bone, a soft violet for the cheerful little idol
+  crimson: '#a3202c', crimsonHi: '#d23a3a', blood: '#6e0f18', emberGlass: '#ff6a4a', idol: '#8a6aa8', idolHi: '#b496cc', sucker: '#f0d6dc',
 };
 const hx = (c) => C[c] ?? c;
 let ops = [];
@@ -24,6 +27,8 @@ const box = (s, p, c, r = [0, 0, 0]) => ops.push({ o: 'box', s: v3(s), p: v3(p),
 const cyl = (r, h, p, c, s = 6, t = r, rot = [0, 0, 0]) => ops.push({ o: 'cyl', r: r3(r), h: r3(h), p: v3(p), c: hx(c), s, t: r3(t), rot: v3(rot) });
 const blob = (r, p, c, sc = [1, 1, 1], d = 0) => ops.push({ o: 'blob', r: r3(r), p: v3(p), c: hx(c), sc: v3(sc), d });
 const lump = (r, p, c, seed = 0, sc = [1, 1, 1], amp = 0.2, d = 0) => ops.push({ o: 'lump', r: r3(r), p: v3(p), c: hx(c), seed, sc: v3(sc), amp, d });
+/** A tapered organic tube through [x, y, z, radius] points (bone posts, tentacles, horns). */
+const tube = (pts, c, s = 5) => ops.push({ o: 'tube', pts: pts.map(v3), c: hx(c), s });
 /** n items around a ring of radius rad at height y; f(x, z, angle, i). */
 const ring = (n, rad, f, phase = 0) => { for (let i = 0; i < n; i++) { const a = phase + (i / n) * Math.PI * 2; f(Math.cos(a) * rad, Math.sin(a) * rad, a, i); } };
 /** Y rotation that turns a box's local +X along the ring tangent at angle a. */
@@ -201,6 +206,64 @@ model('gramophone', () => {
   cyl(0.05, 0.52, [0.1, 0.85, -0.02], 'brass', 10, 0.38, [0.95, 0, 0]);                // flared horn, bell up and forward
   cyl(0.39, 0.04, [0.1, 1.0, 0.19], 'brassDark', 10, 0.39, [0.95, 0, 0]);             // bell lip
 });
+
+// ---------------------------------------------------------------- Pass 1: blood-cult tithe shrine (1 tile, faces +Z; ~1.7 tall)
+model('tithe_shrine', () => {
+  lump(0.62, [0, 0.1, 0], 'stoneDark', 4, [1.05, 0.32, 0.85], 0.16, 0);              // rough stone step
+  lump(0.46, [0, 0.24, -0.04], 'stone', 5, [1.05, 0.28, 0.8], 0.12, 0);
+  for (const sx of [-1, 1]) {                                                       // knuckled bone posts, leaning in
+    tube([[sx * 0.42, 0.28, -0.12, 0.075], [sx * 0.44, 0.8, -0.14, 0.06], [sx * 0.38, 1.36, -0.12, 0.055]], 'bone', 6);
+    lump(0.085, [sx * 0.44, 0.78, -0.14], 'bone', 6 + sx, [1, 0.8, 1], 0.1, 0);
+    lump(0.08, [sx * 0.38, 1.4, -0.12], 'bone', 8 + sx, [1, 1, 1], 0.12, 0);
+  }
+  tube([[-0.48, 1.3, -0.12, 0.05], [0, 1.38, -0.14, 0.06], [0.48, 1.3, -0.12, 0.05]], 'bone', 5);   // crossbeam
+  box([0.62, 0.66, 0.03], [0, 0.98, -0.12], 'crimson', [0.04, 0, 0]);                 // the hanging tithe cloth
+  for (const x of [-0.24, -0.08, 0.08, 0.24]) box([0.12, 0.08, 0.028], [x, 0.62, -0.11], 'blood', [0, 0, x * 0.6]); // ragged hem
+  cyl(0.15, 0.02, [0, 1.0, -0.094], 'bone', 10, 0.15, [Math.PI / 2, 0, 0]);          // bone-thread sigil: an eye in a ring
+  cyl(0.11, 0.024, [0, 1.0, -0.09], 'crimson', 10, 0.11, [Math.PI / 2, 0, 0]);
+  blob(0.05, [0, 1.0, -0.085], 'bone', [1.5, 0.8, 0.4], 0);
+  blob(0.025, [0, 1.0, -0.07], 'eyeDark', [1, 1, 0.5], 0);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; box([0.02, 0.07, 0.02], [Math.cos(a) * 0.2, 1.0 + Math.sin(a) * 0.2, -0.092], 'bone', [0, 0, a + Math.PI / 2]); }
+  // the cheerful little idol on top: a round-headed squid with curling arms
+  lump(0.15, [0, 1.62, -0.12], 'idol', 11, [1, 1.12, 0.95], 0.08, 1);
+  blob(0.04, [-0.06, 1.63, 0.0], 'cream', [1, 1.1, 0.6], 0); blob(0.04, [0.06, 1.63, 0.0], 'cream', [1, 1.1, 0.6], 0);
+  blob(0.02, [-0.06, 1.63, 0.03], 'eyeDark', [1, 1, 0.6], 0); blob(0.02, [0.06, 1.63, 0.03], 'eyeDark', [1, 1, 0.6], 0);
+  ring(5, 0.1, (x, z, a, i) => tube([[x, 1.52, z - 0.12, 0.035], [x * 1.9, 1.44, (z - 0.12) * 1.0 + z * 0.9, 0.025], [x * 2.4, 1.48 + (i % 2) * 0.04, z * 2.2 - 0.12, 0.012]], 'idolHi', 4), 0.3);
+  // offering basin of brass with a dark crimson pool, and two stubby candles
+  cyl(0.2, 0.12, [0, 0.36, 0.18], 'brassDark', 8, 0.24);
+  cyl(0.19, 0.02, [0, 0.43, 0.18], 'blood', 8, 0.19);
+  for (const sx of [-1, 1]) { cyl(0.045, 0.16, [sx * 0.32, 0.38, 0.22], 'cream', 6, 0.04); blob(0.03, [sx * 0.32, 0.5, 0.22], 'glow', [0.8, 1.4, 0.8], 0); }
+  for (let i = 0; i < 3; i++) blob(0.04, [-0.12 + i * 0.12, 0.3, 0.42], 'bone', [1.1, 0.6, 1], 0);     // little bone tokens
+});
+
+// ---------------------------------------------------------------- ritual lantern: a bent bone post with a crimson glass lamp (~1.4 tall)
+model('ritual_lantern', () => {
+  lump(0.2, [0, 0.06, 0], 'stoneDark', 13, [1.1, 0.4, 1], 0.2, 0);
+  tube([[0, 0.08, 0, 0.07], [0.03, 0.6, 0, 0.055], [-0.02, 1.15, 0, 0.05], [0.05, 1.34, 0, 0.04]], 'bone', 6);
+  lump(0.07, [0.03, 0.62, 0], 'bone', 14, [1, 0.7, 1], 0.12, 0);
+  tube([[0.04, 1.28, 0, 0.03], [0.22, 1.36, 0.02, 0.025], [0.34, 1.3, 0.02, 0.02]], 'iron', 4);       // hook arm
+  cyl(0.11, 0.05, [0.34, 1.2, 0.02], 'iron', 6, 0.07);                                             // lamp cap
+  cyl(0.09, 0.2, [0.34, 1.07, 0.02], 'emberGlass', 6, 0.1);                                         // crimson glass
+  cyl(0.115, 0.04, [0.34, 0.96, 0.02], 'iron', 6, 0.115);
+  blob(0.04, [0.34, 0.92, 0.02], 'crimson', [1, 1.3, 1], 0);                                        // a hanging bead
+  box([0.16, 0.1, 0.02], [0.0, 0.82, 0.06], 'crimson', [0, 0, 0.12]);                               // a little cloth tag
+});
+
+// ---------------------------------------------------------------- sigil stone: a mossy standing stone with a painted crimson eye-sigil
+model('sigil_stone', () => {
+  lump(0.4, [0, 0.52, 0], 'stone', 21, [0.78, 1.32, 0.5], 0.1, 1);
+  lump(0.3, [0.12, 0.08, 0.06], 'stoneDark', 22, [1.4, 0.35, 1.1], 0.2, 0);
+  lump(0.16, [-0.18, 0.92, 0.02], 'moss', 23, [1, 0.55, 1.1], 0.25, 0);
+  lump(0.12, [0.2, 0.3, 0.14], 'mossHi', 24, [1.1, 0.5, 0.9], 0.25, 0);
+  const z = 0.205;
+  cyl(0.16, 0.02, [0, 0.6, z], 'crimson', 10, 0.16, [Math.PI / 2, 0, 0]);
+  cyl(0.12, 0.024, [0, 0.6, z + 0.004], 'stoneLight', 10, 0.12, [Math.PI / 2, 0, 0]);
+  blob(0.07, [0, 0.6, z + 0.012], 'crimsonHi', [1.5, 0.75, 0.35], 0);
+  blob(0.03, [0, 0.6, z + 0.03], 'eyeDark', [1, 1, 0.5], 0);
+  for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2 + 0.2; box([0.025, 0.08, 0.02], [Math.cos(a) * 0.22, 0.6 + Math.sin(a) * 0.22, z - 0.01], 'crimson', [0, 0, a + Math.PI / 2]); }
+  for (let i = 0; i < 3; i++) box([0.05, 0.05, 0.02], [-0.1 + i * 0.1, 0.24, z + 0.04], 'bone', [0, 0, 0.78]);  // bone studs
+});
+
 
 writeFileSync('src/render3d/recipes/heroes.json', JSON.stringify(out));
 for (const [n, m] of Object.entries(out)) console.log(n, m.ops.length, 'ops');

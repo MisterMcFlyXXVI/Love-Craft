@@ -292,6 +292,7 @@ export const PROCEDURAL_MODELS = {
   cottage, reliquary, villager, pine_tree: pineTree, altar, dock, totem, brazier, bench, gravestone, specimen_jar: specimenJar, archway,
   lighthouse: hero('lighthouse'), workbench: hero('workbench'), sea_stack: hero('sea_stack'), ruin_arch: hero('ruin_arch'), cairn: hero('cairn'),
   wreck: hero('wreck'), pole_rack: hero('pole_rack'), trophy_plinth: hero('trophy_plinth'), gramophone: hero('gramophone'),
+  tithe_shrine: hero('tithe_shrine'), ritual_lantern: hero('ritual_lantern'), sigil_stone: hero('sigil_stone'),
 } as const;
 export type ModelName = keyof typeof PROCEDURAL_MODELS;
 export const MODEL_NAMES = Object.keys(PROCEDURAL_MODELS) as ModelName[];

@@ -207,6 +207,20 @@ export const PLOT_SITES: PlotSite[] = [
   { id: 'home_lavinia', name: "Lavinia's Lodging", kind: 'home', tx: 22, ty: 55, w: 2, h: 2, elev: 0, door: { x: 22.9, z: 57.4 }, post: { x: 23.0, z: 57.6 }, need: 'Sanctum tier I and 20 patches cleared' },
 ];
 export const plotAtTile = (tx: number, ty: number): PlotSite | undefined => PLOT_SITES.find((p) => tx >= p.tx && tx < p.tx + p.w && ty >= p.ty && ty < p.ty + p.h);
+/**
+ * Pass 1 (visual): the blood cult's standing fixtures. Kept OUT of the generated grid (no RNG or save change): fixed tiles chosen on
+ * open, reachable ground, made solid by `isTileWalkable` and drawn by WorldDecor. rot = quarter turns (0 faces +Z / south).
+ */
+export type CultKind = 'tithe_shrine' | 'ritual_lantern' | 'sigil_stone';
+export const CULT_SITES: Array<{ kind: CultKind; tx: number; ty: number; rot: number }> = [
+  { kind: 'tithe_shrine', tx: 28, ty: 43, rot: 0 },          // on the river meadow east of the Reliquary, under the ledge
+  { kind: 'ritual_lantern', tx: 27, ty: 44, rot: 0 },
+  { kind: 'ritual_lantern', tx: 29, ty: 44, rot: 2 },
+  { kind: 'sigil_stone', tx: 10, ty: 58, rot: 0 },           // the strand south of the shack
+  { kind: 'sigil_stone', tx: 27, ty: 41, rot: 0 },           // up on the ledge, seen from the plaza
+];
+export const CULT_AT: ReadonlySet<string> = new Set(CULT_SITES.map((c) => `${c.tx},${c.ty}`));
+
 /** Obediah's overlook post, beside the Town Hall site: where the town head stands from the very first day. */
 export const OVERLOOK = { x: 20.5, z: 44.6 };
 

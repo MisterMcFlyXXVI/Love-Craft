@@ -55,3 +55,24 @@ export function makeBlobShadow(radius: number, opacity = 0.42): THREE.Mesh {
   mesh.name = 'blob-shadow';
   return mesh;
 }
+
+let poolTex: THREE.CanvasTexture | null = null;
+/** Posterised radial light-pool texture (5 hard rings, Nearest-filtered: GC-style glow). */
+export function getPoolTex(): THREE.CanvasTexture {
+  if (poolTex) return poolTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(64, 64);
+  for (let py = 0; py < 64; py++) for (let px = 0; px < 64; px++) {
+    const d = Math.hypot(px - 31.5, py - 31.5) / 32;
+    const a = d > 1 ? 0 : Math.ceil((1 - d) * 4) / 4;
+    const i = (py * 64 + px) * 4;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+    img.data[i + 3] = Math.round(255 * a * a);
+  }
+  g.putImageData(img, 0, 0);
+  poolTex = gcTexture(c);
+  return poolTex;
+}
+

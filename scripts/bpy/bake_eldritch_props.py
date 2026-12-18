@@ -534,6 +534,9 @@ MODELS = {
     "pole_rack":     (_hero("pole_rack"), 260),
     "trophy_plinth": (_hero("trophy_plinth"), 300),
     "gramophone":    (_hero("gramophone"), 520),
+    "tithe_shrine":  (_hero("tithe_shrine"), 1100),
+    "ritual_lantern": (_hero("ritual_lantern"), 320),
+    "sigil_stone":   (_hero("sigil_stone"), 700),
 }
 
 
