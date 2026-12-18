@@ -6,6 +6,10 @@ import { SEA_DEEP_IDS, isSea } from './contentFauna';
  * Pass 5: Reliquary exhibits. Donated specimens are sorted into three structured displays, each with a plaque:
  * the Grand Coastal Tank (ordinary fish), the Abyssal Tank (horrors and everything from the deep pool) and the
  * North Gallery (critter cases on the wall, relics on pedestals). Pure data, shared by the renderer and the UI.
+ *
+ * Display space is capped below the catalogue size: 16 + 14 + 10 = 40 of the current 193 entries
+ * (coastal 70, abyss 40, gallery 83) can be shown at once. Donations past a cap stay preserved in storage
+ * and must be labelled "In storage", never "On display".
  */
 export type ExhibitId = 'coastal' | 'abyss' | 'gallery';
 export interface Exhibit {
@@ -16,7 +20,7 @@ export interface Exhibit {
   /** Where to stand to read the plaque, and how close you must be. */
   stand: { x: number; y: number };
   radius: number;
-  /** How many specimens the glass has room for (donations beyond it stay catalogued, not displayed). */
+  /** How many specimens this exhibit has physical room for (16, 14 and 10; donations beyond it stay catalogued in storage). */
   cap: number;
 }
 
@@ -26,6 +30,8 @@ export const EXHIBITS: Exhibit[] = [
   { id: 'gallery', name: 'North Gallery', blurb: 'Pinned critters in wall cases; relics on pedestals under glass.', wings: ['entomology', 'lithic'], stand: { x: 7, y: 4.5 }, radius: 2.6, cap: 10 },
 ];
 export const EXHIBIT_BY_ID: Record<ExhibitId, Exhibit> = Object.fromEntries(EXHIBITS.map((e) => [e.id, e])) as Record<ExhibitId, Exhibit>;
+/** Total specimens that can be shown at once: 16 + 14 + 10 = 40 (of 193 in the current catalogue). */
+export const EXHIBIT_DISPLAY_CAP = EXHIBITS.reduce((total, e) => total + e.cap, 0);
 
 /** Tank interiors (tile space). Walk-blocking tiles are derived from these in gameState. */
 export const TANK_RECT = {

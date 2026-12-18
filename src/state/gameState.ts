@@ -22,9 +22,17 @@ import {
 } from '../types';
 
 export const SAVE_KEY = 'drowned_hollow_save_v1';
-/** v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book, v4 adds world nodes, blueprints and sector discovery; v8 adds the real-time clock anchor. Older saves load fine: every new field has a default. */
+/** Raw copy of the active save before loadState resets a pre-v13 or unreadable save. */
+export const SAVE_BACKUP_KEY = 'drowned_hollow_save_backup_v1';
+/**
+ * Current save format. v2 adds seasons, rod tiers and Field Guide records; v3 adds the Recipe Book; v4 adds world nodes,
+ * blueprints and sector discovery; v8 adds the real-time clock anchor; v13 is the Pass 15 island rework.
+ */
 export const SAVE_VERSION = 13;
-/** Saves older than this were made on the pre-rework map: the island was redrawn from scratch (Pass 15), so they start fresh. */
+/**
+ * Saves older than this were made on the pre-rework map. loadState backs up their raw data and starts fresh,
+ * then reports the reset through `saveResetNotice`.
+ */
 export const MAP_REWORK_VERSION = 13;
 export { getTideLevel };
 
@@ -459,19 +467,154 @@ function normalizeStorage(raw: unknown): Record<string, number> {
   return out;
 }
 
-export function loadState(): SaveState {
+export type SaveResetReason = 'pre-v13' | 'corrupt';
+
+export interface SaveResetNotice {
+  /** Why a fresh game was started. */
+  reason: SaveResetReason;
+  /** Exact raw localStorage value that was replaced. */
+  raw: string;
+  /** True when the raw save was copied to SAVE_BACKUP_KEY. */
+  backedUp: boolean;
+  /** Set when the browser refused to store the backup (for example, quota exceeded). */
+  backupError: string | null;
+}
+
+/** Set by loadState after it resets an old-map or unreadable save. main.ts shows this as a notice. */
+export let saveResetNotice: SaveResetNotice | null = null;
+/** True once when loadState discarded an old-map or unreadable save. */
+export let saveWasReset = false;
+/** Last save, backup or restore write error, or null after a successful save. */
+export let saveWriteError: string | null = null;
+
+let saveWriteErrorHandler: ((message: string | null) => void) | null = null;
+
+/** Register a callback for save write errors and recovery. Pass null to remove it. */
+export function setSaveWriteErrorHandler(handler: ((message: string | null) => void) | null): void {
+  saveWriteErrorHandler = handler;
+}
+
+/** Clear the reset notice after the player dismisses or restores it. */
+export function clearSaveResetNotice(): void {
+  saveResetNotice = null;
+}
+
+/** Raw backup of the last reset save, or null when none was stored or storage is blocked. */
+export function readSaveBackup(): string | null {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw) as Partial<SaveState>;
+    return localStorage.getItem(SAVE_BACKUP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Put a backed-up raw save (or the stored backup) back into the active save slot. */
+export function restoreSaveBackup(raw?: string): boolean {
+  let data = raw;
+  if (data === undefined) {
+    try {
+      data = localStorage.getItem(SAVE_BACKUP_KEY) ?? undefined;
+    } catch (err) {
+      reportSaveWriteError(storageErrorMessage(err, 'restore'));
+      return false;
+    }
+  }
+  if (typeof data !== 'string') return false;
+  try {
+    localStorage.setItem(SAVE_KEY, data);
+    clearSaveWriteError();
+    return true;
+  } catch (err) {
+    reportSaveWriteError(storageErrorMessage(err, 'restore'));
+    return false;
+  }
+}
+
+function isQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: unknown; code?: unknown };
+  return e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014;
+}
+
+function storageErrorMessage(err: unknown, action: 'save' | 'backup' | 'restore'): string {
+  const full = isQuotaError(err);
+  if (action === 'backup') {
+    return full
+      ? 'Browser storage is full. The old save could not be backed up; export it from the notice before closing.'
+      : 'The browser blocked the backup. Export the original save from the notice before closing.';
+  }
+  if (action === 'restore') {
+    return full
+      ? 'Browser storage is full. The backup could not be restored to the active save slot.'
+      : 'The browser blocked restoring the backup. Check storage permissions and try again.';
+  }
+  return full
+    ? 'Browser storage is full. Your latest progress was not saved. Free some space, then press Save again.'
+    : 'Your browser blocked saving. Your latest progress was not saved. Check storage permissions, then press Save again.';
+}
+
+function reportSaveWriteError(message: string): void {
+  if (saveWriteError === message) return;
+  saveWriteError = message;
+  saveWriteErrorHandler?.(message);
+}
+
+function clearSaveWriteError(): void {
+  if (saveWriteError === null) return;
+  saveWriteError = null;
+  saveWriteErrorHandler?.(null);
+}
+
+/** Back up raw save data, then return a fresh state and keep the notice data for the UI. */
+function resetWithNotice(raw: string, reason: SaveResetReason): SaveState {
+  saveWasReset = true;
+  let backedUp = false;
+  let backupError: string | null = null;
+  try {
+    localStorage.setItem(SAVE_BACKUP_KEY, raw);
+    backedUp = true;
+  } catch (err) {
+    backupError = storageErrorMessage(err, 'backup');
+    reportSaveWriteError(backupError);
+  }
+  saveResetNotice = { reason, raw, backedUp, backupError };
+  return createInitialState();
+}
+
+export function loadState(): SaveState {
+  saveWasReset = false;
+  saveResetNotice = null;
+  clearSaveWriteError();
+
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(SAVE_KEY);
+  } catch (err) {
+    reportSaveWriteError(storageErrorMessage(err, 'save'));
+    return createInitialState();
+  }
+  if (!raw) return createInitialState();
+
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(raw);
+  } catch {
+    return resetWithNotice(raw, 'corrupt');
+  }
+  if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return resetWithNotice(raw, 'corrupt');
+  const parsed = decoded as Partial<SaveState>;
+  const version = typeof parsed.version === 'number' && Number.isFinite(parsed.version) ? parsed.version : 1;
+  // Pass 15: the island was rebuilt from the ground up; a save from the old map would stand in the sea, so it starts over.
+  // Keep the raw save first so the player can export or restore it from the reset notice.
+  if (version < MAP_REWORK_VERSION) return resetWithNotice(raw, 'pre-v13');
+
+  try {
     const base = createInitialState();
-    // Pass 15: the island was rebuilt from the ground up; a save from the old map would stand in the sea, so it starts over
-    if ((parsed.version ?? 1) < MAP_REWORK_VERSION) { saveWasReset = true; return base; }
     const loaded: SaveState = {
       ...base,
       ...parsed,
-      inventory: { ...base.inventory, ...(parsed.inventory ?? {}) },
-      npcs: { ...base.npcs, ...(parsed.npcs ?? {}) },
+      inventory: { ...base.inventory, ...(parsed.inventory && typeof parsed.inventory === 'object' && !Array.isArray(parsed.inventory) ? parsed.inventory : {}) },
+      npcs: { ...base.npcs, ...(parsed.npcs && typeof parsed.npcs === 'object' && !Array.isArray(parsed.npcs) ? parsed.npcs : {}) },
       // v8 -> v9: every prop already in the single-room Sanctum now belongs to the Main Hall
       placedProps: Array.isArray(parsed.placedProps) ? addWildTrees(parsed.placedProps.map(stampRoom), (parsed.version ?? 1) < 10) : base.placedProps,
       storage: normalizeStorage(parsed.storage),
@@ -509,19 +652,20 @@ export function loadState(): SaveState {
     if (!loaded.unlocks.groves) { loaded.placedProps = seedGroves(loaded.placedProps); loaded.unlocks.groves = true; }
     return rescuePlayer(loaded);
   } catch {
-    return createInitialState();
+    return resetWithNotice(raw, 'corrupt');
   }
 }
 
-/** True once when loadState discarded a pre-rework save (main.ts shows a toast). */
-export let saveWasReset = false;
-
-export function saveState(state: SaveState): void {
+/** Save the active state. Returns false and reports the failure when the browser refuses the write (for example, storage is full). */
+export function saveState(state: SaveState): boolean {
   try {
     stampClock(state.clock, state.day);
     localStorage.setItem(SAVE_KEY, JSON.stringify(state));
-  } catch {
-    // ignore storage quota failures
+    clearSaveWriteError();
+    return true;
+  } catch (err) {
+    reportSaveWriteError(storageErrorMessage(err, 'save'));
+    return false;
   }
 }
 

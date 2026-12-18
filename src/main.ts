@@ -37,8 +37,13 @@ import {
   tileHeight,
   groundHeight,
   inCutCorner,
+  clearSaveResetNotice,
   rescuePlayer,
+  restoreSaveBackup,
+  saveResetNotice,
   saveWasReset,
+  saveWriteError,
+  setSaveWriteErrorHandler,
   waterLevelAt,
   loadState,
   PENINSULA_H,
@@ -48,6 +53,7 @@ import {
   removeItem,
   SANCTUM_DOOR,
   SANCTUM_REST_POS,
+  SAVE_BACKUP_KEY,
   SAVE_KEY,
   saveState,
   setSeason,
@@ -125,6 +131,7 @@ root.innerHTML = `
 
     <div class="grotto-vignette" id="grotto-vignette"></div>
     <div class="toast-banner" id="toast-banner"></div>
+    <div class="save-warning" id="save-warning" role="alert" style="display:none;"></div>
     <div class="room-banner" id="room-banner"></div>
     <div class="room-fade" id="room-fade"></div>
     <div class="context-prompt" id="context-prompt" style="display:none;"></div>
@@ -161,6 +168,20 @@ root.innerHTML = `
         </div>
         <div id="modal-content"></div>
       </div>
+    </div>
+
+    <div class="save-notice-backdrop" id="save-notice" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="save-notice-title">
+      <section class="save-notice">
+        <h2 id="save-notice-title">Save reset</h2>
+        <p id="save-notice-body"></p>
+        <p class="save-notice-meta" id="save-notice-meta"></p>
+        <p class="save-notice-status" id="save-notice-status" role="status"></p>
+        <div class="btn-row">
+          <button class="eldritch-btn" id="btn-notice-export">Export backup</button>
+          <button class="eldritch-btn" id="btn-notice-restore">Restore to slot</button>
+          <button class="eldritch-btn primary" id="btn-notice-dismiss">Continue fresh</button>
+        </div>
+      </section>
     </div>
 
     <div class="hud-bottom" id="hud-bottom" style="display:none;">
@@ -254,6 +275,7 @@ const btnContinue = document.getElementById('btn-continue')!;
 const hudTop = document.getElementById('hud-top')!;
 const hudBottom = document.getElementById('hud-bottom')!;
 const toastEl = document.getElementById('toast-banner')!;
+const saveWarningEl = document.getElementById('save-warning')!;
 const contextPromptEl = document.getElementById('context-prompt')!;
 const fishingHudEl = document.getElementById('fishing-hud')!;
 const dialogueBoxEl = document.getElementById('dialogue-box')!;
@@ -268,8 +290,12 @@ const modalContent = document.getElementById('modal-content')!;
 }
 const touchControlsEl = document.getElementById('touch-controls')!;
 
-if (localStorage.getItem(SAVE_KEY)) {
-  btnContinue.style.display = 'inline-block';
+try {
+  if (!saveWasReset && localStorage.getItem(SAVE_KEY)) {
+    btnContinue.style.display = 'inline-block';
+  }
+} catch {
+  // Storage is unavailable: the title screen can still start a fresh game.
 }
 
 let toastTimer = 0;
@@ -278,6 +304,68 @@ function showToast(msg: string): void {
   toastEl.classList.add('visible');
   toastTimer = 3.2;
 }
+
+function showSaveWarning(message: string | null): void {
+  saveWarningEl.textContent = message ?? '';
+  saveWarningEl.style.display = message ? 'block' : 'none';
+}
+
+/** Tell the player why their save was reset, and let them export or restore the untouched backup. */
+function showSaveResetNotice(): void {
+  const notice = saveResetNotice;
+  if (!notice) return;
+  const backdrop = document.getElementById('save-notice')!;
+  const title = document.getElementById('save-notice-title')!;
+  const body = document.getElementById('save-notice-body')!;
+  const meta = document.getElementById('save-notice-meta')!;
+  const statusEl = document.getElementById('save-notice-status')!;
+  const exportBtn = document.getElementById('btn-notice-export')!;
+  const restoreBtn = document.getElementById('btn-notice-restore')!;
+  const dismissBtn = document.getElementById('btn-notice-dismiss')!;
+  const oldMap = notice.reason === 'pre-v13';
+  title.textContent = oldMap ? 'Old-island save reset' : 'Unreadable save reset';
+  body.textContent = oldMap
+    ? 'Drowned Hollow has been redrawn from the ground up. Your old save belonged to the old map, so a fresh game has started.'
+    : 'Drowned Hollow could not read your save, so a fresh game has started.';
+  const backupWhere = notice.backedUp
+    ? `The original save was copied unchanged into the browser backup slot (${SAVE_BACKUP_KEY}).`
+    : `The original save could not be copied to backup storage (${notice.backupError ?? 'storage unavailable'}). Export it now to keep a copy.`;
+  meta.textContent = `${backupWhere} Restore to slot puts the original data back in the active save slot${oldMap ? '; it will reset again when loaded on this map' : ''}.`;
+  statusEl.textContent = '';
+
+  exportBtn.onclick = () => {
+    const blob = new Blob([notice.raw], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `drowned-hollow-backup-${notice.reason}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    statusEl.textContent = 'Backup exported.';
+  };
+  restoreBtn.onclick = () => {
+    if (!restoreSaveBackup(notice.raw)) {
+      statusEl.textContent = saveWriteError ?? 'The backup could not be restored. Check browser storage permissions and try again.';
+      return;
+    }
+    statusEl.textContent = 'Backup restored to the active save slot. Reloading...';
+    setTimeout(() => location.reload(), 250);
+  };
+  dismissBtn.onclick = () => {
+    backdrop.style.display = 'none';
+    clearSaveResetNotice();
+  };
+  backdrop.style.display = 'flex';
+}
+
+setSaveWriteErrorHandler((message) => {
+  showSaveWarning(message);
+  if (message) showToast(message);
+});
+if (saveWriteError) showSaveWarning(saveWriteError);
+showSaveResetNotice();
 
 // ---- real-time clock, tide & weather ---------------------------------------
 let tideCache: { key: number; info: TideInfo } | null = null;
@@ -381,7 +469,7 @@ function beginGame(reset: boolean): void {
     saveState(state);
   } else {
     state = loadState();
-    if (saveWasReset) setTimeout(() => showToast('Drowned Hollow has been redrawn from the ground up. Your old save belonged to the old map, so this is a fresh start.'), 600);
+    if (saveResetNotice) showSaveResetNotice();
   }
   const resumeRep = reset ? null : resumeClock(state.clock);
   syncClock();
@@ -561,8 +649,7 @@ document.getElementById('btn-mute')!.addEventListener('click', () => {
 });
 document.getElementById('btn-season')!.addEventListener('click', () => advanceSeason());
 document.getElementById('btn-save')!.addEventListener('click', () => {
-  saveState(state);
-  showToast('Vigil saved to localStorage.');
+  if (saveState(state)) showToast('Vigil saved to localStorage.');
 });
 document.getElementById('btn-modal-close')!.addEventListener('click', closeModal);
 document.getElementById('btn-rotate-prop')!.addEventListener('click', () => {
@@ -1424,7 +1511,7 @@ function applyCatch(result: CatchResult): void {
   const id = result.fishId;
   const item = ITEMS[id];
   const rec = (state.records[id] ??= { count: 0, best: 0 });
-  result.isNew = !state.donations.includes(id);
+  result.isNew = rec.count === 0;
   result.isRecord = rec.count > 0 && result.cm > rec.best;
   rec.count += 1;
   rec.best = Math.max(rec.best, result.cm);
