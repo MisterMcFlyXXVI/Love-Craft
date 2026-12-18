@@ -273,3 +273,17 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   Drawn by `WorldDecor.addCult` / `updateCult` (crimson pool decals + a point light that wake at night and with Dread). **Sea tentacles** (`render3d/seaTentacles.ts`): rosy-violet jointed arms with pale suckers
   that rise and curl out of the deep water off the south-west shore; at calm one or two wave lazily, with Dread more surface, taller and tighter.
 - No save change.
+
+## Visual Pass 2: living island (critters, wind, villager outings)
+- **Wind sway** is per-vertex: geometry carries an `aSway` amplitude (object units; missing attribute = 0 = rigid) and the gc shader's `SWAY` block moves it by `uWind` / `uWindDir`
+  (World3D: weather `wl.wind` with slow gusts outdoors, 0.3 "current" in the grotto, 0 indoors). Dread makes plants writhe against the wind. Cache key `gc-rolling-log-v7`.
+  Helpers in `render3d/sway.ts` (`setSway`, `heightSway`, `boxSway`, `ensureSway` for rigid parts that are merged with swaying ones). `MODEL_SWAY` is applied to GLB **and** procedural twin
+  in `models.ts` / `WorldDecor.slot` (pine crowns, the tithe cloth, the ritual lamp + tag). Also: flowers/reeds/spores/weeds (`SWAY_KIND` in `frontier.ts`), grass-tuft fringe tips, hardwood and orchard crowns, vault pennants, grotto kelp.
+- **Ambient life** (`render3d/ambientLife.ts`): pooled butterflies + moths (instanced two-wing rigs), fireflies and spores (point clouds) and violet tentacle-wisps (instanced). Each agent
+  roams a bounded loop round an anchor (flower beds, trees, groves, lamps, shore, cult sites; open grass as fallback) near the player, avoids the player, and fades out/re-seats when left behind.
+  Counts are a pure function of time, season, weather and Dread (`want()`); about 8 draw calls in total. Catchable flying bug pickups now loop a figure-eight over their tile and startle upward near the player.
+- **Villager outings** (`state/outings.ts`, no save change): 30-minute slots 08:30-17:30 pick `sit` (driftwood `REST_LOGS` or placed seat props), `sniff`, `water`, `bark`, `pool`, `sweep` from per-villager `PREFS`;
+  dusk 17:30-18:55 the devout (`DEVOUT`: Obediah, Keziah) `lamp` / `kneel` / `chant` at the cult sites; rain keeps everyone home except the devout; Dread >= 65 sends villagers to the shrine.
+  Sites come from a BFS over walkable tiles from home (`buildSites`), `walkRoute` gives the renderer a path (walk speed capped at ~1.5 tiles/s). `main.npcSpot` and `world3d.updateNpcs` both use
+  `villagerOuting`, so talk range follows the villager. Poses + held props (broom / watering can / taper, `heldProp`) and small bursts in `world3d.heldProps`; busy villagers only turn to you within ~2 tiles.
+- Debug: `window.__GC_LIFE__()` (autostart) returns live critter counts and each visible villager's activity/position.

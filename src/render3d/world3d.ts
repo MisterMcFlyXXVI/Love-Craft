@@ -39,6 +39,9 @@ import { buildFurniture } from './furnitureModels';
 import { isCrawlerForm, seaMesh } from './creatureModels';
 import { getPoolTex, makeBlobShadow } from './gcMaterial';
 import { SeaTentacles } from './seaTentacles';
+import { AmbientLife } from './ambientLife';
+import { villagerOuting, walkRoute } from '../state/outings';
+import { heightSway } from './sway';
 import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
 import { loadModel, MODEL_NAMES, ModelName } from './models';
 import * as P from './propModels';
@@ -143,8 +146,8 @@ class LabelLayer {
   end(): void { for (const [k, el] of this.els) if (!this.used.has(k)) el.style.display = 'none'; }
 }
 
-interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean; root?: Loc; glanced?: boolean; nod?: number; blink?: { next: number; start: number; dur: number; lag: number }; roam?: { ox: number; oz: number; gx: number; gz: number; wait: number; on: boolean } }
-interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh; ring?: THREE.Mesh }
+interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean; root?: Loc; glanced?: boolean; nod?: number; blink?: { next: number; start: number; dur: number; lag: number }; roam?: { ox: number; oz: number; gx: number; gz: number; wait: number; on: boolean }; path?: Array<[number, number]>; pathKey?: string; held?: Record<string, THREE.Object3D>; fxT?: number; act?: string }
+interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh; ring?: THREE.Mesh; startle?: number }
 
 export class World3D {
   readonly renderer: THREE.WebGLRenderer;
@@ -222,6 +225,13 @@ export class World3D {
   private tmpV = new THREE.Vector3();
   private tmpV2 = new THREE.Vector3();
   private tentacles = new SeaTentacles();
+  private life = new AmbientLife();
+  /** Debug: ambient-life counts (autostart tooling). */
+  get lifeStats(): unknown {
+    const npcs: Record<string, string> = {};
+    for (const [id, a] of this.npcActors) if (a.group.visible) npcs[id] = `${a.act ?? '?'}@${a.x.toFixed(1)},${a.z.toFixed(1)}`;
+    return { ...this.life.stats, npcs };
+  }
   private tmpCol = new THREE.Color();
   /** Current fog/sky colour as hex, and how strongly the DOM horizon haze should show (peninsula only). Read by main.ts. */
   skyHex = '#cdd6c6';
@@ -376,6 +386,7 @@ export class World3D {
     pen.add(this.seasonFx.group);
     pen.add(this.weatherFx.group);
     pen.add(this.ambientFx.group);
+    pen.add(this.life.group);
 
     // Pass 3: sea-stacks, ruins, wrecks, ladder hooks, dig spots, brush, stumps
     this.frontier = new FrontierLayer();
@@ -739,12 +750,17 @@ export class World3D {
     this.sun.target.position.copy(this.camTarget);
     setGcLook(d01, t, this.camDist);
     gcUniforms.uOil.value = 0.03 + d01 * 0.26;
+    // wind sway: weather breeze outdoors (gusts swell slowly), a steady deep current in the grotto, still air indoors
+    { const gust = 0.85 + 0.15 * Math.sin(t * 0.23) * Math.sin(t * 0.41 + 1.3);
+      const wantWind = peninsulaOn ? THREE.MathUtils.clamp(wl.wind * gust + d01 * 0.12, 0, 1) : loc === 'grotto' ? 0.3 : 0;
+      gcUniforms.uWind.value += (wantWind - gcUniforms.uWind.value) * (1 - Math.exp(-dt * 1.5)); }
 
     // --- terrain & static animation
     this.seasonFx.update(t, dt, state.playerX, state.playerY, night, peninsulaOn);
     this.terrain.update(t, tideHeightAt(state.day, state.minuteOfDay), d01, sl.water, wl.rain, wl.chop, wl.blood, wl.lightMul);
     this.weatherFx.updateRain(dt, state.playerX, state.playerY, t);
     this.ambientFx.update(t, state.playerX, state.playerY, peninsulaOn ? Math.max(0, 1 - night * 1.4) * Math.max(0, 1 - wl.grey * 1.5) * (1 - d01 * 0.4) : 0, wl.wind, peninsulaOn);
+    this.life.update({ t, dt, px: state.playerX, pz: state.playerY, night, season, rain: wl.rain, grey: wl.grey, wind: wl.wind, dread: d01, visible: peninsulaOn });
     this.terrain.setUnlocks(state.bridgeUnlocked, state.inclineUnlocked);
     this.beam.rotation.y = t * 0.6;
     (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.05 + night * 0.17;
@@ -757,7 +773,7 @@ export class World3D {
     if (loc === 'grotto') { this.grotto.syncNodes(state); this.grotto.update(t, d01); }
     this.updatePoolLights(loc, t, night, state);
     this.updateMirror(rc, d01);
-    this.updatePickups(rc, loc, t);
+    this.updatePickups(rc, loc, t, dt);
     if (loc === 'peninsula') this.syncUnlocks(rc.state);
     this.updateNpcs(rc, loc, dt, t);
     this.updateLurkers(rc, dt, t);
@@ -948,7 +964,7 @@ export class World3D {
     });
   }
 
-  private updatePickups(rc: RenderContext, loc: Loc, t: number): void {
+  private updatePickups(rc: RenderContext, loc: Loc, t: number, dt: number): void {
     if (loc !== 'peninsula') return;
     const seen = new Set<string>();
     for (const pk of rc.pickups) {
@@ -978,9 +994,16 @@ export class World3D {
       const gh = tileHeight(pk.tx, pk.ty);
       if (v.kind === 'bug') {
         const crawl = isCrawler(pk.itemId);
-        v.obj.position.set(pk.tx + 0.5 + Math.cos(t * 0.8 + v.seed) * 0.35, gh + v.baseY + bob * (crawl ? 0.006 : 0.12), pk.ty + 0.5 + Math.sin(t * 1.1 + v.seed) * 0.35);
-        v.obj.rotation.y = t * 0.8 + v.seed;
-        v.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * 28 + v.seed) * 0.8; });
+        // Visual Pass 2: fliers loop a lazy figure-eight over their tile (never leaving it, so the net's reach is unchanged)
+        // and startle upward, flapping faster, when the player creeps close; crawlers just potter about
+        const near = Math.max(0, 1 - Math.hypot(rc.state.playerX - (pk.tx + 0.5), rc.state.playerY - (pk.ty + 0.5)) / 1.8);
+        v.startle = (v.startle ?? 0) + ((crawl ? 0 : near) - (v.startle ?? 0)) * Math.min(1, dt * 3);
+        const lx = crawl ? Math.cos(t * 0.8 + v.seed) * 0.3 : Math.sin(t * 0.9 + v.seed) * 0.42;
+        const lz = crawl ? Math.sin(t * 1.1 + v.seed) * 0.3 : Math.sin(t * 1.8 + v.seed * 2) * 0.24;
+        const ox = v.obj.position.x, oz = v.obj.position.z;
+        v.obj.position.set(pk.tx + 0.5 + lx, gh + v.baseY + bob * (crawl ? 0.006 : 0.12) + v.startle * 0.35, pk.ty + 0.5 + lz);
+        v.obj.rotation.y = crawl ? t * 0.8 + v.seed : Math.atan2(v.obj.position.x - ox, v.obj.position.z - oz) || v.obj.rotation.y;
+        v.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * (28 + v.startle! * 18) + v.seed) * 0.8; });
         v.shadow.position.set(v.obj.position.x, gh + 0.014, v.obj.position.z);
         if (v.ring) { v.ring.position.set(v.obj.position.x, gh + 0.04, v.obj.position.z); v.ring.scale.setScalar(1 + 0.15 * Math.sin(t * 3 + v.seed)); (v.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.3 * Math.sin(t * 3 + v.seed); }
       } else {
@@ -1026,6 +1049,27 @@ export class World3D {
     if (r) { r.scale.y = Math.max(0.001, close(t - b.start - b.lag)); r.visible = r.scale.y > 0.01; }
   }
   /** Wander offset around an NPC's spot. Returns the effective spot (base + offset). */
+  /** Visual Pass 2: the little tool a villager carries for their outing (broom, watering can, taper), plus small sparks. */
+  private heldProps(a: Actor, kind: string, t: number, dt: number, d01: number): void {
+    const need = kind === 'sweep' ? 'broom' : kind === 'water' ? 'can' : kind === 'lamp' || kind === 'chant' || kind === 'kneel' ? 'taper' : '';
+    if (need && !a.held?.[need]) {
+      a.held ??= {};
+      const g = heldProp(need); g.visible = false; a.body.add(g); a.held[need] = g;
+    }
+    for (const [k, g] of Object.entries(a.held ?? {})) g.visible = k === need;
+    if (need === 'broom') { const g = a.held!.broom; g.rotation.z = Math.sin(t * 3.2 + a.seed) * 0.35; }
+    if (need === 'can') { const g = a.held!.can; g.rotation.x = 0.35 + 0.25 * Math.max(0, Math.sin(t * 1.3 + a.seed)); }
+    // occasional sparks: water drops from the can, ember flecks from the taper (crimson with Dread), petals at the flowers
+    a.fxT = (a.fxT ?? 0) - dt;
+    if (a.fxT > 0) return;
+    a.fxT = 0.7 + (a.seed % 0.6);
+    const fw = this.tmpV.set(Math.cos(a.heading), 0, Math.sin(a.heading));
+    if (kind === 'water') this.travFx.burst('splash', a.x + fw.x * 0.55, 0.3 + groundHeight(a.x, a.z), a.z + fw.z * 0.55, 3, 0.35);
+    else if (kind === 'sniff') this.travFx.burst('leaf', a.x + fw.x * 0.45, 0.35 + groundHeight(a.x, a.z), a.z + fw.z * 0.45, 2, 0.3);
+    else if (kind === 'sweep') this.travFx.burst('dust', a.x + fw.x * 0.4, 0.08 + groundHeight(a.x, a.z), a.z + fw.z * 0.4, 3, 0.3);
+    else if (kind === 'lamp' || kind === 'kneel' || kind === 'chant') { if (d01 > 0.3 || kind !== 'kneel') this.travFx.burst('spark', a.x + fw.x * 0.5, 1.0 + groundHeight(a.x, a.z), a.z + fw.z * 0.5, 2, 0.25); }
+  }
+
   private roamTarget(a: Actor, id: string, base: { x: number; z: number; kind: string; face: number }, vis: unknown, rc: RenderContext, dt: number, t: number): { x: number; z: number; kind: string; face: number } {
     const w = a.roam ?? (a.roam = { ox: 0, oz: 0, gx: 0, gz: 0, wait: 1 + (a.seed % 3), on: false });
     const still = !!vis || a.wisp || base.kind !== 'idle' || id === 'mordecai' || (id === 'gideon' && performanceOn(rc.state.minuteOfDay));
@@ -1083,13 +1127,28 @@ export class World3D {
       const ht = vis ? null : homeTile(state, def.id);
       const base = vis ? { x: visitorSpotFor(vis, state).x, z: visitorSpotFor(vis, state).z, kind: 'idle' as const, face: 1.57 }
         : def.id === 'mordecai' && home === 'peninsula' ? { x: TENT_SPOT.x, z: TENT_SPOT.z, kind: 'idle' as const, face: -1.57 }
-        : spotOf(def.id, ht ? ht.tx : rt ? rt.tx : def.tx, ht ? ht.ty : rt ? rt.ty : def.ty, state.minuteOfDay);
+        : (home === 'peninsula' ? villagerOuting(state, def.id, ht ? ht.tx : rt ? rt.tx : def.tx, ht ? ht.ty : rt ? rt.ty : def.ty) : null)
+          ?? spotOf(def.id, ht ? ht.tx : rt ? rt.tx : def.tx, ht ? ht.ty : rt ? rt.ty : def.ty, state.minuteOfDay);
       if (vis && !a.group.userData.placed) { a.x = base.x; a.z = base.z; a.group.userData.placed = true; }
       // gentle roaming: idle villagers amble between nearby walkable waypoints and pause
       const sp = this.roamTarget(a, def.id, base, vis, rc, dt, t);
-      const dx = sp.x - a.x, dz = sp.z - a.z;
-      const moving = Math.hypot(dx, dz) > 0.02;
-      a.x += dx * (1 - Math.exp(-dt * 4)); a.z += dz * (1 - Math.exp(-dt * 4));
+      let dx = sp.x - a.x, dz = sp.z - a.z;
+      let moving: boolean;
+      if (Math.hypot(dx, dz) > 1.25 && home === 'peninsula' && !a.wisp) {
+        // Visual Pass 2: a real walk to an outing spot, along a BFS route at strolling pace (never across water or cliffs)
+        const key = `${Math.floor(sp.x)},${Math.floor(sp.z)}`;
+        if (a.pathKey !== key) { a.pathKey = key; a.path = walkRoute(state, a.x, a.z, sp.x, sp.z) ?? []; }
+        let wp: [number, number] = a.path && a.path.length ? a.path[0] : [sp.x, sp.z];
+        if (Math.hypot(wp[0] - a.x, wp[1] - a.z) < 0.18 && a.path && a.path.length) { a.path.shift(); wp = a.path.length ? a.path[0] : [sp.x, sp.z]; }
+        const wx = wp[0] - a.x, wz = wp[1] - a.z, wd = Math.hypot(wx, wz) || 1, step = Math.min(wd, dt * 1.55);
+        a.x += (wx / wd) * step; a.z += (wz / wd) * step;
+        dx = wx; dz = wz; moving = true;
+      } else {
+        a.pathKey = undefined;
+        moving = Math.hypot(dx, dz) > 0.02;
+        const k = Math.min(1 - Math.exp(-dt * 4), (dt * 1.6) / Math.max(1e-3, Math.hypot(dx, dz)));   // eased, but never faster than a walk
+        a.x += dx * k; a.z += dz * k;
+      }
       const gy = home === 'peninsula' ? groundHeight(a.x, a.z) : 0;
       a.group.position.set(a.x, gy, a.z);
       a.shadow.position.set(a.x, gy + 0.014, a.z);
@@ -1100,7 +1159,8 @@ export class World3D {
       const watching = rc.fishing.active && near < 7.5;
       const toward = Math.atan2(pdz, pdx);
       const averting = dread01 > 0.65 && near < 3.4 && !a.wisp;
-      let want = near < 4.5 || watching ? toward : moving ? Math.atan2(dz, dx) : sp.face;
+      const busy = !moving && OUTING_KINDS.has(sp.kind);
+      let want = (busy ? near < 2.1 : near < 4.5) || watching ? toward : moving ? Math.atan2(dz, dx) : sp.face;
       if (averting) want = toward + Math.PI * 0.72;
       const inGlance = near < 3.2 && !averting;
       if (inGlance && !a.glanced) { a.glanced = true; a.nod = 0.7; }
@@ -1117,8 +1177,20 @@ export class World3D {
         case 'hum': rz = Math.sin(t * 2.4 + a.seed) * 0.13; y += Math.abs(Math.sin(t * 2.4 + a.seed)) * 0.015; break;
         case 'gaze': rx = -0.05; rz = Math.sin(t * 0.6 + a.seed) * 0.04; break;
         case 'study': rx = 0.2 + Math.sin(t * 0.8 + a.seed) * 0.03; break;
+        // Visual Pass 2 outings
+        case 'sit': y = -0.2 + Math.sin(t * 1.1 + a.seed) * 0.006; sy = 0.9; rx = -0.06; rz = Math.sin(t * 0.7 + a.seed) * 0.05; break;
+        case 'sniff': { const s1 = Math.max(0, Math.sin(t * 1.9 + a.seed)); y = -0.1; rx = 0.42 + s1 * s1 * 0.14; rz = Math.sin(t * 0.5 + a.seed) * 0.08; break; }
+        case 'water': rx = 0.24; rz = -0.1 - 0.08 * Math.max(0, Math.sin(t * 1.3 + a.seed)); break;
+        case 'bark': rx = 0.14 + 0.1 * Math.max(0, Math.sin(t * 5 + a.seed)) ** 8; rz = Math.sin(t * 0.45 + a.seed) * 0.1; break;
+        case 'pool': y = -0.14 + Math.sin(t * 1.4 + a.seed) * 0.01; sy = 0.92; rx = 0.55 + Math.sin(t * 0.6 + a.seed) * 0.05; break;
+        case 'sweep': rz = Math.sin(t * 3.2 + a.seed) * 0.16; rx = 0.12; y += Math.abs(Math.sin(t * 3.2 + a.seed)) * 0.012; break;
+        case 'kneel': y = -0.2; sy = 0.9; rx = 0.25 + 0.38 * (0.5 + 0.5 * Math.sin(t * 0.9 + a.seed)); break;
+        case 'lamp': rx = -0.16 + Math.sin(t * 1.1 + a.seed) * 0.03; y += 0.02 + Math.max(0, Math.sin(t * 0.8 + a.seed)) * 0.04; break;
+        case 'chant': rz = Math.sin(t * 1.2 + a.seed) * 0.12; rx = 0.08 + Math.sin(t * 2.4 + a.seed) * 0.03; y += Math.abs(Math.sin(t * 1.2 + a.seed)) * 0.01; break;
         default: break;
       }
+      this.heldProps(a, moving ? 'walk' : sp.kind, t, dt, state.dread / 100);
+      a.act = moving ? 'walk' : sp.kind;
       if (a.wisp) { y = 0.35 + Math.sin(t * 1.3 + a.seed) * 0.14; rx = 0; rz = Math.sin(t * 0.8) * 0.06; }
       if (def.id === 'gideon' && performanceOn(state.minuteOfDay) && !moving) { rz = Math.sin(t * 3.2 + a.seed) * 0.16; y += Math.abs(Math.sin(t * 3.2)) * 0.03; }
       // blinking: quick and together at low Dread; slower, with one eye lagging, as Dread rises
@@ -1362,6 +1434,28 @@ function scenicPineSpots(): Array<[number, number]> {
 }
 
 /** Area 4 Hardwood: a chunky broadleaf (fat trunk, three faceted crown lumps) so the forest reads differently from the pines. */
+/** Hand-held outing tools, built in the villager body's local space (right mitten at ~(0.33, 0.36, 0.12)). */
+const OUTING_KINDS = new Set(['sit', 'sniff', 'water', 'bark', 'pool', 'sweep', 'kneel', 'lamp', 'chant']);
+function heldProp(kind: string): THREE.Group {
+  const k = new Kit(false);
+  if (kind === 'broom') {
+    k.cyl(0.022, 0.8, [0, 0, 0], '#8a6a44', 5, 0.02).cyl(0.03, 0.05, [0, -0.38, 0], '#a3202c', 6, 0.03)
+      .cyl(0.06, 0.2, [0, -0.5, 0], '#d8c07a', 6, 0.11).blob(0.05, [0, -0.6, 0], '#c8ac64', [2, 0.5, 1.2], 0);
+  } else if (kind === 'can') {
+    k.cyl(0.08, 0.14, [0, -0.1, 0.02], '#b08a4a', 7, 0.07).cyl(0.075, 0.02, [0, -0.02, 0.02], '#8a6a34', 7, 0.075)
+      .tube([[0, -0.14, 0.09, 0.022], [0, -0.1, 0.2, 0.016], [0, -0.04, 0.27, 0.012]], '#9a7a40', 4).blob(0.025, [0, -0.03, 0.28], '#c8a868', [1.3, 0.6, 1.3], 0)
+      .tube([[0, -0.02, -0.05, 0.012], [0, 0.04, 0.02, 0.012], [0, -0.02, 0.08, 0.012]], '#7a5a2c', 4);
+  } else {
+    k.cyl(0.016, 0.3, [0, 0.08, 0.02], '#e6dcc4', 5, 0.014).cyl(0.04, 0.02, [0, -0.06, 0.02], '#8a6a34', 6, 0.04)
+      .blob(0.03, [0, 0.27, 0.02], '#ffb050', [0.8, 1.5, 0.8], 0);
+  }
+  const g = new THREE.Group(); g.add(k.build());
+  if (kind === 'broom') { g.position.set(0.33, 0.62, 0.22); g.rotation.x = 0.4; }
+  else if (kind === 'can') g.position.set(0.33, 0.36, 0.14);
+  else { g.position.set(0.33, 0.4, 0.16); g.rotation.x = -0.2; }
+  return g;
+}
+
 function hardwoodTree(i: number): THREE.Group {
   const k = new Kit(false);
   const lean = ((i * 7) % 5 - 2) * 0.03;
@@ -1371,6 +1465,7 @@ function hardwoodTree(i: number): THREE.Group {
     .lump(0.44, [0.42, 1.25, 0.18], greens[(i + 1) % 3], i + 3, [1, 0.8, 1], 0.2, 1)
     .lump(0.4, [-0.38, 1.3, -0.16], greens[(i + 2) % 3], i + 5, [1, 0.85, 1], 0.2, 1)
     .blob(0.07, [0.3, 1.0, 0.4], '#c49a62', [1, 0.8, 1], 0);
-  const g = new THREE.Group(); g.add(k.build());
+  const m = k.build(); heightSway(m.geometry, 0.1, 0.5, 1.4);
+  const g = new THREE.Group(); g.add(m);
   return g;
 }

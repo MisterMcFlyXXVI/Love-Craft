@@ -6,6 +6,8 @@ import { nodeUp, tileHeight } from '../state/gameState';
 import { plotBuilt } from '../data/unlocks';
 import { makeBlobShadow } from './gcMaterial';
 import { applyGcShader } from './gcShader';
+import { ensureSway, heightSway } from './sway';
+import { REST_LOGS } from '../state/outings';
 import { buildFieldPost } from './campModels';
 import { Kit, PROCEDURAL_MODELS, type Tone } from './proceduralModels';
 import type { SaveState } from '../types';
@@ -16,7 +18,13 @@ import type { SaveState } from '../types';
  * and the terrace waterfall. Everything uses the rolling-log shader through the shared vertex material.
  */
 const protoCache = new Map<string, THREE.Mesh>();
-const proto = (key: string, make: () => THREE.Mesh): THREE.Mesh => { let m = protoCache.get(key); if (!m) { m = make(); protoCache.set(key, m); } return m; };
+/** Visual Pass 2: wind amplitude at the tip of each swaying kind (everything else is rigid but still carries aSway so it merges). */
+const SWAY_KIND: Record<string, number> = { s_flower: 0.05, s_spore: 0.04, s_reed: 0.1, c_weed: 0.055 };
+const proto = (key: string, make: () => THREE.Mesh): THREE.Mesh => {
+  let m = protoCache.get(key);
+  if (!m) { m = make(); const a = SWAY_KIND[key]; if (a) heightSway(m.geometry, a, 0.12, 1.3); else ensureSway(m.geometry); protoCache.set(key, m); }
+  return m;
+};
 
 const weedMesh = (): THREE.Mesh => {
   const k = new Kit(false);
@@ -50,6 +58,17 @@ const sceneryMesh = (kind: Scenery['kind']): THREE.Mesh => {
   return k.build();
 };
 
+/** A driftwood log bench on two stubby stone feet, with a mossy saddle and a dangling rope charm. */
+const restLogMesh = (): THREE.Mesh => {
+  const k = new Kit(false);
+  k.lump(0.1, [-0.34, 0.07, 0], '#8a867c', 21, [1, 0.8, 1.2], 0.2, 0).lump(0.1, [0.34, 0.07, 0], '#7a766c', 22, [1, 0.8, 1.2], 0.2, 0);
+  k.tube([[-0.55, 0.2, 0.0, 0.13], [-0.1, 0.22, 0.02, 0.14], [0.3, 0.21, -0.01, 0.13], [0.56, 0.19, 0.0, 0.11]], '#9a7a56', 7);
+  k.cyl(0.11, 0.04, [-0.56, 0.2, 0], '#c8a878', 7, 0.11, [0, 0, Math.PI / 2]).cyl(0.095, 0.04, [0.57, 0.19, 0], '#c8a878', 7, 0.095, [0, 0, Math.PI / 2]);
+  k.blob(0.12, [0.05, 0.33, 0.0], '#6f9a58', [1.6, 0.3, 0.9], 0).blob(0.05, [-0.32, 0.3, 0.06], '#d8b840', [1, 0.6, 1], 0);
+  k.cyl(0.012, 0.14, [0.4, 0.14, 0.13], '#c8b48a', 4, 0.012).blob(0.03, [0.4, 0.06, 0.13], '#a3202c', [1, 1.2, 1], 0);
+  return k.build();
+};
+
 const transformed = (m: THREE.Mesh, x: number, y: number, z: number, rot: number, s: number): THREE.BufferGeometry => {
   const g = m.geometry.clone();
   g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot), new THREE.Vector3(s, s, s)));
@@ -70,6 +89,8 @@ export class FrontierLayer {
     const geos: THREE.BufferGeometry[] = [];
     let mat: THREE.Material | null = null;
     for (const s of SCENERY) { const m = proto(`s_${s.kind}`, () => sceneryMesh(s.kind)); mat = m.material as THREE.Material; geos.push(transformed(m, s.x, tileHeight(Math.floor(s.x), Math.floor(s.z)), s.z, s.rot, s.s)); }
+    // Visual Pass 2: driftwood rest logs where villagers sit (the log lies across the way its sitter faces)
+    for (const l of REST_LOGS) { const m = proto('s_restlog', restLogMesh); mat = m.material as THREE.Material; geos.push(transformed(m, l.x, tileHeight(Math.floor(l.x), Math.floor(l.z)), l.z, Math.PI / 2 - l.face, 1)); }
     if (geos.length && mat) { const sm = new THREE.Mesh(mergeGeometries(geos, false)!, mat); sm.name = 'scenery'; this.group.add(sm); }
     for (const p of PLOT_SITES) this.addPlot(p);
     this.addWaterfall();

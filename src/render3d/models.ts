@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { gcVertexMaterial } from './gcMaterial';
 import { MODEL_NAMES, ModelName, PROCEDURAL_MODELS } from './proceduralModels';
+import { MODEL_SWAY } from './sway';
 
 export type { ModelName };
 export { MODEL_NAMES };
@@ -19,14 +20,21 @@ async function loadTemplate(name: ModelName, prefer: 'auto' | ModelSource): Prom
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) mesh.material = gcVertexMaterial(); // force GC Lambert; keeps COLOR_0 vertex colours
       });
-      return { object: gltf.scene, source: 'glb' };
+      return withSway(name, { object: gltf.scene, source: 'glb' });
     } catch (err) {
       // Vite's dev server answers missing files with index.html (200) -> parse error lands here too.
       if (prefer === 'glb') throw err;
       console.info(`[models] ${name}.glb unavailable, using procedural fallback`);
     }
   }
-  return { object: PROCEDURAL_MODELS[name](), source: 'procedural' };
+  return withSway(name, { object: PROCEDURAL_MODELS[name](), source: 'procedural' });
+}
+
+/** Stamp the wind-sway amplitudes on the template once (GLB and procedural twin share the rule). */
+function withSway(name: ModelName, m: LoadedModel): LoadedModel {
+  const rule = MODEL_SWAY[name];
+  if (rule) m.object.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) rule(mesh.geometry); });
+  return m;
 }
 
 /**
