@@ -259,7 +259,7 @@ export function gatherMote(st: SaveState, ui: Ui): boolean {
 const dayStock = (st: SaveState, key: string): number => (st.roster.boughtDay === st.day ? st.roster.bought.filter((k) => k === key).length : 0);
 function stockOf(e: ShopEntry): number { const it = e.itemId ? ITEMS[e.itemId] : null; return it && (it.category === 'material' || it.bait || it.prop?.tree) ? 3 : 1; }
 function shopTitle(id: string): string {
-  switch (id) { case 'quillon': return "Pickman's Rare Pieces"; case 'pip_pym': return "Wilbur & Whate's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Delapore's Looms"; case 'vex': return "Tillinghast's Chitin Tent"; case 'orin': return "Wilcox's Fish Dock"; case 'wardrobe': return 'Wardrobe'; case 'gramophone': return 'Sanctum Gramophone'; case 'storage': return 'Sanctum Storage Chest'; default: return 'Stall'; }
+  switch (id) { case 'quillon': return "Pickman's Rare Pieces"; case 'pip_pym': return "Wilbur & Whate's Tide-Clerk Stall"; case 'maren_selene': return "The Stitch-Sisters' Stall"; case 'salt_draper': return "The Delapore's Looms"; case 'vex': return "Tillinghast's Chitin Tent"; case 'orin': return "Wilcox's Fish Dock"; case 'wardrobe': return 'Wardrobe'; case 'gramophone': return 'Sanctum Gramophone'; case 'storage': return 'Home Inventory · Steamer Trunk'; default: return 'Stall'; }
 }
 export const hasShopHere = (id: string): boolean => !!VISITOR_BY_ID[id];
 
@@ -267,6 +267,8 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
   const st = ui.st();
   titleEl.textContent = shopTitle(shopId);
   root.innerHTML = '';
+  const panelEl = root.closest('.modal-panel');
+  if (panelEl) panelEl.classList.toggle('storage-panel', shopId === 'storage');
   const card = (html: string, cls = ''): HTMLDivElement => { const c = document.createElement('div'); c.className = `card-tile craft-card ${cls}`; c.innerHTML = html; root.appendChild(c); return c; };
   const btn = (p: HTMLElement, label: string, fn: () => void, primary = true, disabled = false): void => { const b = document.createElement('button'); b.className = `eldritch-btn${primary ? ' primary' : ''}`; b.textContent = label; b.disabled = disabled; b.addEventListener('click', fn); p.appendChild(b); };
   const note = (t: string): void => { const p = document.createElement('p'); p.className = 'dim shop-note'; p.textContent = t; root.appendChild(p); };
@@ -336,7 +338,7 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
       }
       break;
     }
-    case 'storage': { note('Everything you stash here keeps. Tools and worn clothes stay with you.'); renderStorage(root, st, ui); break; }
+    case 'storage': { renderStorage(root, st, ui); break; }
     case 'pip_pym': {
       const tabRow = document.createElement('div'); tabRow.className = 'chip-row';
       for (const [v, text] of [['buy', 'Buy'], ['sell', 'Sell Items']] as const) {

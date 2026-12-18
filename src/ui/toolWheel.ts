@@ -47,8 +47,21 @@ export function createToolWheel(host: HTMLElement, chipHost: HTMLElement, api: W
       const cls = `wedge${it.id === act ? ' active' : ''}${i === hi ? ' hi' : ''}${it.passive ? ' passive' : ''}`;
       wedges += `<g class="${cls}" data-i="${i}"><path d="${wedgePath(a0, a1)}"/><g class="ico" transform="translate(${cx - 12 * 1.35},${cy - 12 * 1.35 - 3}) scale(1.35)" stroke="currentColor" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[it.id] ?? ICON.hand}"/></g><text x="${cx}" y="${cy + 17}" text-anchor="middle">${it.key ?? (it.passive ? 'carried' : '')}</text></g>`;
     });
+    // Carved-bone / brass astrolabe rim: outer graduation ring, cardinal studs and a bone hub ring.
+    let ticks = '';
+    for (let i = 0; i < 24; i++) {
+      const a = -90 + i * 15, major = i % 6 === 0, r0 = major ? 97 : 100, r1 = major ? 104 : 103;
+      const [x0, y0] = pt(r0, a).split(' ').map(Number), [x1, y1] = pt(r1, a).split(' ').map(Number);
+      ticks += `<line class="astro-tick${major ? ' major' : ''}" x1="${x0.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${y1.toFixed(2)}"/>`;
+    }
+    let studs = '';
+    for (let i = 0; i < 4; i++) {
+      const a = -90 + i * 90, [x, y] = pt(106, a).split(' ').map(Number);
+      studs += `<circle class="astro-stud" cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${i === 0 ? 3.2 : 2.2}"/>`;
+    }
+    const astro = `<g class="astro" aria-hidden="true">${ticks}${studs}<circle class="astro-ring outer" r="95.5"/><circle class="astro-ring hair" r="106"/><circle class="astro-ring inner" r="34.5"/><path class="astro-vane" d="M0 -96 L4 -104 L0 -101 L-4 -104 Z"/><path class="astro-vane side" d="M96 0 L104 4 L101 0 L104 -4 Z"/><path class="astro-vane side" d="M-96 0 L-104 -4 L-101 0 L-104 4 Z"/></g>`;
     const cur = items[hi];
-    layer.innerHTML = `<div class="tool-wheel${open ? ' open' : ''}"><svg viewBox="-100 -100 200 200">${wedges}<circle class="hub" r="${R_IN - 3}"/></svg><div class="hub-read"><b>${cur ? cur.label : ''}</b><i>${cur?.tier ? `Tier ${cur.tier}` : cur?.passive ? 'Carried' : ''}</i><small>${cur?.note ?? (cur?.id === act ? 'In hand' : 'Tap to equip')}</small></div></div>`;
+    layer.innerHTML = `<div class="tool-wheel${open ? ' open' : ''}"><svg viewBox="-110 -110 220 220">${astro}${wedges}<circle class="hub" r="${R_IN - 3}"/><circle class="hub-ring" r="${R_IN - 8}"/><circle class="hub-pin" cx="0" cy="-24" r="1.6"/><circle class="hub-pin" cx="0" cy="24" r="1.6"/></svg><div class="hub-read"><b>${cur ? cur.label : ''}</b><i>${cur?.tier ? `Tier ${cur.tier}` : cur?.passive ? 'Carried' : ''}</i><small>${cur?.note ?? (cur?.id === act ? 'In hand' : 'Tap to equip')}</small></div></div>`;
     layer.querySelectorAll<SVGGElement>('.wedge').forEach((g) => {
       const i = Number(g.dataset.i);
       g.addEventListener('pointerenter', () => { hi = i; paintHi(); });

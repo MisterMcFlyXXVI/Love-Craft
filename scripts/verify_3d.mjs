@@ -345,6 +345,266 @@ try {
       await captureShot(page, errors, name, 'hud-currency', extraIssues);
       await ctx.close();
     }
+
+    // Pass 18 UI visual gate: custom dialogue plaque, fisherman's satchel, home inventory, astrolabe tool wheel,
+    // hanging proximity cue + HUD buttons (two wrapped rows at >=10.2px in landscape), and the catch-card clearance guard.
+    const uiFonts = (page) => page.evaluate(async () => {
+      try { await document.fonts.ready; } catch { /* ignore */ }
+      return { fraunces: document.fonts.check('700 16px Fraunces'), nunito: document.fonts.check('700 16px Nunito') };
+    });
+    const overlap = (a, b) => !!a && !!b && a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+    const rectOf = (page, sel) => page.evaluate((s) => {
+      const el = document.querySelector(s); if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    }, sel);
+
+    // 1. Dialogue: visitor line + weather/tide reaction, finished typewriter, coffin/plaque silhouette and wax-seal ribbon.
+    for (const vp of VIEWPORTS) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+      const page = await ctx.newPage();
+      const errors = []; wireErrors(page, errors);
+      await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1', talk: 'pip_pym', weather: 'rain', tide: 'rising' }), { waitUntil: 'load' });
+      const extraIssues = [];
+      try {
+        await page.locator('#dialogue-box').waitFor({ state: 'visible', timeout: 15000 });
+        const fonts = await uiFonts(page);
+        await page.keyboard.press('e'); // finish the typewriter without leaving the dialogue
+        await page.waitForTimeout(280);
+        const info = await page.evaluate(() => {
+          const box = document.getElementById('dialogue-box');
+          const inner = box.querySelector('.dialogue-plaque-inner');
+          const sp = document.getElementById('dlg-speaker');
+          const tx = document.getElementById('dlg-text');
+          const ch = document.getElementById('dlg-choices');
+          const br = box.getBoundingClientRect(), ir = inner.getBoundingClientRect(), sr = sp.getBoundingClientRect();
+          return {
+            text: tx.textContent ?? '', speaker: sp.textContent ?? '', choices: ch.children.length,
+            textSize: parseFloat(getComputedStyle(tx).fontSize), speakerFont: getComputedStyle(sp).fontFamily,
+            flourish: box.querySelectorAll('.dlg-flourish').length,
+            clip: br.left < -1 || br.right > innerWidth + 1 || br.top < -1 || br.bottom > innerHeight + 1,
+            overflowX: inner.scrollWidth > inner.clientWidth + 1,
+            speakerOut: sr.left < ir.left - 8 || sr.right > ir.right + 6,
+            speakerVisible: sr.width > 40 && sr.height > 10,
+            plaqueRadius: getComputedStyle(box.querySelector('.dialogue-plaque')).clipPath,
+          };
+        });
+        if (fonts.fraunces !== true || fonts.nunito !== true) extraIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+        if (!/Wilbur/.test(info.speaker)) extraIssues.push(`visitor speaker missing: ${JSON.stringify(info.speaker)}`);
+        if (info.text.length < 30) extraIssues.push('dialogue text did not finish typing');
+        if (info.choices < 1) extraIssues.push('dialogue has no choices');
+        if (!/Fraunces/.test(info.speakerFont)) extraIssues.push(`name ribbon is not Fraunces: ${info.speakerFont}`);
+        if (info.flourish !== 4) extraIssues.push(`expected 4 corner flourishes, found ${info.flourish}`);
+        if (!/polygon/.test(info.plaqueRadius)) extraIssues.push('dialogue plaque is not shaped');
+        if (info.textSize < 10.2) extraIssues.push(`dialogue text too small: ${info.textSize}px`);
+        if (info.clip) extraIssues.push('dialogue box clips outside the viewport');
+        if (info.overflowX) extraIssues.push('dialogue plaque overflows horizontally');
+        if (info.speakerOut || !info.speakerVisible) extraIssues.push('speaker ribbon clips or is hidden');
+      } catch { extraIssues.push('dialogue shot did not render'); }
+      await captureShot(page, errors, `ui-dialogue-${vp.label}-${vp.width}x${vp.height}.png`, 'ui-dialogue', extraIssues);
+      await ctx.close();
+    }
+
+    // 2. Backpack: open fisherman's satchel, icon pouches, selected bounce/glow and the floating inspection tag.
+    for (const vp of VIEWPORTS) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+      const page = await ctx.newPage();
+      const errors = []; wireErrors(page, errors);
+      await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1', teeth: '1234567890', bag: '1', give: 'whalebone:2000,codling:3,driftwood:12,rusted_relic:1,lantern_eel:1,pearl_oyster:2,barnacle_iron_rod:1,wear_slicker:1,void_egg:1' }), { waitUntil: 'load' });
+      const extraIssues = [];
+      try {
+        await page.locator('.satchel-pouch').first().waitFor({ state: 'visible', timeout: 15000 });
+        const fonts = await uiFonts(page);
+        await page.locator('.satchel-pouch[data-id="whalebone"]').click();
+        await page.waitForTimeout(320);
+        const info = await page.evaluate(() => {
+          const panel = document.querySelector('.modal-panel');
+          const tag = document.getElementById('satchel-tag');
+          const pouches = [...document.querySelectorAll('.satchel-pouch')];
+          const pr = panel.getBoundingClientRect(), tr = tag.getBoundingClientRect();
+          const selected = document.querySelector('.satchel-pouch.sel');
+          return {
+            count: pouches.length, selected: selected?.dataset.id ?? '', selGlow: selected ? getComputedStyle(selected).borderColor : '',
+            tagText: tag.textContent ?? '', tagButtons: tag.querySelectorAll('button').length,
+            tagOut: tr.left < pr.left - 1 || tr.right > pr.right + 1 || tr.top > innerHeight || tr.left < -1 || tr.right > innerWidth + 1,
+            panelOverflowX: panel.scrollWidth > panel.clientWidth + 1,
+            pouchOverflow: pouches.some((p) => p.scrollWidth > p.clientWidth + 1),
+            icons: document.querySelectorAll('.satchel-pouch .item-glyph svg').length,
+            panelBottom: pr.bottom, vh: innerHeight,
+          };
+        });
+        if (fonts.fraunces !== true || fonts.nunito !== true) extraIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+        if (info.count < 8) extraIssues.push(`expected the given items in the satchel, found ${info.count}`);
+        if (info.selected !== 'whalebone') extraIssues.push(`pouch selection did not stick: ${info.selected}`);
+        if (info.icons !== info.count) extraIssues.push(`pouches without icons: ${info.icons}/${info.count}`);
+        if (!/Whalebone/.test(info.tagText) || !/\d{1,3}(?:,\d{3})+T/.test(info.tagText)) extraIssues.push(`inspection tag missing name/comma value: ${JSON.stringify(info.tagText.slice(0, 90))}`);
+        if (info.tagButtons < 1) extraIssues.push('inspection tag has no quick actions');
+        if (info.tagOut) extraIssues.push('inspection tag clips outside the panel or viewport');
+        if (info.panelOverflowX || info.pouchOverflow) extraIssues.push('satchel grid overflows horizontally');
+        if (info.panelBottom > info.vh + 1) extraIssues.push('satchel panel runs off the bottom of the viewport');
+      } catch { extraIssues.push('backpack shot did not render'); }
+      await captureShot(page, errors, `ui-backpack-${vp.label}-${vp.width}x${vp.height}.png`, 'ui-backpack', extraIssues);
+      await ctx.close();
+    }
+
+    // 3. Home Inventory: icon category tabs, brass search and cozy grid; search stays focused while filtering.
+    for (const vp of VIEWPORTS) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+      const page = await ctx.newPage();
+      const errors = []; wireErrors(page, errors);
+      await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1', teeth: '1234567890', shop: 'storage', give: 'codling:3,driftwood:12,sea_glass:4,rusted_relic:1,lantern_eel:2,pearl_oyster:2,wear_slicker:1,barnacle_iron_rod:1', store: 'whalebone:8,void_egg:1,driftwood:240,sea_glass:8,codling:12' }), { waitUntil: 'load' });
+      const extraIssues = [];
+      try {
+        await page.locator('.storage-cat').first().waitFor({ state: 'visible', timeout: 15000 });
+        const fonts = await uiFonts(page);
+        const labels = await page.locator('.storage-cat').allTextContents();
+        for (const need of ['Furniture', 'Tools', 'Critters/Fish', 'Relics', 'Wardrobe', 'Walls/Floors']) if (!labels.some((t) => t.trim().includes(need))) extraIssues.push(`missing category tab: ${need}`);
+        const search = page.locator('.storage-search');
+        await search.fill('cod');
+        await page.waitForTimeout(180);
+        const filtered = await page.evaluate(() => ({
+          cards: [...document.querySelectorAll('.storage-card:not(.storage-move-all)')].map((c) => c.dataset.id),
+          focused: document.activeElement === document.querySelector('.storage-search'),
+          value: document.querySelector('.storage-search')?.value ?? '',
+        }));
+        if (!filtered.focused || filtered.value !== 'cod') extraIssues.push('storage search lost focus while filtering');
+        if (filtered.cards.length === 0 || filtered.cards.some((id) => !/cod|oyster|eel/.test(id))) extraIssues.push(`storage search filter wrong: ${filtered.cards.join(',')}`);
+        await search.fill('');
+        await page.waitForTimeout(180);
+        const info = await page.evaluate(() => {
+          const panel = document.querySelector('.modal-panel');
+          const pr = panel.getBoundingClientRect();
+          const tabs = [...document.querySelectorAll('.storage-cat')];
+          const cards = [...document.querySelectorAll('.storage-card')];
+          const grid = document.querySelector('.storage-grid');
+          return {
+            tabs: tabs.length, tabOut: tabs.some((t) => { const r = t.getBoundingClientRect(); return r.left < pr.left - 1 || r.right > pr.right + 1 || r.right > innerWidth + 1; }),
+            cards: cards.length, cardOut: cards.some((c) => { const r = c.getBoundingClientRect(); return r.left < pr.left - 1 || r.right > pr.right + 1; }),
+            actions: cards.reduce((n, c) => n + c.querySelectorAll('button').length, 0),
+            search: !!document.querySelector('.brass-search .storage-search'),
+            panelOverflowX: panel.scrollWidth > panel.clientWidth + 1, gridOverflowX: grid.scrollWidth > grid.clientWidth + 1,
+            title: document.getElementById('modal-title')?.textContent ?? '',
+          };
+        });
+        if (fonts.fraunces !== true || fonts.nunito !== true) extraIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+        if (info.tabs < 8) extraIssues.push(`expected 8 category tabs, found ${info.tabs}`);
+        if (info.search !== true) extraIssues.push('brass-framed search bar missing');
+        if (info.cards < 3) extraIssues.push(`too few storage cards: ${info.cards}`);
+        if (info.actions < 4) extraIssues.push('storage cards have no quick move actions');
+        if (info.tabOut || info.cardOut || info.panelOverflowX || info.gridOverflowX) extraIssues.push('storage layout overflows horizontally');
+        if (!/Inventory/.test(info.title)) extraIssues.push(`storage title unexpected: ${info.title}`);
+      } catch { extraIssues.push('storage shot did not render'); }
+      await captureShot(page, errors, `ui-storage-${vp.label}-${vp.width}x${vp.height}.png`, 'ui-storage', extraIssues);
+      await ctx.close();
+    }
+
+    // 4. Astrolabe tool wheel at Dread 0 and Dread 100: carved rings, 24 graduations, bone hub; tint follows Dread.
+    for (const d of [{ tag: '', dread: '0' }, { tag: '-dread100', dread: '100' }]) {
+      for (const vp of VIEWPORTS) {
+        const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+        const page = await ctx.newPage();
+        const errors = []; wireErrors(page, errors);
+        await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1', wheel: '1', dread: d.dread }), { waitUntil: 'load' });
+        const extraIssues = [];
+        try {
+          await page.locator('.tool-wheel.open').waitFor({ state: 'visible', timeout: 12000 });
+          const fonts = await uiFonts(page);
+          await page.waitForTimeout(260);
+          const info = await page.evaluate(() => {
+            const w = document.querySelector('.tool-wheel');
+            const wr = w.getBoundingClientRect();
+            const hub = w.querySelector('.hub');
+            return {
+              ticks: w.querySelectorAll('.astro-tick').length, rings: w.querySelectorAll('.astro-ring').length,
+              studs: w.querySelectorAll('.astro-stud').length, hubText: w.querySelector('.hub-read')?.textContent ?? '',
+              stats: { left: wr.left, right: wr.right, top: wr.top, bottom: wr.bottom },
+              clip: wr.left < -1 || wr.right > innerWidth + 1 || wr.top < -1 || wr.bottom > innerHeight + 1,
+              tint: hub ? getComputedStyle(hub).fill : '',
+            };
+          });
+          if (fonts.fraunces !== true || fonts.nunito !== true) extraIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+          if (info.ticks !== 24) extraIssues.push(`astrolabe graduations missing: ${info.ticks}`);
+          if (info.rings < 3 || info.studs !== 4) extraIssues.push(`astrolabe rings/studs missing: ${info.rings}/${info.studs}`);
+          if (!info.hubText || info.hubText.length < 2) extraIssues.push('tool wheel hub label missing');
+          if (info.clip) extraIssues.push('tool wheel clips outside the viewport');
+        } catch { extraIssues.push('tool wheel shot did not render'); }
+        await captureShot(page, errors, `ui-tool-wheel${d.tag}-${vp.label}-${vp.width}x${vp.height}.png`, 'ui-tool-wheel', extraIssues);
+        await ctx.close();
+      }
+    }
+
+    // 5. HUD + hanging wooden proximity cue: wallet/tide/weather intact, landscape buttons wrap in two rows at >=10.2px.
+    for (const vp of VIEWPORTS) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+      const page = await ctx.newPage();
+      const errors = []; wireErrors(page, errors);
+      await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1', day: '12', teeth: '1234567890', tide: 'rising', weather: 'fog', x: '16.35', y: '48.55' }), { waitUntil: 'load' });
+      const extraIssues = [];
+      try {
+        await page.locator('.gc-label.cue').waitFor({ state: 'visible', timeout: 12000 });
+        const fonts = await uiFonts(page);
+        await page.waitForTimeout(300);
+        const info = await page.evaluate(() => {
+          const cue = document.querySelector('.gc-label.cue');
+          const cr = cue.getBoundingClientRect();
+          const wallet = document.querySelector('.hud-wallet');
+          const pill = document.querySelector('.hud-top .hud-pill');
+          const actions = document.querySelector('.hud-actions');
+          const btns = [...document.querySelectorAll('.hud-actions > .eldritch-btn')];
+          const ar = actions.getBoundingClientRect(), plr = pill.getBoundingClientRect();
+          const rows = [...new Set(btns.map((b) => Math.round(b.getBoundingClientRect().top)))].sort((a, b) => a - b);
+          const wx = document.getElementById('hud-wx');
+          return {
+            cueText: cue.textContent ?? '', cueOut: cr.left < -1 || cr.right > innerWidth + 1 || cr.top < -1 || cr.bottom > innerHeight + 1,
+            cueOverflow: cue.scrollWidth > cue.clientWidth + 1, key: cue.querySelector('.cue-key')?.textContent ?? '',
+            walletOk: wallet.scrollWidth <= wallet.clientWidth + 1, pillOk: pill.scrollWidth <= pill.clientWidth + 1,
+            teeth: document.getElementById('val-teeth')?.textContent ?? '', tide: wx.dataset.tide ?? '', wxText: wx.textContent ?? '', wxTitle: wx.title ?? '',
+            rows: rows.length, rowTops: rows, minFont: Math.min(...btns.map((b) => parseFloat(getComputedStyle(b).fontSize))),
+            btnCount: btns.length, overlapTop: ar.left < plr.right - 1, actionsOut: ar.right > innerWidth + 1 || ar.left < -1 || ar.bottom > innerHeight,
+            anyOut: btns.some((b) => { const r = b.getBoundingClientRect(); return r.right > innerWidth + 1 || r.left < -1; }),
+          };
+        });
+        if (fonts.fraunces !== true || fonts.nunito !== true) extraIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+        if (!info.cueText || !info.key) extraIssues.push('proximity cue missing');
+        if (info.cueOut || info.cueOverflow) extraIssues.push('proximity cue clips or overflows');
+        if (!info.walletOk || !info.pillOk) extraIssues.push('wallet or HUD pill overflows');
+        if (info.teeth !== '1,234,567,890') extraIssues.push(`teeth not formatted: ${info.teeth}`);
+        if (info.tide !== 'rising' || !/Fog/.test(info.wxText)) extraIssues.push(`weather/tide HUD state lost: ${info.tide} ${info.wxText}`);
+        if (!/tide/i.test(info.wxTitle) || !/shifts/i.test(info.wxTitle)) extraIssues.push('weather/tide tooltip lost');
+        if (info.overlapTop) extraIssues.push('HUD actions overlap the left HUD pill');
+        if (info.actionsOut || info.anyOut) extraIssues.push('HUD action buttons clip outside the viewport');
+        if (info.minFont < 10.2) extraIssues.push(`HUD button font below 10.2px: ${info.minFont}`);
+        if (vp.width === 480 && info.rows !== 2) extraIssues.push(`landscape HUD buttons should wrap in two rows, got ${info.rows}`);
+      } catch { extraIssues.push('HUD/cue shot did not render'); }
+      await captureShot(page, errors, `ui-hud-cue-${vp.label}-${vp.width}x${vp.height}.png`, 'ui-hud-cue', extraIssues);
+      await ctx.close();
+    }
+
+    // 6. Catch card clearance: clear of the joystick, ACT button and tool chip at both viewports.
+    for (const vp of VIEWPORTS) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+      const page = await ctx.newPage();
+      const errors = []; wireErrors(page, errors);
+      await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1', fishdemo: 'catch' }), { waitUntil: 'load' });
+      const extraIssues = [];
+      try {
+        await page.locator('#catch-card').waitFor({ state: 'visible', timeout: 12000 });
+        const fonts = await uiFonts(page);
+        await page.waitForTimeout(150);
+        const card = await rectOf(page, '#catch-card');
+        const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom');
+        if (fonts.fraunces !== true || fonts.nunito !== true) extraIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+        if (!card) extraIssues.push('catch card missing');
+        else {
+          if (card.left < -1 || card.right > vp.width + 1 || card.top < -1 || card.bottom > vp.height + 1) extraIssues.push('catch card clips outside the viewport');
+          if (overlap(card, joy)) extraIssues.push('catch card overlaps the joystick');
+          if (overlap(card, act)) extraIssues.push('catch card overlaps the ACT button');
+          if (overlap(card, dock)) extraIssues.push('catch card overlaps the tool dock');
+        }
+      } catch { extraIssues.push('catch card shot did not render'); }
+      await captureShot(page, errors, `ui-catch-card-${vp.label}-${vp.width}x${vp.height}.png`, 'ui-catch-card', extraIssues);
+      await ctx.close();
+    }
   }
   // ---------------------------------------------------------------- character close-up pass
   if (args.chars && isGamePage) {

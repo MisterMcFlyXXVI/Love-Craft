@@ -4,13 +4,14 @@ import { soundEngine } from '../audio/soundEngine';
 import { addItem, removeItem, saveState } from '../state/gameState';
 import type { SaveState } from '../types';
 import type { Ui } from './rosterUi';
+import { itemIconSvg } from './itemIcon';
 
 /**
  * Pass 11: the ACNH-style Sell Counter (Wilbur & Whate) and the Sanctum Storage chest. Both are filterable item lists
  * that repaint in place, so typing in the search box never loses focus.
  */
 type SellGroup = 'all' | 'forage' | 'fish' | 'critters' | 'fruit' | 'other';
-type StoreGroup = 'all' | 'furniture' | 'clothing' | 'materials' | 'catch' | 'other';
+type StoreGroup = 'all' | 'furniture' | 'tools' | 'catch' | 'relics' | 'wardrobe' | 'finishes' | 'materials';
 type Sort = 'name' | 'value' | 'count';
 
 const nm = (id: string): string => ITEMS[id]?.name ?? id;
@@ -32,11 +33,13 @@ const sellGroup = (id: string): Exclude<SellGroup, 'all'> => {
 };
 const storeGroup = (id: string): Exclude<StoreGroup, 'all'> => {
   const it = ITEMS[id];
-  if (it.wear) return 'clothing';
+  if (/^(wall|floor)_/.test(id)) return 'finishes';
+  if (it.wear || id.startsWith('wear_')) return 'wardrobe';
+  if (it.category === 'tool' || it.toolKind || it.rodTier !== undefined) return 'tools';
   if (it.furn || (it.placeable && !it.trophyOf && !it.prop?.tree)) return 'furniture';
-  if (it.category === 'material' || it.category === 'forage' && !id.startsWith('fruit_')) return 'materials';
   if (it.category === 'fish' || it.category === 'bug') return 'catch';
-  return 'other';
+  if (it.category === 'relic' || id.startsWith('piece_')) return 'relics';
+  return 'materials';
 };
 
 let sellGroupSel: SellGroup = 'all';
@@ -122,18 +125,64 @@ export function renderSellCounter(root: HTMLElement, st: SaveState, ui: Ui): voi
   paint();
 }
 
-// ---------------------------------------------------------------- Storage chest
+// ---------------------------------------------------------------- Storage chest / home inventory
 export const storageUsed = (st: SaveState): number => Object.values(st.storage).reduce((s, n) => s + n, 0);
 
+const STORE_TABS: Array<{ id: StoreGroup; label: string; icon: string }> = [
+  { id: 'all', label: 'All', icon: '<path d="M4 9.5 6.5 5h11L20 9.5v9.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19Z"/><path d="M4 9.5h16M9.5 13h5"/>' },
+  { id: 'furniture', label: 'Furniture', icon: '<path d="M7 11V6.5A1.5 1.5 0 0 1 8.5 5h7A1.5 1.5 0 0 1 17 6.5V11"/><path d="M5 11.5a1.5 1.5 0 0 1 1.5 1.5v4h11v-4A1.5 1.5 0 0 1 19 11.5"/><path d="M6.5 17v2M17.5 17v2M7 14h10"/>' },
+  { id: 'tools', label: 'Tools', icon: '<path d="M5.5 18.5 14.5 9.5"/><path d="M13.5 6.5a3.6 3.6 0 0 0 4.2 4.2l-1.9 1.9-4.2-4.2Z"/><path d="M5.5 18.5a1.8 1.8 0 1 0 2.5 2.5"/>' },
+  { id: 'catch', label: 'Critters/Fish', icon: '<path d="M3 12c3.5-5 10-5 14 0-4 5-10.5 5-14 0Z"/><path d="M17 12l4-4v8l-4-4Z"/><circle cx="8" cy="11" r="1.1" fill="currentColor" stroke="none"/>' },
+  { id: 'relics', label: 'Relics', icon: '<path d="M12 3.5 20 12l-8 8.5L4 12Z"/><path d="M7.5 12s1.8-3 4.5-3 4.5 3 4.5 3-1.8 3-4.5 3-4.5-3-4.5-3Z"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/>' },
+  { id: 'wardrobe', label: 'Wardrobe', icon: '<path d="M12 4.5a2.2 2.2 0 0 1 2.2 2.2c0 1.5-2.2 2.2-2.2 2.2s-2.2-.7-2.2-2.2A2.2 2.2 0 0 1 12 4.5Z"/><path d="M4.5 12.2 12 8.9l7.5 3.3-2.2 2.1v6.2H6.7v-6.2Z"/>' },
+  { id: 'finishes', label: 'Walls/Floors', icon: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>' },
+  { id: 'materials', label: 'Materials', icon: '<path d="M4.5 19.5C4.5 10.5 9.5 5 20 4c1 10-4.5 15.5-14 15.5"/><path d="M4.5 19.5 14 10"/>' },
+];
+
+function brassSearchBox(root: HTMLElement, value: string, placeholder: string, onInput: (v: string) => void): void {
+  const wrap = document.createElement('label'); wrap.className = 'brass-search';
+  wrap.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15.2 15.2 20 20"/></svg>';
+  const s = document.createElement('input'); s.type = 'search'; s.className = 'craft-search storage-search'; s.placeholder = placeholder; s.value = value;
+  s.setAttribute('aria-label', placeholder);
+  s.addEventListener('input', () => onInput(s.value.trim().toLowerCase()));
+  wrap.appendChild(s); root.appendChild(wrap);
+}
+
 export function renderStorage(root: HTMLElement, st: SaveState, ui: Ui): void {
+  const wrap = document.createElement('div'); wrap.className = 'storage-wrap'; root.appendChild(wrap);
+  const note = document.createElement('p'); note.className = 'dim shop-note storage-note';
+  note.textContent = 'The steamer trunk and apothecary drawers keep everything you stash. Tools and worn clothes stay with you.';
+  wrap.appendChild(note);
   const used = storageUsed(st);
   const meter = document.createElement('div'); meter.className = 'storage-meter';
   meter.innerHTML = `<div class="storage-bar"><i style="width:${Math.min(100, (used / STORAGE_CAP) * 100).toFixed(1)}%"></i></div><span>${fmtT(used)} / ${fmtT(STORAGE_CAP)} stored</span>`;
-  root.appendChild(meter);
-  chips<'bag' | 'storage'>(root, '', [['bag', 'Bag → Storage'], ['storage', 'Storage → Bag']], storeSide, (v) => { storeSide = v; ui.rerender(); });
-  chips<StoreGroup>(root, '', [['all', 'All'], ['furniture', 'Furniture'], ['clothing', 'Clothing'], ['materials', 'Materials'], ['catch', 'Fish & Critters'], ['other', 'Gifts & Other']], storeGroupSel, (v) => { storeGroupSel = v; ui.rerender(); });
-  chips<Sort>(root, 'Sort:', [['name', 'Name'], ['value', 'Value'], ['count', 'Count']], storeSort, (v) => { storeSort = v; ui.rerender(); });
-  const list = document.createElement('div'); list.className = 'storage-list';
+  wrap.appendChild(meter);
+
+  const sideRow = document.createElement('div'); sideRow.className = 'storage-side'; sideRow.setAttribute('role', 'tablist'); sideRow.setAttribute('aria-label', 'Move direction');
+  for (const [v, label] of [['bag', 'Satchel → Trunk'], ['storage', 'Trunk → Satchel']] as const) {
+    const b = document.createElement('button'); b.className = `storage-side-btn${storeSide === v ? ' on' : ''}`; b.type = 'button';
+    b.innerHTML = `<span class="side-ico" aria-hidden="true">${v === 'bag' ? '↓' : '↑'}</span><span>${label}</span>`;
+    b.addEventListener('click', () => { storeSide = v; ui.rerender(); });
+    sideRow.appendChild(b);
+  }
+  wrap.appendChild(sideRow);
+
+  const catRow = document.createElement('div'); catRow.className = 'storage-cats'; catRow.setAttribute('role', 'tablist'); catRow.setAttribute('aria-label', 'Storage categories');
+  for (const tab of STORE_TABS) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = `storage-cat${storeGroupSel === tab.id ? ' on' : ''}`;
+    b.dataset.group = tab.id; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', storeGroupSel === tab.id ? 'true' : 'false');
+    b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${tab.icon}</svg><span>${tab.label}</span>`;
+    b.addEventListener('click', () => { storeGroupSel = tab.id; ui.rerender(); });
+    catRow.appendChild(b);
+  }
+  wrap.appendChild(catRow);
+
+  const controls = document.createElement('div'); controls.className = 'storage-controls';
+  brassSearchBox(controls, storeQuery, 'Search the trunk...', (v) => { storeQuery = v; paint(); });
+  chips<Sort>(controls, 'Sort', [['name', 'Name'], ['value', 'Value'], ['count', 'Count']], storeSort, (v) => { storeSort = v; ui.rerender(); });
+  wrap.appendChild(controls);
+
+  const grid = document.createElement('div'); grid.className = 'storage-grid';
   const src = (): Record<string, number> => (storeSide === 'bag' ? st.inventory : st.storage);
   const inView = (): string[] => sortIds(Object.keys(src()).filter((id) => (src()[id] ?? 0) > 0 && ITEMS[id] && (storeSide === 'storage' || tradable(st, id))
     && (storeGroupSel === 'all' || storeGroup(id) === storeGroupSel) && (!storeQuery || nm(id).toLowerCase().includes(storeQuery))), storeSort, (id) => src()[id] ?? 0);
@@ -147,27 +196,43 @@ export function renderStorage(root: HTMLElement, st: SaveState, ui: Ui): void {
     return q;
   };
   const refresh = (): void => { saveState(st); soundEngine.playSfx('place'); ui.rerender(); };
-  const dest = storeSide === 'bag' ? 'Storage' : 'Bag';
+  const dest = storeSide === 'bag' ? 'Trunk' : 'Satchel';
+  const emptyText = (): string => {
+    if (storeGroupSel === 'finishes') return 'Walls and floors are fitted through the Delapore\'s drapery; they are not kept in the trunk.';
+    if (storeSide === 'bag' && storeGroupSel === 'tools') return 'Tools stay in your satchel.';
+    if (storeSide === 'bag' && storeGroupSel === 'wardrobe') return 'Worn clothes stay on you.';
+    return storeSide === 'bag' ? 'Nothing in your satchel matches.' : 'The apothecary drawers hold nothing that matches.';
+  };
   const paint = (): void => {
-    list.innerHTML = '';
+    grid.innerHTML = '';
     const ids = inView();
-    if (!ids.length) { const e = document.createElement('p'); e.className = 'dim shop-note'; e.textContent = storeSide === 'bag' ? 'Nothing in your bag matches.' : 'The chest holds nothing that matches.'; list.appendChild(e); return; }
+    if (!ids.length) { const e = document.createElement('p'); e.className = 'dim shop-note storage-empty'; e.textContent = emptyText(); grid.appendChild(e); return; }
     const count = ids.reduce((s, id) => s + (src()[id] ?? 0), 0);
-    const all = row(list, `<div><strong>Move everything in view</strong><div class="dim">${ids.length} kind${ids.length > 1 ? 's' : ''} · ${fmtT(count)} items → ${dest}</div></div>`);
-    rowBtn(all, `Move all → ${dest}`, () => {
+    const all = document.createElement('div'); all.className = 'storage-card storage-move-all';
+    all.innerHTML = `<span class="storage-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5 6.5 5h11L20 9.5v9.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19Z"/><path d="M4 9.5h16M12 9.5V20M9.5 13h5"/></svg></span><div class="storage-move-copy"><strong>Move everything in view</strong><span>${ids.length} kind${ids.length > 1 ? 's' : ''} · ${fmtT(count)} items → ${dest}</span></div><div class="storage-actions"></div>`;
+    const allBtn = document.createElement('button'); allBtn.className = 'eldritch-btn primary'; allBtn.textContent = `Move all → ${dest}`;
+    allBtn.addEventListener('click', () => {
       let moved = 0; for (const id of ids) moved += move(id, src()[id] ?? 0);
-      if (!moved && storeSide === 'bag') ui.toast('The chest is full.');
+      if (!moved && storeSide === 'bag') ui.toast('The trunk is full.');
       refresh();
-    }, true);
+    });
+    (all.querySelector('.storage-actions') as HTMLElement).appendChild(allBtn);
+    grid.appendChild(all);
     for (const id of ids) {
       const q = src()[id] ?? 0;
-      const c = row(list, `<div><span class="swatch" style="background:${ITEMS[id].color}"></span><strong>${nm(id)}</strong> ×${fmtT(q)}<div class="dim">${fmtT(unitPrice(id))}T each</div></div>`);
-      rowBtn(c, '1', () => { if (!move(id, 1) && storeSide === 'bag') ui.toast('The chest is full.'); refresh(); });
-      if (q > 10) rowBtn(c, '10', () => { move(id, 10); refresh(); });
-      if (q > 1) rowBtn(c, 'All', () => { if (!move(id, q) && storeSide === 'bag') ui.toast('The chest is full.'); refresh(); }, true);
+      const c = document.createElement('div'); c.className = 'storage-card'; c.dataset.id = id;
+      c.innerHTML = `<span class="storage-icon">${itemIconSvg(id, ITEMS[id], 42)}</span><span class="storage-qty">×${fmtT(q)}</span><div class="storage-name">${nm(id)}</div><div class="storage-val">${fmtT(unitPrice(id))}T each</div><div class="storage-actions"></div>`;
+      const acts = c.querySelector('.storage-actions') as HTMLElement;
+      const mk = (label: string, fn: () => void, primary = false): void => {
+        const b = document.createElement('button'); b.className = `eldritch-btn${primary ? ' primary' : ''}`; b.type = 'button'; b.textContent = label;
+        b.setAttribute('aria-label', `${label} ${nm(id)} → ${dest}`); b.addEventListener('click', fn); acts.appendChild(b);
+      };
+      mk('1', () => { if (!move(id, 1) && storeSide === 'bag') ui.toast('The trunk is full.'); refresh(); });
+      if (q > 10) mk('10', () => { move(id, 10); refresh(); });
+      if (q > 1) mk('All', () => { if (!move(id, q) && storeSide === 'bag') ui.toast('The trunk is full.'); refresh(); }, true);
+      grid.appendChild(c);
     }
   };
-  searchBox(root, storeQuery, (v) => { storeQuery = v; paint(); });
-  root.appendChild(list);
+  wrap.appendChild(grid);
   paint();
 }

@@ -68,6 +68,7 @@ import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuid
 import { renderExhibits } from './ui/exhibits';
 import { EXHIBITS, EXHIBIT_BY_ID, exhibitOf, ExhibitId } from './data/museum';
 import { PortraitOverlay } from './ui/portraitCanvas';
+import { itemIconSvg } from './ui/itemIcon';
 import { celestialNight, LESSONS, malakorGreeting, performanceOn, syncWisp, trackOn, FINISH_BY_ID, TRACKS, LESSONS_NAMES } from './data/roster';
 import { PIECE_BY_ID, pieceItemId } from './data/rosterItems';
 import { SEA_ALL_IDS } from './data/contentFauna';
@@ -150,13 +151,21 @@ root.innerHTML = `
     </div>
 
     <div class="dialogue-box" id="dialogue-box" style="display:none;">
-      <canvas class="portrait-frame" id="portrait-canvas" width="128" height="128"></canvas>
-      <div class="dialogue-body">
-        <div>
-          <div class="dialogue-speaker" id="dlg-speaker"></div>
-          <div class="dialogue-text" id="dlg-text"></div>
+      <svg class="dlg-flourish tl" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+      <svg class="dlg-flourish tr" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+      <svg class="dlg-flourish bl" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+      <svg class="dlg-flourish br" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+      <div class="dialogue-plaque">
+        <div class="dialogue-plaque-inner">
+          <canvas class="portrait-frame" id="portrait-canvas" width="128" height="128"></canvas>
+          <div class="dialogue-body">
+            <div>
+              <div class="dialogue-speaker" id="dlg-speaker"></div>
+              <div class="dialogue-text" id="dlg-text"></div>
+            </div>
+            <div class="dialogue-choices" id="dlg-choices"></div>
+          </div>
         </div>
-        <div class="dialogue-choices" id="dlg-choices"></div>
       </div>
     </div>
 
@@ -268,6 +277,7 @@ let activeDialogueNpcId: string | null = null;
 let dlgFullText = '';
 let dlgShownChars = 0;
 let dlgCharTimer = 0;
+let satchelSelectedId: string | null = null;
 
 // UI element handles
 const titleScreen = document.getElementById('title-screen')!;
@@ -1985,6 +1995,8 @@ function closeDialogue(): void {
 
 function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 'shop'): void {
   activeModal = kind;
+  const panel = modalBackdrop.querySelector('.modal-panel') as HTMLElement | null;
+  if (panel) { panel.dataset.modal = kind; panel.classList.remove('storage-panel'); }
   modalBackdrop.style.display = 'flex';
   modalContent.innerHTML = '';
   if (kind === 'ledger') { renderLedger(); return; }
@@ -1992,50 +2004,82 @@ function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 
   if (kind === 'gift') { renderGiftPicker(); return; }
 
   if (kind === 'inventory') {
-    modalTitle.textContent = 'Groundskeeper Satchel';
-    const wrow = document.createElement('div'); wrow.className = 'btn-row';
-    const wbtn = document.createElement('button'); wbtn.className = 'eldritch-btn primary'; wbtn.textContent = `Wardrobe (${Object.keys(state.inventory).filter((i) => ITEMS[i]?.wear).length})`;
+    modalTitle.textContent = 'Open Fisherman\'s Satchel';
+    const entries = Object.entries(state.inventory).filter(([id, qty]) => (qty ?? 0) > 0 && !!ITEMS[id]);
+    const total = entries.reduce((s, [, qty]) => s + qty, 0);
+    const wrap = document.createElement('div');
+    wrap.className = 'satchel-wrap';
+    const bar = document.createElement('div');
+    bar.className = 'satchel-bar';
+    bar.innerHTML = `<span class="satchel-count"><b>${entries.length}</b> pouch${entries.length === 1 ? '' : 'es'} · <b>${fmtT(total)}</b> thing${total === 1 ? '' : 's'} carried</span>`;
+    const wbtn = document.createElement('button');
+    wbtn.className = 'eldritch-btn satchel-wardrobe';
+    wbtn.textContent = `Wardrobe (${entries.filter(([i]) => ITEMS[i]?.wear).length})`;
     wbtn.addEventListener('click', () => { setShop('wardrobe'); openModal('shop'); });
-    wrow.appendChild(wbtn); modalContent.appendChild(wrow);
-    const entries = Object.entries(state.inventory);
+    bar.appendChild(wbtn);
+    wrap.appendChild(bar);
     if (entries.length === 0) {
-      modalContent.innerHTML = '<p>Your satchel is empty. Comb the beach, cast a line, or sweep a net.</p>';
+      const empty = document.createElement('p');
+      empty.className = 'satchel-empty';
+      empty.textContent = 'The satchel hangs open and empty. Comb the beach, cast a line, or sweep a net.';
+      wrap.appendChild(empty);
+      modalContent.appendChild(wrap);
       return;
     }
+    if (!satchelSelectedId || !entries.some(([id]) => id === satchelSelectedId)) satchelSelectedId = entries[0][0];
+    const layout = document.createElement('div');
+    layout.className = 'satchel-layout';
     const grid = document.createElement('div');
-    grid.className = 'grid-cards';
-    for (const [id, qty] of entries) {
+    grid.className = 'satchel-grid';
+    grid.setAttribute('role', 'listbox');
+    grid.setAttribute('aria-label', 'Satchel pouches');
+    const tag = document.createElement('aside');
+    tag.id = 'satchel-tag';
+    tag.className = 'satchel-tag';
+    tag.setAttribute('aria-live', 'polite');
+    layout.appendChild(grid);
+    layout.appendChild(tag);
+    wrap.appendChild(layout);
+    modalContent.appendChild(wrap);
+
+    const select = (id: string, bounce = false): void => {
+      satchelSelectedId = id;
+      grid.querySelectorAll<HTMLElement>('.satchel-pouch').forEach((el) => {
+        const on = el.dataset.id === id;
+        el.classList.toggle('sel', on);
+        el.setAttribute('aria-selected', on ? 'true' : 'false');
+        if (on && bounce) { el.classList.remove('bounce'); void el.offsetWidth; el.classList.add('bounce'); }
+      });
+      paintTag(id);
+    };
+
+    const paintTag = (id: string): void => {
       const def = ITEMS[id];
-      if (!def) continue;
-      const card = document.createElement('div');
-      card.className = 'card-tile';
-      card.innerHTML = `<div><strong>${def.name}</strong> ×${qty}<div style="opacity:0.8;margin-top:4px;">${def.description}</div></div>`;
-      const row = document.createElement('div');
-      row.className = 'btn-row';
-      if (def.placeable) {
-        const pb = document.createElement('button');
-        pb.className = 'eldritch-btn primary';
-        pb.textContent = 'Place';
-        pb.addEventListener('click', () => startPlacement(id));
-        row.appendChild(pb);
-      }
+      const qty = state.inventory[id] ?? 0;
+      if (!def || qty <= 0) return;
+      const stackTeeth = def.valueTeeth * qty;
+      tag.innerHTML = `<span class="tag-eyelet" aria-hidden="true"></span>` +
+        `<div class="tag-head"><span class="tag-icon">${itemIconSvg(id, def, 42)}</span><div class="tag-title"><strong>${def.name}</strong><span class="tag-sub">${def.rarity} · ×${fmtT(qty)} carried</span></div></div>` +
+        `<p class="tag-desc">${def.description}</p>` +
+        `<div class="tag-value"><span>Stack value</span><b>${fmtT(stackTeeth)}T${def.valuePearls ? ` · ${fmtT(def.valuePearls * qty)} Pearl${def.valuePearls * qty === 1 ? '' : 's'}` : ''}</b><em>${fmtT(def.valueTeeth)}T each</em></div>` +
+        `<div class="tag-actions"></div>`;
+      const actions = tag.querySelector('.tag-actions') as HTMLElement;
+      const add = (label: string, fn: () => void, primary = false, disabled = false): HTMLButtonElement => {
+        const b = document.createElement('button');
+        b.className = `eldritch-btn${primary ? ' primary' : ''}`;
+        b.textContent = label;
+        b.disabled = disabled;
+        b.addEventListener('click', fn);
+        actions.appendChild(b);
+        return b;
+      };
+      if (def.placeable) add('Place', () => startPlacement(id), true);
       if (def.rodTier !== undefined) {
-        const rb = document.createElement('button');
         const tier = def.rodTier;
-        rb.className = 'eldritch-btn primary';
-        rb.textContent = state.rodTier === tier ? 'Equipped' : 'Equip';
-        rb.disabled = state.rodTier === tier;
-        rb.addEventListener('click', () => { equipRod(tier); openModal('inventory'); });
-        row.appendChild(rb);
-        card.appendChild(row);
-        grid.appendChild(card);
-        continue;
+        add(state.rodTier === tier ? 'Equipped' : 'Equip', () => { equipRod(tier); openModal('inventory'); }, true, state.rodTier === tier);
       }
       if (def.use) {
-        const ub = document.createElement('button');
-        ub.className = 'eldritch-btn primary';
-        ub.textContent = 'Use';
-        ub.addEventListener('click', () => {
+        add('Use', () => {
           if (!removeItem(state, id, 1)) return;
           state.sanity = Math.max(0, Math.min(100, state.sanity + (def.use!.sanity ?? 0)));
           state.dread = Math.max(0, Math.min(100, state.dread + (def.use!.dread ?? 0)));
@@ -2044,43 +2088,43 @@ function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 
           showToast(`Used ${def.name}.`);
           saveState(state);
           openModal('inventory');
-        });
-        row.appendChild(ub);
+        }, true);
       }
       if (def.wear) {
-        const wb = document.createElement('button'); wb.className = 'eldritch-btn primary';
-        wb.textContent = state.roster.worn[def.wear.slot] === id ? 'Take off' : 'Wear';
-        wb.addEventListener('click', () => { toggleWear(state, id); saveState(state); openModal('inventory'); });
-        row.appendChild(wb);
+        add(state.roster.worn[def.wear.slot] === id ? 'Take off' : 'Wear', () => { toggleWear(state, id); saveState(state); openModal('inventory'); }, true);
       }
       if (def.bait) {
-        const bb = document.createElement('button'); bb.className = 'eldritch-btn primary'; bb.textContent = 'Load bait';
-        bb.addEventListener('click', () => { loadBait(state, id, rosterUi); openModal('inventory'); });
-        row.appendChild(bb);
+        add('Load bait', () => { loadBait(state, id, rosterUi); openModal('inventory'); }, true);
       }
       if (/^piece_[a-z]+(_fake)?$/.test(id)) {
-        const ib = document.createElement('button'); ib.className = 'eldritch-btn'; ib.textContent = 'Inspect';
-        ib.addEventListener('click', () => { closeModalKeep(); openInspectOwned(id, rosterUi); openModal('shop'); });
-        row.appendChild(ib);
+        add('Inspect', () => { closeModalKeep(); openInspectOwned(id, rosterUi); openModal('shop'); });
       }
-      if (def.category === 'tool') { card.appendChild(row); grid.appendChild(card); continue; }
-      const sb = document.createElement('button');
-      sb.className = 'eldritch-btn';
-      sb.textContent = `Tithe (+${fmtT(def.valueTeeth)}T)`;
-      sb.addEventListener('click', () => {
-        if (removeItem(state, id, 1)) {
-          state.teeth += def.valueTeeth;
-          state.pearls += def.valuePearls;
-          soundEngine.playSfx('pickup');
-          saveState(state);
-          openModal('inventory');
-        }
-      });
-      row.appendChild(sb);
-      card.appendChild(row);
-      grid.appendChild(card);
+      if (def.category !== 'tool') {
+        add(`Tithe (+${fmtT(def.valueTeeth)}T)`, () => {
+          if (removeItem(state, id, 1)) {
+            state.teeth += def.valueTeeth;
+            state.pearls += def.valuePearls;
+            soundEngine.playSfx('pickup');
+            saveState(state);
+            openModal('inventory');
+          }
+        });
+      }
+    };
+
+    for (const [id, qty] of entries) {
+      const def = ITEMS[id];
+      const pouch = document.createElement('button');
+      pouch.type = 'button';
+      pouch.className = 'satchel-pouch';
+      pouch.dataset.id = id;
+      pouch.setAttribute('role', 'option');
+      pouch.title = `${def.name} ×${qty}`;
+      pouch.innerHTML = `<span class="pouch-icon">${itemIconSvg(id, def, 46)}</span><span class="pouch-qty">×${fmtT(qty)}</span><span class="pouch-name">${def.name}</span>`;
+      pouch.addEventListener('click', () => select(id, true));
+      grid.appendChild(pouch);
     }
-    modalContent.appendChild(grid);
+    select(satchelSelectedId, false);
     return;
   }
 

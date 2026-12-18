@@ -1,3 +1,19 @@
+/* Pass 18: bundled UI typography. Fraunces (display / titles / name ribbons) + Nunito (body / dialogue / numbers).
+   Both are OFL variable fonts stored locally in public/fonts so the game never waits on a third-party font host. */
+@font-face {
+  font-family: 'Fraunces';
+  src: url('/fonts/fraunces-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Nunito';
+  src: url('/fonts/nunito-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
 :root {
   --bone: #d8cfb8;
   --charcoal: #181a1c;
@@ -5,6 +21,8 @@
   --rust: #7a3b2a;
   --ochre: #9e8647;
   --panel-bg: rgba(20, 22, 24, 0.92);
+  --font-display: 'Fraunces', 'Palatino Linotype', 'Book Antiqua', Georgia, 'Times New Roman', serif;
+  --font-body: 'Nunito', 'Segoe UI', system-ui, -apple-system, sans-serif;
 }
 
 * {
@@ -23,7 +41,8 @@ body,
   overflow: hidden;
   background: var(--void);
   color: var(--bone);
-  font-family: 'Georgia', 'Times New Roman', serif;
+  font-family: var(--font-body);
+  font-weight: 500;
 }
 
 .game-shell {
