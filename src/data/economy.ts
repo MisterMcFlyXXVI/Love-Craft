@@ -6,7 +6,7 @@ import type { ItemDef } from '../types';
  *
  *  - `rescaleItemValues()` re-prices every catalogue item by category / rarity into ACNH-like bands (see BANDS).
  *  - `shopPrice(old)` converts a legacy shop price / reward / cost (x24, rounded to a "nice" number).
- *  - Milestone costs (Cottage, Manor, Incline, Grotto seal, blueprints) are set directly in `COSTS`.
+ *  - Milestone costs (Cottage, Manor, Grotto seal, blueprints) are set directly in `COSTS`.
  *  - Saves older than v10 have their Teeth balance multiplied by `TEETH_MIGRATION_X` on load (see gameState.loadState).
  */
 export const START_TEETH = 500;
@@ -22,7 +22,6 @@ export const TEETH_MIGRATION_X = 100;
 export const COSTS = {
   cottage: 98_000,
   manor: 248_000,
-  incline: 48_000,
   grottoSeal: 150_000,
   bpVault: 2_500,
   bpWhisperNet: 5_500,

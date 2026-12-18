@@ -32,7 +32,7 @@ export function normalizeUnlocks(raw: unknown, legacyDefault: boolean): UnlockSa
 }
 
 /** The slice of the save the gates read (kept narrow so `isVisitorHere` and the renderer can pass partial states). */
-export type GateState = Partial<Pick<SaveState, 'unlocks' | 'donations' | 'manorTier' | 'bridgeUnlocked' | 'inclineUnlocked' | 'devotion' | 'records' | 'nodeDay'>>;
+export type GateState = Partial<Pick<SaveState, 'unlocks' | 'donations' | 'manorTier' | 'bridgeUnlocked' | 'devotion' | 'records' | 'nodeDay'>>;
 
 export const RELIQUARY_FIELD_AT = 5;    // unique donations that establish the field post
 export const RELIQUARY_BUILDING_AT = 15; // total donations that raise the building
@@ -60,7 +60,7 @@ export function plotBuilt(s: GateState, id: PlotId): boolean {
   const c = clearedCount(s);
   if (c < PLOT_CLEARED[id]) return false;
   switch (id) {
-    case 'home_keziah': return !!s.bridgeUnlocked || !!s.inclineUnlocked || (s.devotion ?? 0) >= 30;
+    case 'home_keziah': return !!s.bridgeUnlocked || (s.devotion ?? 0) >= 30;
     case 'home_lavinia': return (s.manorTier ?? 0) >= 1;
     default: return true;
   }
@@ -103,7 +103,7 @@ export function visitorUnlocked(s: GateState, id: string): boolean {
 /** Short, player-facing text for each gate (Ledger + toasts). */
 export const GATE_HINT: Record<string, string> = {
   gideon: "Moves into the restored Lodging once the Sanctum is a Cottage and 20 patches are cleared.",
-  vespera: 'Takes the Lookout once 16 patches are cleared and your Devotion reaches 30 (or you cross the bridge or incline).',
+  vespera: 'Takes the Lookout once 16 patches are cleared and your Devotion reaches 30 (or you repair the bridge).',
   barnaby: "Moves into the restored Cottage once you have cleared 8 patches of overgrowth.",
   mordecai: 'Pitches a field table once you have cleared 4 patches of overgrowth.',
   pip_pym: "Open the store: clear 12 patches of overgrowth so Wilbur & Whate can unpack.",

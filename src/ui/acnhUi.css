@@ -36,12 +36,12 @@
 .tool-wheel { position: relative; width: min(78vmin, 340px); height: min(78vmin, 340px); transform: scale(0.35) rotate(-28deg); opacity: 0; transition: transform 0.2s cubic-bezier(0.2, 1.4, 0.4, 1), opacity 0.14s; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.7)); }
 .tool-wheel.open { transform: none; opacity: 1; }
 .tool-wheel svg { width: 100%; height: 100%; overflow: visible; }
-.tool-wheel .wedge path { fill: #243035; stroke: var(--acc); stroke-width: 1.4; stroke-dasharray: 3 2; cursor: pointer; transition: fill 0.12s; }
+.tool-wheel .wedge > path { fill: #243035; stroke: var(--acc); stroke-width: 1.4; stroke-dasharray: 3 2; cursor: pointer; transition: fill 0.12s; }
 .tool-wheel .wedge { color: var(--paper); cursor: pointer; }
 .tool-wheel .wedge text { font: 700 7px Georgia, serif; fill: #a8b5ad; pointer-events: none; }
 .tool-wheel .wedge .ico { pointer-events: none; }
-.tool-wheel .wedge.hi path { fill: #3a4a44; }
-.tool-wheel .wedge.active path { fill: #5b4d27; stroke-dasharray: none; stroke-width: 2.2; }
+.tool-wheel .wedge.hi > path { fill: #3a4a44; }
+.tool-wheel .wedge.active > path { fill: #5b4d27; stroke-dasharray: none; stroke-width: 2.2; }
 .tool-wheel .wedge.active { color: #fff3cf; }
 .tool-wheel .wedge.passive { opacity: 0.7; }
 .tool-wheel .hub { fill: var(--paper); stroke: #8a7a4a; stroke-width: 2; }
@@ -104,11 +104,12 @@ button.eldritch-btn.primary { background: linear-gradient(180deg, #6d3a27, #3b1c
 
 /* Pass 13 fixes: legible dim text on bone ribbons; passive (carried) wedges read clearly */
 .dialogue-speaker .dim, .dialogue-speaker span, .modal-header h2 .dim { color: #6b5a2c !important; opacity: 1 !important; font-size: 0.66em; font-weight: 400; }
-.tool-wheel .wedge.passive { opacity: 1; color: #bfe0d2; }
-.tool-wheel .wedge.passive path { fill: #1f3330; stroke: var(--verd); stroke-dasharray: 1 3; }
-.tool-wheel .wedge.passive.hi path { fill: #2f4a44; }
-.tool-wheel .wedge.passive .ico { stroke-width: 2.3; }
-.tool-wheel .wedge.passive.hi { color: #f3fff8; }
+.tool-wheel .wedge.passive { opacity: 1; color: #e6fff4; }
+.tool-wheel .wedge.passive > path { fill: #2b4d47; stroke: #8fd6bd; stroke-width: 1.2; stroke-dasharray: 3 2; }
+.tool-wheel .wedge.passive.hi > path { fill: #3d6a61; }
+.tool-wheel .wedge.passive .ico { stroke-width: 2.6; }
+.tool-wheel .wedge.passive text { fill: #bfeedd; }
+.tool-wheel .wedge.passive.hi { color: #ffffff; }
 
 /* ---- Pass 1: save reset / restore / export notice and persistent write-error warning ---- */
 .save-notice-backdrop {
@@ -140,3 +141,14 @@ button.eldritch-btn.primary { background: linear-gradient(180deg, #6d3a27, #3b1c
 
 /* Pass 14: &overview hides every overlay so the whole map can be photographed */
 body.no-hud .game-shell > *:not(.viewport-canvas) { display: none !important; }
+
+/* Character reset pass: the dialogue never runs off the top of a short screen (speaker + text stay visible, choices scroll) */
+.dialogue-box { max-height: calc(100dvh - 64px); overflow-y: auto; overscroll-behavior: contain; }
+.portrait-frame { image-rendering: pixelated; border-radius: 10px; }
+@media (max-height: 520px) and (orientation: landscape) {
+  .dialogue-box { bottom: 40px; max-height: calc(100dvh - 50px); padding: 6px 8px; gap: 8px; }
+  .portrait-frame { width: 58px; height: 58px; }
+  .dialogue-text { min-height: 0; font-size: 0.74rem; line-height: 1.3; }
+  .dialogue-choices { gap: 4px; }
+  .dialogue-choices button { padding: 3px 8px; font-size: 0.68rem; }
+}

@@ -7,10 +7,11 @@ crafting, fishing, Reliquary, tithes, Web Audio, touch controls) is renderer-agn
 
 ## Stack and commands
 - TypeScript + Vite + **Three.js r186** (`three`, `@types/three`). Game state/types live in `src/state`, `src/types.ts`.
-- `npm run dev` · `npm run typecheck` · `npm run build` (typecheck + vite build).
-- `npm run bake:models`: headless Blender -> `public/models/*.glb` (CI does this automatically on push).
-- `npm run verify:3d -- --dread 0,50,100`: headless WebGL screenshots of the real game (autostarted) into `verify_shots/` (git-ignored).
-  `npm run verify:models`: same for the dev model gallery.
+- `npm run dev` · `npm test` · `npm run typecheck` · `npm run build` (typecheck + vite build).
+- `npm run bake:models`: headless Blender -> `public/models/*.glb` (CI does this automatically on push to `scripts/bpy/**`, `scripts/recipes/**` or `src/render3d/recipes/**`).
+- `npm run verify:3d`: headless WebGL screenshots of the real game (autostarted at `minute=810&freeze=1`) into `verify_shots/` (git-ignored), defaulting to Dread 0, 50 and 100 at 390x844 and 480x320 with touch emulation. It also runs the character close-up pass and writes `verify_shots/chars/` (sheets and 4-angle turnaround sheets). Flags: `--dread 0,50,100`, `--no-chars`, `--chars-only`, `--page`, `--url`, `--out`.
+  `npm run verify:models`: same for the dev model gallery (`models.html`); `--page "models.html?source=procedural"` renders the procedural fallbacks.
+- CI: `.github/workflows/verify.yml` runs `npm test`, `npm run typecheck`, `npm run build` and `npm run verify:3d` on code, UI, state, test and script changes. `.github/workflows/bake-models.yml` bakes and validates GLBs on baker/recipe changes, then renders the model gallery.
 - Game debug URL hooks: `/?autostart=1&dread=50&minute=1140&x=16.5&y=14.5&loc=sanctum|reliquary&donate=codling,...&tier=2`.
 - Pass-1 hooks: `&season=spring|summer|autumn|winter` `&rod=0..2` `&caught=id,id` `&guide=fish|bugs` `&debug=1` (shows the season button; `T` also advances a season)
   `&fishdemo=shadows|float|nibble|bite|catch[&fish=id]` stages fishing visuals without waiting for a bite.
@@ -31,19 +32,23 @@ camera, high-poly), this file wins.**
   bend in *view space* (`mvPosition.y -= uCurve * (depth - uCenter)^2`, default `uCurve ~ 0.0085` at the 36 degree pitch, `uCenter` = camera
   distance to the player), so the crest of the log is always under the player and the world falls away around them.
   Implemented in `src/render3d/gcShader.ts` (`applyGcShader`); `projectBent()` is its CPU twin (nameplates, tile picking).
-- **Every material in the world uses it**, including ground, water, blob shadows, decals and the stencil puddles.
+- **Every material in the world uses it**, including ground, water, blob shadows and decals. Puddles and tidepools are plain wet decals: the water has **no mirror/stencil reflections** (only the Sanctum mirror eyes use the render-history buffer).
   Ground/water must be tessellated (~1 vertex per tile) or they will not bend. DOM labels use `projectBent`.
 
 ### 2. Textures & Filtering
 - Painted pixel-art textures at exactly **64x64 or 128x128**: clover grass, hexagonal cobblestone plazas, weathered timber
-  planks, corrugated roofs, wide-eyed chibi villager faces.
+  planks, corrugated roofs, and the character **face/expression atlases** (`charHeads.ts`, 128px = four 64px expression cells).
 - **`THREE.NearestFilter` for both mag and min filter, mipmaps off** (`gcTexture()` in `src/render3d/gcMaterial.ts`).
   Texels must look authentically GameCube, never blurry. No `LinearFilter`, no normal/roughness/metalness maps, nothing
   larger than 128px.
 
 ### 3. Geometry & Lighting
-- Chunky **low-poly faceted `.glb` meshes** with **baked vertex ambient occlusion** and vertex colours (no UVs/textures
-  on props). Flat shaded. Triangle budgets are enforced in `scripts/bpy/bake_eldritch_props.py`.
+- Chunky **low-poly faceted `.glb` meshes** with **baked vertex ambient occlusion** (linear `FLOAT_COLOR`) and vertex colours (no UVs/textures
+  on props, buildings, terrain, cliffs, trees or character bodies). Flat shaded. Triangle budgets are enforced in `scripts/bpy/bake_eldritch_props.py`.
+- **Characters are the one exception** (two classes, keep them apart): heads are smooth-shaded runtime meshes (`charHeads.ts`), and the face is a
+  crisp 64/128px `NearestFilter` expression atlas (`gcTexture`) on a thin shell hugging the skull. **Never model eyes, brows, cheeks or mouths as
+  geometry** (that is what made the old poly-cage faces with protruding slabs). Bodies/dress keep vertex colours but get `smoothNormals()`.
+  The baker's `FACE_TEXTURED` set is the only place a baked GLB may carry `TEXCOORD_0` + one Nearest-sampled atlas (empty today: faces are never baked).
 - **Warm directional sunlight + lantern pools** (`MeshLambertMaterial`, one `DirectionalLight` + `HemisphereLight`, a few
   warm point lights). No PBR, no real-time shadow maps, no bloom/SSAO.
 - **Soft circular blob shadows** (`makeBlobShadow`) under every character and tree.
@@ -53,25 +58,26 @@ camera, high-poly), this file wins.**
 ### 4. Lovecraftian Twist (driven by Dread, `state.dread / 100` -> `uDread`)
 - **Low Dread = pure charm**: saturated, tactile GameCube diorama. Nothing may look wrong at Dread 0.
 - **Rising Dread**: progressively warp the rolling-log curvature (tighter radius + slow roll/ripple); desaturate and shift
-  vertex colours toward **sickly ochre and bone**; **open eyes on tree bark and roofs**; make **puddle/water reflections
-  lag** behind the player.
+  vertex colours toward **sickly ochre and bone**; **open eyes on tree bark and roofs**; darken and chop the water and push
+  the oil-slick iridescence (`uChop`, `uOil`). Do not add mirror reflections to puddles or water.
 - Do it with uniforms (`gcUniforms`, `setGcLook()`), never by recompiling materials or swapping asset sets. Base models
   stay cheerful; the horror is applied at runtime.
 
 ## Asset pipeline
 Source of truth is code: `scripts/bpy/bake_eldritch_props.py` builds `cottage`, `reliquary`, `villager`, `pine_tree`,
 `altar`, `dock` plus the Pass-2 placeables `totem`, `brazier`, `bench`, `gravestone`, `specimen_jar`, `archway` and the Pass-16 hero props (`lighthouse`, `workbench`, `sea_stack`, `ruin_arch`, `cairn`, `wreck`, `pole_rack`, `trophy_plinth`, `gramophone`) and the Visual-Pass-1 cult props (`tithe_shrine`, `ritual_lantern`, `sigil_stone`) -> `public/models/*.glb`.
-New props are authored in Three space via the `TK` adapter in the baker (numbers match `proceduralModels.ts` line for line). `pip install bpy` runs the baker locally: `python scripts/bpy/bake_eldritch_props.py [-- name]`. `.github/workflows/bake-models.yml` bakes on push to `scripts/bpy/**`, validates
-(COLOR_0 present, no UVs/textures, tri budget), commits the GLBs, then runs a headless render job.
+New props are authored in Three space via the `TK` adapter in the baker (numbers match `proceduralModels.ts` line for line). `pip install bpy` runs the baker locally: `python scripts/bpy/bake_eldritch_props.py [-- name]`. `.github/workflows/bake-models.yml` bakes on push to `scripts/bpy/**`, `scripts/recipes/**` and `src/render3d/recipes/**`, validates
+(COLOR_0 present, no UVs/textures except names in `FACE_TEXTURED`, which is empty today because faces are runtime-only, plus the triangle budget), commits the GLBs, then runs a headless render job.
 `src/render3d/models.ts` `loadModel()` loads the GLB and **falls back to the procedural mesh in
 `src/render3d/proceduralModels.ts`** if it is missing or broken. Keep each Blender model and its procedural twin in sync
 (same palette keys and proportions). Units: 1 = one tile, origin at footprint centre on the ground.
 
 ## Verification (mandatory for visual work)
 Typecheck is not enough. Before pushing any renderer/shader/model/lighting change:
-1. `npm run typecheck`
-2. `node scripts/verify_3d.mjs --page models.html --dread 0,50,100` (or `--page` the real scene)
-3. **Open the PNGs in `verify_shots/` and look at them** (checklist in `webgl-visual-gate`), at both 390x844 and 480x320.
+1. `npm test`, `npm run typecheck` and `npm run build`
+2. `npm run verify:3d` (Dread 0, 50, 100 at 390x844 and 480x320, touch enabled; includes the Pass 1 recovery UI checks and the character close-up pass). Run `npm run verify:models` when a `.glb` or baker/recipe script changes.
+3. **Open the PNGs in `verify_shots/` and look at them** (checklist in `webgl-visual-gate`), at both 390x844 and 480x320, including the Pass 1 recovery shots.
+4. **Character close-ups are mandatory**: `npm run verify:3d` writes `verify_shots/chars/` with labelled contact sheets (`chars/sheet-*.png`) and 4-angle turnaround sheets (`chars/turn-*.png`) per Dread x viewport. Open every sheet before committing or pushing anything that touches characters, dress, poses, wearables or lighting near them.
 The game sets `window.__GC_READY__` after its first in-game 3D frame and honours `?autostart=1&dread=N` (see Stack).
 Also check short landscape (480x320): the HUD has a compact media query so the 3D world stays visible.
 
@@ -95,9 +101,8 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - Hooks: `&give=id:n,...` `&props=id@tx.ty.rot;...` `&place=id&rot=n` `&craft=tools|outdoor|sanctum|trophies[&craftnow=1]` `&sit=1`.
 
 ## Tools & land expansion (Pass 3)
-- World is **88x64** since Pass 14 (was 64x46; `src/data/worldMap.ts`: `WORLD_W/H`, sectors, landmarks, ladder spots, harvest `NODES`, `carveSectors`). The original island keeps its coordinates
-  (x0..35,y0..27); new land lies east/south. New tile kind `channel` (tidal gap, never walkable, fishable water). Terraces use `PENINSULA_ELEV` / `tileElev` / `tileHeight`
-  (`TERRACE_H = 1`); **walking between elevations is blocked** (`canStep`), only the Ladder at a `LADDER_SPOTS` entry changes level. `canPlaceProp` requires the player's elevation.
+- World is **92x68** since Pass 15 (`src/data/worldMap.ts`: `WORLD_W/H`, `buildIsland`, `SECTORS`/`sectorAt`, `LAYOUT`, `LADDER_SPOTS`, `RAMPS`, harvest `NODES`, `GROVES`; see Pass 15). `channel` tiles are fresh/tidal water (never walkable, fishable). Terraces use `PENINSULA_ELEV` / `tileElev` / `tileHeight`
+  (`TERRACE_H = 1.35`); **walking between elevations is blocked** (`canStep`), only a ladder or the Stairs (`RAMPS`) join tiers. `canPlaceProp` requires the player's elevation.
 - Traversal (`src/state/traversal.ts` `planTraverse`, animated in `main.ts` `updateTraverse`, drawn via `RenderContext.playerH/traverse`): **Vaulting Pole** crosses 1-3 channel tiles
   (teal pennant signs), **Portable Ladder** climbs bracketed terrace faces (brass hooks always drawn, ladder mesh appears once owned). Both are passive inventory tools: E/Space/ACT
   when facing a valid crossing; the HUD context prompt tells you what is missing. Particles: `traverseFx.ts` (`world.burst(kind,...)`).
@@ -131,6 +136,7 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - **Abyss fishing**: `FishZone 'abyss'`; `FishSim` now holds a water *arena* (`PEN`/`GROT`, `env.arena`) and swaps shadows on location change. 7 new species in `fishCatalog.ts` (4 real, 3 horrors incl. The Sleeper Below, minDread 60), models in `fishModels.ts`.
 - **Reliquary**: `data/museum.ts` (3 exhibits: Grand Coastal Tank, Abyssal Tank, North Gallery; `exhibitOf`, `plaqueFor`, `TANK_RECT`) + `render3d/museumExhibits.ts` (`MuseumExhibits`: big glass tanks, schooling/bottom/eel/horror animation,
   heartbeat + pulsing eyes + tendril chains, critter wall cases, relic pedestals; sours as horrors accumulate). UI: Museum modal tabs Donate / Exhibits (`ui/exhibits.ts`) / Fish / Critters / Relics. E beside an exhibit opens its plaques.
+  Display space is capped at **40 of 193 entries** (16 coastal + 14 abyss + 10 gallery, `EXHIBIT_DISPLAY_CAP`). Donations past an exhibit's cap stay preserved and are labelled **`In storage`** (`exhibitDisplayStatus`), never `On display`; progress still counts the full roster.
 - Saves are **v6** (`grottoVisits`; v1-v5 migrate). Hooks: `&loc=grotto` (auto-unseals) `&exhibit=coastal|abyss|gallery` `&guide=relics`, plus `&donate=` / `&give=` to stock tanks and bags.
 
 ## Special NPC roster (Pass 6)
@@ -197,7 +203,7 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 
 ## Economy, selling, storage & orchard (Pass 11)
 - **Save v10.** Teeth are Bell-scaled (ACNH). Old balances are multiplied once by `TEETH_MIGRATION_X = 100` in `loadState` (v<10 only; tiers/blueprints already bought are kept). New games start with `START_TEETH = 500`.
-  `src/data/economy.ts` holds `COSTS` (cottage 98,000 / manor 248,000 / incline 48,000 / Grotto seal 150,000 / blueprints 2,500-8,000 / tithe 2,000 / gramophone 2,400 / sapling 400), `fmtT` (comma format, use it for every Teeth display),
+  `src/data/economy.ts` holds `COSTS` (cottage 98,000 / manor 248,000 / Grotto seal 150,000 / blueprints 2,500-8,000 / tithe 2,000 / gramophone 2,400 / sapling 400), `fmtT` (comma format, use it for every Teeth display),
   `nice`/`shopPrice` (old price x24, rounded), `rescaleBaseValues` (forage 50-150, common fish/critters 150-400, uncommon 600-1,800, eldritch/abyssal 2,500-15,000, relics 400-4,000) and `rescaleCraftedValues`, both run in `catalog.ts` before/after `buildTrophies`.
   Vex/Orin keep 1.5x and Quillon 2x on the new base values; shop prices are derived from `valueTeeth` so buying never beats selling back.
 - **Sell counter**: Pip & Pym's shop has Buy | Sell Items tabs (`ui/storageUi.ts` `renderSellCounter`: category chips, search, sort, Sell 1 / Sell stack / Sell all in view, "Sold ...: +N Teeth" readout, `'coin'` sfx). Tools, worn garments and `piece_*` art are never sellable. The Bag Tithe still works.
@@ -210,7 +216,7 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 ## Organic forms, new cast & staggered unlocks (Pass 12)
 - **Save v11** adds `unlocks {legacy, sold, clothesBought, seen}` (`src/data/unlocks.ts`). Saves from before v11 get `legacy: true` (every gate open, no toasts); new games are gated. Gates are pure functions of the save:
   `reliquaryStage` (0 tent/field table, 1 field post at 5 unique donations, 2 permanent building at 15), `pipFull` (sold 2,500 Teeth or manor tier I; before that the shop is a small staples-and-saplings stall), `atelierBuilt`
-  (tier I + 5 garments bought; the Stitch-Sisters then keep a daily plot at `ATELIER_POS`), `npcUnlocked`/`visitorUnlocked` (Lavinia needs tier I, Keziah devotion 30 or bridge/incline; visitors per `visitorUnlocked`). `npcHome` / `TENT_SPOT`: Armitage works outdoors at the tent until stage 2.
+  (tier I + 5 garments bought; the Stitch-Sisters then keep a daily plot at `ATELIER_POS`), `npcUnlocked`/`visitorUnlocked` (Lavinia needs tier I, Keziah devotion 30 or the repaired bridge; visitors per `visitorUnlocked`). `npcHome` / `TENT_SPOT`: Armitage works outdoors at the tent until stage 2.
   `newMilestones` toasts each unlock once. Hooks: `&unlock=all|reliquary1|reliquary2|pip|atelier`.
 - **Cast renamed, ids unchanged** (so saves need no id migration): Obediah Marsh (malakor), Curator Armitage (mordecai), Zadok (barnaby), Keziah (vespera), Lavinia (gideon); visitors Pickman (quillon), Johansen (marrow), Kuranes (lamplighter),
   Wilbur & Whate (pip_pym), Asenath & Waite (maren_selene), Delapore (salt_draper), Tillinghast (vex), Wilcox (orin), Hollow Wisp. Hook/URL ids are still the old ones.
@@ -228,15 +234,13 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - **UI skin** (`ui/acnhUi.css`, loaded after `style.css`): slate frame + stitched seam, bone ribbon titles, folder tabs, striped-badge cards, pill buttons; accent colour shifts with `--dread` (set by `main.ts` from `state.dread`).
 
 ## Fresh frontier: organic map, plots & overgrowth (Pass 14)
-- **Map 88x64** (`worldMap.ts`): the original island keeps its gameplay coordinates (corners/coasts bitten into bays) and all shoals are noisy superellipse blobs (`blobTest/island`, deterministic `vn` value noise), not rectangles.
-  New land: **Brinegrove Marches** (x52..85,y9..40: a spit west of a winding tidal **river** `riverX(y)` and orchard land east; free plank bridge at `BRIDGE_ROWS`; a second channel `westX` keeps Grotto Shoal a Vaulting-Pole crossing) and the hidden **Secret Shore** (x60..86,y43..59, behind a 2-tile inlet, vault signs at (73,40)/(73,43), a lagoon and two cliff headlands).
-  Bluffs are curved terraces (T1/T2 blobs, circular flagstone floors); a **waterfall** spills from the T1 lip into the river head (`WATERFALL`, `frontier.ts`). The grotto mouth sits in a cliff arc.
-  Order in `carveSectors`: bays -> blobs -> terraces -> **guarantee pass** (every NODE/landmark/ladder/crossing end is forced onto correct ground+elevation) -> river/channels -> paths (`wander`) -> **straits pass** (deep water hugging land becomes a shallow rim; where two different land masses face each other the rim cells become `channel`, so no wading shortcuts) -> overgrowth. Check connectivity with a BFS (every sector should be its own component except via vault/ladder/bridge).
+## Fresh frontier: plots, overgrowth & groves (Pass 14; map replaced in Pass 15)
+- **Pass 14's 88x64 frontier map was replaced by the 92x68 island in Pass 15.** `carveSectors`, `riverX`, `BRIDGE_ROWS`, `WATERFALL` and the old land layout no longer exist; what remains from Pass 14 is the plot/overgrowth/grove system and the save v12 migration below.
 - **Plots** (`PLOT_SITES`): Town Hall (27..29,8..9, Obediah's `OVERLOOK` post), Wilbur & Whate's store, Zadok / Keziah / Lavinia homes. Fresh games start as overgrown ruins; `plotBuilt()` (`data/unlocks.ts`) restores them from `clearedCount()` (weeds/branch piles/boulders cleared by hand: 6 hall, 8 Zadok, 12 store, 16 Keziah + devotion/crossing, 20 Lavinia + tier I). Armitage appears at 4 cleared, Asenath & Waite at 10. A built plot is solid in `isTileWalkable`. Villagers stand at their plot (`homeTile`); only Obediah is present on day 1. Reliquary / Atelier sites are unchanged.
 - **Overgrowth nodes** (`weed|branch|boulder`, generated in `generateOvergrowth`, permanent once cleared, `nodeDay` only, boulders block until heaved 3x) + static **scenery** (flowers, spore patches, reeds, stepping stones, driftwood fences, lantern posts). Both draw as ONE merged mesh each (`render3d/frontier.ts`; the overgrowth mesh re-merges only when something is cleared). E near a ruin shows what restores it.
 - **Orchard groves**: `GROVES` x `GROVE_OFFS` wild mature trees (Brine-Plum, Pale Fig, Lantern-Spore, Veil-Pomegranate) seeded once via `unlocks.groves`; wild trees do not count toward `MAX_TREES`.
 - **Save v12** (`unlocks.groves`). v11 games keep what they met (`clearNearest` 12 or 20 patches). v10 and older stay `legacy` (all plots built). A player saved in what is now sea is moved to the nearest dry tile (`rescuePlayer`).
-- Hooks: `&clear=N` (clear the N patches nearest the Town Hall), `&overview=N` now hides the whole HUD (`body.no-hud`) and centres on the map; use `&overview=118&x=44&y=32` for the whole 88x64 map.
+- Hooks: `&clear=N` (clear the N patches nearest the Town Hall), `&overview=N` hides the whole HUD (`body.no-hud`) and centres on the map; use `&overview=124&x=46&y=34` for the whole 92x68 map.
 
 ## Island map rework (Pass 15)
 - **The Pass 3/14 map is gone.** `worldMap.ts` now generates one organic **92x68** island from superellipse lobes, bays, curved tier boundaries and river polylines (`buildIsland`; old `carveSectors`, `WATERFALL`, `riverX`, `BRIDGE_ROWS` removed).
@@ -252,7 +256,7 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   **No wading**: shallows, rivers and ponds are never walkable. Rounded (cut) land corners are water too: `cornerCuts`/`inCutCorner` in `gameState.ts` are shared by `terrain.ts` and movement,
   which also probes a 0.32-tile body radius so the avatar never hangs over water. `pruneUnreachable` drops nodes in cut-off pockets and exports `REACH` (pickups spawn only on reachable tiles).
 - Terrain (`terrain.ts`): cliff walls down to the lower ground/water, chamfered convex corners and filled concave corners (also on the shallow rim), stepped stone stairs, raised fresh-water mesh, broken vs repaired bridge.
-- **Save v13**: older saves are reset (`MAP_REWORK_VERSION`, toast on load). Hooks: `&trav=ladder|vault&travat=<index|crossingId>&travrev=1&travp=0..1`; whole map: `&overview=124&x=46&y=34`.
+- **Save v13 & reset recovery**: saves older than v13 (`MAP_REWORK_VERSION`) or unreadable saves reset to a fresh game, after the raw save is first copied unchanged to `SAVE_BACKUP_KEY` (`drowned_hollow_save_backup_v1`). The reset notice (`#save-notice`, `saveResetNotice`) offers **Export backup**, **Restore to slot** (`restoreSaveBackup`; never deletes the raw backup) and **Continue fresh**; the title **Continue** button is hidden after a reset. If backup storage fails, the notice shows that error and tells the player to export. Failed saves, backups or restores surface the persistent `#save-warning` (and a toast), and save again clears it. Hooks: `&trav=ladder|vault&travat=<index|crossingId>&travrev=1&travp=0..1`; whole map: `&overview=124&x=46&y=34`.
 
 ## Decoration & cosmetic polish (Pass 16)
 - **Hero props are shared recipes**: `scripts/recipes/heroes.mjs` writes `src/render3d/recipes/heroes.json` (ops `box`/`cyl`/`blob` + the Pass-12 organic ops). The baker (`_hero(name)`, `Kit.play` via `TK`) and the
@@ -287,3 +291,34 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   Sites come from a BFS over walkable tiles from home (`buildSites`), `walkRoute` gives the renderer a path (walk speed capped at ~1.5 tiles/s). `main.npcSpot` and `world3d.updateNpcs` both use
   `villagerOuting`, so talk range follows the villager. Poses + held props (broom / watering can / taper, `heldProp`) and small bursts in `world3d.heldProps`; busy villagers only turn to you within ~2 tiles.
 - Debug: `window.__GC_LIFE__()` (autostart) returns live critter counts and each visible villager's activity/position.
+
+## Character sculpting & close-up gate
+- **Body** = `villager` recipe (`scripts/recipes/gen.mjs` -> `recipes/villager.json`; GLB and procedural twin both play it). Chibi proportions with clear parts:
+  cuffed boots, trousered legs, a short tunic with belt and buckle, a shirt collar and a visible neck, rounded shoulders, sleeved arms with cuffs, hands with a thumb,
+  ending at the neck. Never go back to one tapered torso loft. `villager.glb` is the **body only** (budget 1100).
+- **Heads** (`render3d/charHeads.ts`, built at runtime): ACNH volume (`HEAD_C` 0,1.11,0.02; wide, flatter front, soft chin), smooth normals, no slabs.
+  `headLookFor(id)` picks skin (`KIN_SKIN` per kin), hair style (`headShell` cap/bob/bun/tuft/long/bald, rim above the brows), ears (round/fin/long/pointed),
+  snout, antennae, eye style (round/sleepy/beady/goggle/slit/wide) and mouth. The face atlas has 4 cells (neutral/blink/happy/worried); `setExpr()` shifts
+  the texture offset (blinks, happy when nodding/humming/catching, worried when averting or Dread > 72). Dread still bleaches faces through the shader.
+- **Wearable hats** (`rosterFx.buildHat`) are skull-hugging `capMesh` shells (outer cloth + darker lining) whose front rim stays above the brows, with short
+  brims; nothing may hang in front of the eyes. Face pieces (eyepatch/spectacles/mask) sit just in front of the face shell at eye height (y ~1.16).
+- **Wearable garments** (`rosterFx.buildTop/buildCloak`) are torso-following lofts (`bodice()` over the villager torso rings, `backCape()`), never cylinder plugs;
+  sleeves are `sleeveN/sleeveP` shells that `World3D.updateRoster` moves onto the player's arm pivots (`wearSleeves`).
+- **Dialogue portraits** are painted live from the same look + face atlas (`facePortrait` in `charHeads.ts`, used by `ui/portraitCanvas.ts`); the old PNGs in
+  `public/assets/portraits/` are no longer drawn. Short landscape: the dialogue box scrolls and compacts (`acnhUi.css`), the speaker line always stays visible.
+- Charcam close-ups hold a steady face (`expr`, `blink` fields), hide the player for NPC targets (and their lantern light), hide other villagers and push the
+  camera near plane to ~1 tile in front of the subject so walls never block a profile shot.
+- **Rig** (`render3d/charRig.ts`): no skinning and no extra bake data. `rigBody()` splits the merged body into recipe shells (union-find on shared positions) and
+  classifies each by its centre: legs below y 0.30, arms at |x| > 0.20 between y 0.28 and 0.72; pivots at the shoulders (+-0.235, 0.655) and hips (+-0.1, 0.36).
+  Keep new body shells inside those bands. `toLimb()` moves body-space parts onto a pivot (dress sleeves named `sleeveN/sleeveP`, held outing props, the player's
+  lantern in the -X hand and tools in the +X hand). `pose()` sets forward swing / outward spread; the player stride, fishing, sitting, ladder and vault poses are in
+  `World3D.update`, villager poses per activity in `limbPose()` (walk, sit/rest, tend, hum, gaze, study, sniff, water, bark, pool, sweep, kneel, lamp, chant, perform,
+  plus watching, a small wave on the first glance, and arms hugged in when averting at high Dread).
+- **Dress** (`npcDress.ts`): coats/robes follow the nipped torso, with lighter lapels, buttons and cuffs; dark cloth is lifted by `liftDark()` (never a flat black blob);
+  hats sit on `hatMount()` (pivot at the head centre, lifted 0.05, tipped back 0.16) with brims narrow enough that the 36 degree game camera still sees both eyes.
+  The player wears a hanging back cape, a hood bunched at the nape, a knitted scarf and a peaked cap on the same mount. Kin traits sit on the new shoulders/back.
+- **Lantern light** sits 0.9 tiles ahead of the held lantern at lantern height (2.2 by day, up to ~32 at night) so it pools on the ground instead of blowing out the wearer.
+- **Close-up hook**: `&charcam=player|<npcId>[:yaw[:dist]]&pose=<kind>&walk=1` (or `window.__GC_CHARCAM`): yaw relative to the character's facing, NPC staged 1.8 tiles
+  east of the player, rolling-log bend, sightline fade, ambient critters and HUD off. The verify script stages everything at `x=30.5&y=50.5&unlock=all`.
+- **Turnaround gate**: `verify_3d.mjs` also writes `chars/turn-<viewport>-dreadNNN.png` (rows = player bare / in hood+mask+habit / tricorn+eyepatch+coat / at night,
+  Obediah, Keziah, Zadok, Armitage, Lavinia; columns = front, 3/4, profile, back). Open every turnaround sheet before pushing character work.

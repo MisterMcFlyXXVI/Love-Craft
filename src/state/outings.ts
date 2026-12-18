@@ -124,7 +124,7 @@ function buildSites(state: SaveState, hx: number, hz: number): OutingSite[] {
 }
 
 function sitesFor(state: SaveState, hx: number, hz: number): OutingSite[] {
-  const sig = `${hx},${hz}|${state.placedProps.length}|${state.bridgeUnlocked}|${state.inclineUnlocked}|${PLOT_SITES.map((p) => (isTileWalkable(state, 'peninsula', p.tx, p.ty) ? 0 : 1)).join('')}|${Object.keys(state.nodeDay).length}`;
+  const sig = `${hx},${hz}|${state.placedProps.length}|${state.bridgeUnlocked}|${PLOT_SITES.map((p) => (isTileWalkable(state, 'peninsula', p.tx, p.ty) ? 0 : 1)).join('')}|${Object.keys(state.nodeDay).length}`;
   let s = siteCache.get(sig);
   if (!s) { s = buildSites(state, hx, hz); if (siteCache.size > 24) siteCache.clear(); siteCache.set(sig, s); }
   return s;

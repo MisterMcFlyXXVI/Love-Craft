@@ -233,7 +233,6 @@ export interface SaveState {
   pearls: number;
   manorTier: 0 | 1 | 2; // 0: Shack, 1: Salt-Timber Cottage, 2: Gothic Manor
   bridgeUnlocked: boolean;
-  inclineUnlocked: boolean;
   location: SceneLocation;
   playerX: number;
   playerY: number;

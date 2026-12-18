@@ -9,13 +9,17 @@ Typecheck passing says nothing about whether the scene looks right. This gate ma
 
 ## Run
 ```bash
-npm run verify:3d -- --dread 0,50,100              # the real game (autostarted), one shot set per Dread level
+npm run verify:3d                                  # the real game (autostarted), Dread 0,50,100 + close-up/turnaround sheets
 npm run verify:models                              # GC model gallery (models.html), GLB-or-fallback, both viewports
 node scripts/verify_3d.mjs --page "/?autostart=1&loc=reliquary&donate=codling,grave_moth"   # interiors / states via URL hooks
 node scripts/verify_3d.mjs --page "models.html?source=procedural" --out verify_shots/proc
 node scripts/verify_3d.mjs --url http://localhost:5173 --page "/?debug=1"   # reuse a running dev server
 ```
-Output: `verify_shots/<page>-<portrait|landscape>-<WxH>[-dreadNNN].png` plus `report.json`. The folder is git-ignored. It starts its own Vite server (port 5199) unless `--url` is given, and always stops it.
+Output: `verify_shots/<page>-<portrait|landscape>-<WxH>[-dreadNNN].png` plus `report.json`.
+On the game page the run also does the **character close-up pass** (skip with `--no-chars`, run alone with `--chars-only`):
+`verify_shots/chars/<shot>-<viewport>-dreadNNN.png` (player front / three-quarter / side walk / back, Obediah, Keziah chanting,
+Zadok sweeping and from behind, Lavinia walking, Armitage seated, a night lantern shot and Obediah tending a lamp) and one labelled
+contact sheet per Dread x viewport: `verify_shots/chars/sheet-<viewport>-dreadNNN.png`, plus a 4-angle turnaround sheet per Dread x viewport (`verify_shots/chars/turn-<viewport>-dreadNNN.png`). Both viewports use touch emulation (`hasTouch: true`). The folder is git-ignored. It starts its own Vite server (port 5199) unless `--url` is given, and always stops it. Pass 1 recovery checks also run on the game page (skip with `--chars-only`).
 
 The script exits **1** on: no `<canvas>`, WebGL unavailable, any `pageerror` or `console.error`, a near-blank frame (< 8 distinct colours), or a > 97 % near-black frame. A green run only proves the frame is not broken. **Judging quality is your job.**
 
@@ -25,14 +29,24 @@ The script exits **1** on: no `<canvas>`, WebGL unavailable, any `pageerror` or 
 ## Contract with the app
 Set `window.__GC_READY__ = { ... }` (any truthy object) once the first 3D frame has been drawn; the script waits for it, prints it, and falls back to `--wait-ms` if it never appears. Honour `?dread=N` (0-100) so the gate can sweep Dread. Make the scene deterministic for screenshots (fixed time, no random motion at load) so diffs are meaningful.
 
+## Character close-ups (mandatory before committing character, dress, pose or lighting work)
+Open every `chars/sheet-*.png` (both viewports, every Dread level) and check:
+- **Silhouette**: head, neck/collar or scarf, torso/coat, arms with hands, legs and boots all separate; no plug, bell or blob body.
+- **Face**: both eyes, brows and the mouth visible from the front and three-quarter views; no hat brim, fringe or lid covering the eyes; nothing squashed.
+- **Dark cloth**: dark coats/hats keep visible folds, lapels and cuffs (lifted by `liftDark`), never one flat black shape.
+- **Poses**: walk has a real stride with opposite arm swing; sit/kneel bend at the hip; chant/sweep/lamp read from the arms; held props sit in the hand.
+- **Light**: the held lantern lights the ground ahead, not a white-blown chest or face; night shots still read.
+- **No clipping**: sleeves follow the arms, hats sit on the hair, kin traits (fins, plates, tendrils) do not float off the body.
+Hook for ad-hoc close-ups: `/?autostart=1&charcam=player|<npcId>[:yaw[:dist]]&pose=<kind>&walk=1` (yaw 0 front, 40 three-quarter, 90 side, 180 back).
+
 ## Look at the images
 Open every PNG with the Read tool and check:
-1. **Camera**: fixed high-angle perspective (~50 degrees), horizon visibly but gently curved, not a flat map and not top-down.
+1. **Camera**: fixed tilted perspective (~36 degrees), horizon visibly but gently curved, not a flat map and not top-down.
 2. **Texels**: crisp, chunky, no blur or shimmering smear anywhere (NearestFilter, no mipmaps).
 3. **Geometry**: faceted low-poly silhouettes, visible AO darkening in crevices and under eaves, **no flat 2D sprites or stick figures**.
 4. **Light**: warm sun and lantern pools; soft blob shadows touching the base of every character and tree; nothing floating.
 5. **Readable at 480x320**: props and villagers are identifiable at the small size, not mush.
-6. **Dread 0**: cozy, saturated, charming. **Dread 50**: tighter curve, ochre drift. **Dread 100**: strongly warped horizon, bone/ochre desaturation, eyes on bark/roofs, lagging reflections. Dread 0 must never look sick; Dread 100 must never look cozy.
+6. **Dread 0**: cozy, saturated, charming. **Dread 50**: tighter curve, ochre drift. **Dread 100**: strongly warped horizon, bone/ochre desaturation, eyes on bark/roofs, darker choppy oil-slicked water (there are no mirror reflections). Dread 0 must never look sick; Dread 100 must never look cozy.
 7. **Not black**: if props are near-black, suspect colour space (see `bpy-glb-modeler`: float colour layer) or missing lights.
 
 State what you saw and what you fixed. Do not push visual changes you have not looked at.
@@ -41,4 +55,4 @@ State what you saw and what you fixed. Do not push visual changes you have not l
 - Software GL: Chromium runs with `--use-angle=swiftshader`, so frames are slow-ish but pixel-faithful enough for layout/colour/shader checks. Do not judge frame rate here.
 - Chromium lookup: Playwright's default, else `/opt/pw-browsers/chromium`, or set `VERIFY_CHROMIUM=/path/to/chrome`. Elsewhere run `npx playwright install chromium`.
 - Use `--scale 2` only for shots a human will see; `1` (default) is fine for your own inspection.
-- CI: the `verify-3d` job in `.github/workflows/bake-models.yml` runs the gallery after each bake and uploads `verify-shots` as an artifact.
+- CI: `.github/workflows/verify.yml` runs tests, typecheck, build and `npm run verify:3d` (game + close-up pass) on code changes; the `verify-3d` job in `.github/workflows/bake-models.yml` runs the model gallery after each bake. Both upload screenshots as artifacts.

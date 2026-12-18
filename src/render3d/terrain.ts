@@ -109,7 +109,7 @@ export interface PeninsulaTerrain {
   group: THREE.Group;
   puddles: PuddleDef[];
   puddleMeshes: THREE.Mesh[];
-  setUnlocks(bridge: boolean, incline: boolean): void;
+  setUnlocks(bridge: boolean): void;
   /** `tide01`: 0 dead low .. 1 full high. `rain01` wets the plaza puddles; `chop01` livens the foam. `blood01` stains the sea. */
   update(timeSec: number, tide01: number, dread01: number, waterTint?: THREE.Color, rain01?: number, chop01?: number, blood01?: number, light01?: number): void;
 }
@@ -156,7 +156,7 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
     const t = at(x, y);
     if (t === undefined || t === 'deep_water' || t === 'shallow_water') return { c: 'water', h: 0, t };
     if (t === 'channel') return { c: 'water', h: elevAt(x, y) * H, t };
-    if (rampAt(x, y) || t === 'plank' || t === 'bridge_gap' || t === 'incline_gap') return { c: 'x', h: elevAt(x, y) * H, t };
+    if (rampAt(x, y) || t === 'plank' || t === 'bridge_gap') return { c: 'x', h: elevAt(x, y) * H, t };
     if (t === 'cliff' && !FLAT_SOLID.has(`${x},${y}`)) return { c: 'x', h: CLIFF_HEIGHT, t };
     return { c: 'land', h: elevAt(x, y) * H, t };
   };
@@ -267,7 +267,6 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
           break;
         }
         case 'plank': B.plank.top(x, y, 0.12, 1); break;
-        case 'incline_gap': B.plank.top(x, y, 0.12, 1); break;
         case 'cliff': {
           if (FLAT_SOLID.has(`${x},${y}`)) break; // drawn as land above
           B.cliff.top(x, y, CLIFF_HEIGHT, s);

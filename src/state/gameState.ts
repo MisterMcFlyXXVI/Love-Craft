@@ -46,7 +46,6 @@ export type TileKind =
   | 'cliff'
   | 'bridge_gap'
   | 'channel'
-  | 'incline_gap'
   | 'wood_floor'
   | 'stone_floor'
   | 'wall';
@@ -142,7 +141,7 @@ export function shapeClass(x: number, y: number): { c: 'land' | 'water' | 'x'; h
   if (t === undefined || t === 'deep_water' || t === 'shallow_water') return { c: 'water', h: -0.05, t };
   const h = (PENINSULA_ELEV[y]?.[x] ?? 0) * TERRACE_H;
   if (t === 'channel') return { c: 'water', h: h - 0.05, t };
-  if (rampAt(x, y) || t === 'plank' || t === 'bridge_gap' || t === 'incline_gap') return { c: 'x', h, t };
+  if (rampAt(x, y) || t === 'plank' || t === 'bridge_gap') return { c: 'x', h, t };
   if (t === 'cliff' && !FLAT_SOLID_LM.has(`${x},${y}`)) return { c: 'x', h: 0.85, t };
   return { c: 'land', h, t };
 }
@@ -284,7 +283,6 @@ export function isTileWalkable(
   if (brush && nodeUp(state, brush)) return false;
   if (state.placedProps.some((p) => p.location === 'peninsula' && p.tx === tx && p.ty === ty && isTreeProp(p))) return false;
   if (tile === 'bridge_gap' && !state.bridgeUnlocked) return false;
-  if (tile === 'incline_gap' && !state.inclineUnlocked) return false;
 
   // Building footprints: the Sanctum (player shack) and the Reliquary sit two rows above their doors
   if (tx >= SANCTUM_DOOR.tx - 1 && tx <= SANCTUM_DOOR.tx + 1 && ty >= SANCTUM_DOOR.ty - 2 && ty <= SANCTUM_DOOR.ty - 1) return false;
@@ -323,7 +321,7 @@ export function canPlaceProp(state: SaveState, loc: SceneLocation, tx: number, t
   }
   const tile = PENINSULA_GRID[ty][tx];
   if (state.placedProps.some((p) => p.location === 'peninsula' && p.tx === tx && p.ty === ty && isTreeProp(p))) return false;
-  if (tile === 'shallow_water' || tile === 'channel' || tile === 'plank' || tile === 'bridge_gap' || tile === 'incline_gap') return false;
+  if (tile === 'shallow_water' || tile === 'channel' || tile === 'plank' || tile === 'bridge_gap') return false;
   const nearDoor = (d: { tx: number; ty: number }): boolean => Math.abs(tx - d.tx) <= 1 && ty >= d.ty && ty <= d.ty + 1;
   if (nearDoor(SANCTUM_DOOR) || nearDoor(RELIQUARY_DOOR)) return false;
   if (Math.abs(tx - WORKBENCH_POS.tx) <= 1 && Math.abs(ty - WORKBENCH_POS.ty) <= 1) return false;
@@ -378,7 +376,6 @@ export function createInitialState(): SaveState {
     pearls: 1,
     manorTier: 0,
     bridgeUnlocked: false,
-    inclineUnlocked: false,
     location: 'peninsula',
     playerX: LAYOUT.spawn.x,
     playerY: LAYOUT.spawn.y,
@@ -648,7 +645,7 @@ export function loadState(): SaveState {
     };
     // v11 -> v12: the wild orchard groves are planted once, and a player left standing in what is now sea is moved to dry land
     // v11 -> v12: a gated v11 game keeps the villagers and shops it already met (their plots count as restored)
-    if ((parsed.version ?? 1) === 11 && !loaded.unlocks.legacy) clearNearest(loaded, loaded.manorTier >= 1 || loaded.devotion >= 30 || loaded.bridgeUnlocked || loaded.inclineUnlocked ? 20 : 12);
+    if ((parsed.version ?? 1) === 11 && !loaded.unlocks.legacy) clearNearest(loaded, loaded.manorTier >= 1 || loaded.devotion >= 30 || loaded.bridgeUnlocked ? 20 : 12);
     if (!loaded.unlocks.groves) { loaded.placedProps = seedGroves(loaded.placedProps); loaded.unlocks.groves = true; }
     return rescuePlayer(loaded);
   } catch {

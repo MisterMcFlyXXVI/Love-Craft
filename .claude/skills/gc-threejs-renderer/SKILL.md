@@ -11,19 +11,21 @@ The look is **Animal Crossing (2001/2002) diorama + creeping cosmic horror**. Th
 | File | Job |
 |---|---|
 | `src/render3d/gcShader.ts` | `gcUniforms` (`uCurve`, `uCenter`, `uDread`, `uTime`, `uOil`), `applyGcShader(material, {wave, oil})`, `setGcLook(dread01, t, centerDepth)`, `projectBent()` |
-| `src/render3d/world3d.ts` | `World3D.create(canvas, labelRoot)`, `.render(rc, vw, vh)`, `.pickTile(x, y, loc)`: camera rig, actors, sky/lights, labels, puddle reflections |
+| `src/render3d/world3d.ts` | `World3D.create(canvas, labelRoot)`, `.render(rc, vw, vh)`, `.pickTile(x, y, loc)`: camera rig, actors, sky/lights, labels, character rigs |
 | `src/render3d/terrain.ts` | Peninsula tile meshes (per-surface merged, world-aligned UVs), cliffs, tide water, foam, puddles; `buildInterior()` |
 | `src/render3d/pixelTextures.ts` | 64x64 per-pixel painters: grass, hex cobble, sand, planks, flagstone, cliff, water, foam |
 | `src/render3d/propModels.ts` | Procedural landmarks/furniture/pickups/lurkers (`Kit`-based); `dreadFx.ts` eyes + tendrils |
+| `src/render3d/charRig.ts` | Splits the shared villager body into core + four limb pivots (`rigBody`, `pose`, `smoothNormals`, `toLimb`) |
+| `src/render3d/charHeads.ts` | Smooth ACNH runtime heads: skull + `headShell` hair/hat shells, 128px 4-expression face atlas on a face shell (`setExpr`), per-villager `headLookFor` |
 | `src/render3d/gcMaterial.ts` | `gcVertexMaterial()` (shared Lambert + vertex colours), `gcTexture(canvas)` (64/128 + Nearest), `makeBlobShadow(r)` |
 | `src/render3d/models.ts` | `loadModel(name)` -> baked `public/models/<name>.glb`, else procedural fallback |
 | `src/render3d/proceduralModels.ts` | Three.js twins of the Blender props (keep in sync with `scripts/bpy/bake_eldritch_props.py`) |
 | `src/render3d/modelViewer.ts` + `models.html` | Dev gallery; the target for `scripts/verify_3d.mjs --page models.html` |
 
 ## Recipe: camera
-Perspective, **not** orthographic. `fov ~40`, pitch **48-52 degrees** down, fixed yaw, follows the player with a little lerp. Never orbit or let the player rotate it.
+Perspective, **not** orthographic. `fov ~40`, pitch **36 degrees** down (keep it within 32-40), fixed yaw, follows the player with a little lerp. Never orbit or let the player rotate it.
 ```ts
-const PITCH = THREE.MathUtils.degToRad(50);
+const PITCH = THREE.MathUtils.degToRad(36);
 camera.position.set(p.x, p.y + Math.sin(PITCH) * dist, p.z + Math.cos(PITCH) * dist);
 camera.lookAt(p.x, p.y + 0.5, p.z + 0.4);
 ```
@@ -35,10 +37,10 @@ Every world material goes through `applyGcShader(mat)`. It replaces `#include <p
 - One shared `gcUniforms` object. Per frame call `setGcLook(state.dread / 100, timeSec)`. Never recompile materials to change Dread.
 - `customProgramCacheKey` is `gc-rolling-log-v2-<flags>`; bump it if you edit the GLSL.
 - Keep **light count constant** (player light + 2 pooled lights): changing the number of lights recompiles every Lambert material.
-- Stencil reflections need `new WebGLRenderer({ stencil: true })` (off by default in modern three).
+- **No puddle or water reflections.** Puddles/tidepools are plain wet decals. Only the Sanctum mirror eyes read `rc.history`; do not add mirror/stencil water passes.
 
 ## Recipe: textures (painted pixel-art, not PBR)
-Draw 64x64 or 128x128 canvases (or PNGs) and wrap with `gcTexture()`: `NearestFilter` mag + min, no mipmaps, `SRGBColorSpace`, `RepeatWrapping`. Subjects: clover-speckled grass, hexagonal cobblestone plazas, weathered timber planks, corrugated tin roofs, wide-eyed chibi faces (big white eyes, dark pupils, blush dots). Props mostly need **no texture at all**: they use vertex colours. Never use `LinearFilter`, mipmaps, normal maps, roughness/metalness maps, or textures larger than 128.
+Draw 64x64 or 128x128 canvases (or PNGs) and wrap with `gcTexture()`: `NearestFilter` mag + min, no mipmaps, `SRGBColorSpace`, `RepeatWrapping`. Subjects: clover-speckled grass, hexagonal cobblestone plazas, weathered timber planks, corrugated tin roofs, wide-eyed chibi faces (big white eyes, dark pupils, blush dots). Props mostly need **no texture at all**: they use vertex colours. Character faces are the exception: features are painted into the face atlas (`charHeads.ts`), never modelled as protruding lid/brow/cheek geometry. Never use `LinearFilter`, mipmaps, normal maps, roughness/metalness maps, or textures larger than 128.
 
 ## Recipe: lighting
 `MeshLambertMaterial` only (no Standard/Physical). One warm `DirectionalLight` (~`#fff1c9`) + a `HemisphereLight` sky/ground. Lantern pools = small warm `PointLight`s (cap ~4 active) or baked additive discs. **No shadow maps**: grounding is `makeBlobShadow()` under every character and tree. No bloom, SSAO or PBR post.
@@ -48,9 +50,9 @@ Draw 64x64 or 128x128 canvases (or PNGs) and wrap with `gcTexture()`: `NearestFi
 |---|---|
 | 0-25 | Pure cozy diorama. Curve `~0.0016`, saturated palette, no wobble. |
 | 25-60 | Curvature tightens, faint wobble, colours drift toward ochre, fog turns sallow. |
-| 60-85 | Strongly warped horizon, bone-washed palette, eyes begin opening on tree bark and rooftops (small emissive sprite/mesh overlays toggled by Dread), puddle reflections lag the player. |
-| 85-100 | Maximum warp, near-monochrome ochre/bone, many eyes, water reflections visibly lagging and wrong. |
-`gcShader.ts` already implements curvature, wobble and the ochre -> bone shift. Eyes and reflection lag are separate systems keyed off `gcUniforms.uDread`.
+| 60-85 | Strongly warped horizon, bone-washed palette, eyes begin opening on tree bark and rooftops (small emissive sprite/mesh overlays toggled by Dread), choppier oil-slick water. |
+| 85-100 | Maximum warp, near-monochrome ochre/bone, many eyes, darker choppy oil-slick water (no mirror reflections). |
+`gcShader.ts` already implements curvature, wobble, `uChop`/`uOil` water and the ochre -> bone shift. Eyes are a separate system keyed off `gcUniforms.uDread`.
 
 ## Don'ts
 No 2D sprites/billboards for characters or props (particles and eye overlays excepted). No smooth-shaded high-poly meshes. No `antialias` reliance for crispness. No per-frame allocations in the render loop. Do not import `three` from the legacy 2D renderer files (`src/render/*`) until the 3D scene replaces them.

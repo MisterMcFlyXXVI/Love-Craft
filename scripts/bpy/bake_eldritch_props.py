@@ -515,7 +515,7 @@ def _hero(name):
 MODELS = {
     "cottage":   (model_cottage, 700),
     "reliquary": (model_reliquary, 450),
-    "villager":  (model_villager, 1700),
+    "villager":  (model_villager, 1100),   # body only: the head is built at runtime (src/render3d/charHeads.ts)
     "pine_tree": (model_pine_tree, 520),
     "altar":     (model_altar, 700),
     "dock":      (model_dock, 600),
@@ -614,7 +614,16 @@ def export_glb(obj, path):
 # --------------------------------------------------------------------------
 # GLB validation (stdlib only) - fail CI rather than commit a broken model.
 # --------------------------------------------------------------------------
-def validate_glb(path, tri_budget):
+# Texture rule, two classes (see CLAUDE.md "GameCube 3D Visual Rules" 2/3):
+#  * Props, buildings, terrain pieces, trees and character BODIES: vertex colours + baked AO only. No UVs, no images.
+#  * Character FACES: a 64/128 px NearestFilter expression atlas on a smooth face shell is allowed. Today faces are built
+#    at runtime (charHeads.ts) and never baked, so this set is empty; if a head GLB is ever baked, list it here and it may
+#    carry TEXCOORD_0 + one embedded <=128 px image. It must still have COLOR_0 and stay inside its triangle budget.
+FACE_TEXTURED = set()
+
+
+def validate_glb(path, tri_budget, name=""):
+    uv_ok = name in FACE_TEXTURED
     with open(path, "rb") as fh:
         data = fh.read()
     magic, version, length = struct.unpack_from("<4sII", data, 0)
@@ -632,11 +641,17 @@ def validate_glb(path, tri_budget):
         attrs = p["attributes"]
         if "COLOR_0" not in attrs:
             raise RuntimeError(f"{path}: missing COLOR_0 vertex colours")
-        if "TEXCOORD_0" in attrs:
-            raise RuntimeError(f"{path}: unexpected UVs - models must be vertex-coloured only")
+        if "TEXCOORD_0" in attrs and not uv_ok:
+            raise RuntimeError(f"{path}: unexpected UVs - props and bodies must be vertex-coloured only (face atlases: FACE_TEXTURED)")
         tris += gltf["accessors"][p["indices"]]["count"] // 3
-    if gltf.get("images") or gltf.get("textures"):
-        raise RuntimeError(f"{path}: embeds textures - models must be vertex-coloured only")
+    if (gltf.get("images") or gltf.get("textures")) and not uv_ok:
+        raise RuntimeError(f"{path}: embeds textures - props and bodies must be vertex-coloured only (face atlases: FACE_TEXTURED)")
+    if uv_ok:
+        if len(gltf.get("images", [])) > 1:
+            raise RuntimeError(f"{path}: a face model may embed one expression atlas, found {len(gltf['images'])}")
+        for smp in gltf.get("samplers", []):
+            if smp.get("magFilter", 9728) != 9728 or smp.get("minFilter", 9728) != 9728:
+                raise RuntimeError(f"{path}: face atlas sampler must be NEAREST (9728) for mag and min")
     if tris > tri_budget:
         raise RuntimeError(f"{path}: {tris} tris exceeds budget {tri_budget}")
     return tris, len(data)
@@ -659,7 +674,7 @@ def main():
         path = os.path.join(OUT_DIR, f"{name}.glb")
         try:
             export_glb(obj, path)
-            tris, size = validate_glb(path, budget)
+            tris, size = validate_glb(path, budget, name)
             print(f"  ok  {name:12s} {tris:5d} tris (budget {budget})  {size / 1024:.1f} KiB")
         except Exception as exc:  # keep going so one bad model reports alongside the rest
             failures.append(f"{name}: {exc}")

@@ -699,7 +699,7 @@ function initToolWheel(): void {
   toolWheel = createToolWheel(host, hudBottom, {
     items: wheelItems,
     active: () => state.activeTool,
-    select: (id) => { if (id === 'pole' || id === 'ladder') showToast(id === 'pole' ? 'The Vaulting Pole is carried: face a tidal channel and press E.' : 'The Ladder is carried: face a bracketed ledge and press E.'); else selectTool(id as ToolId); },
+    select: (id) => { if (id === 'pole' || id === 'ladder') showToast(id === 'pole' ? 'Vaulting Pole (carried): walk to a river crossing marked by teal pennants, face the water and press E / ACT.' : 'Portable Ladder (carried): face a cliff with brass brackets and press E / ACT to climb.'); else selectTool(id as ToolId); },
   });
 }
 
@@ -1940,20 +1940,6 @@ function renderDialogueChoices(npcId: string): void {
         openDialogue(npcId, malakorReply(state));
       });
     }
-    if (false as boolean) {
-      mkBtn(`Carve Tidepool Incline (${fmtT(COSTS.incline)} Teeth)`, () => {
-        if (state.teeth < COSTS.incline) {
-          showToast(`Need ${fmtT(COSTS.incline)} Teeth.`);
-          return;
-        }
-        state.teeth -= COSTS.incline;
-        state.inclineUnlocked = true;
-        soundEngine.playSfx('craft');
-        showToast('East Tidepool Incline carved!');
-        saveState(state);
-        openDialogue(npcId, malakorReply(state));
-      });
-    }
   } else if (npcId !== 'mordecai') {
     const chores: Array<[ChoreType, string]> = [
       ['forage', 'Assign: Forage'],
@@ -2796,6 +2782,11 @@ requestAnimationFrame(tick);
     (window as unknown as { __GC_STATE__?: SaveState }).__GC_STATE__ = state; // debug hooks only (autostart): lets the screenshot gate read positions
     (window as unknown as { __GC_PICKUPS__?: () => WorldPickup[] }).__GC_PICKUPS__ = () => pickups; // debug: find wash-ups for close-ups
     (window as unknown as { __GC_LIFE__?: () => unknown }).__GC_LIFE__ = () => world?.lifeStats; // debug: ambient critter counts
+    if (q.has('charcam')) { // character close-up: &charcam=player|npcId[:yaw[:dist]] [&pose=sit|sweep|...] [&walk=1]
+      const [target, yaw, dist] = (q.get('charcam') || 'player').split(':');
+      (window as unknown as { __GC_CHARCAM?: unknown }).__GC_CHARCAM = { target, yaw: Number(yaw) || 0, dist: Number(dist) || undefined, pose: q.get('pose') || undefined, walk: q.get('walk') === '1' };
+      document.body.classList.add('no-hud');
+    }
     if (q.has('zoom')) (window as unknown as { __GC_ZOOM?: number }).__GC_ZOOM = Math.max(3, Number(q.get('zoom')) || 5);
     if (q.has('overview')) { (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW = Number(q.get('overview')) || 70; document.body.classList.add('no-hud'); }
     if (q.has('bag')) window.setTimeout(() => openModal('inventory'), 400);
