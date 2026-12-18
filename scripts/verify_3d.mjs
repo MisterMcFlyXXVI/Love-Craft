@@ -13,6 +13,12 @@
  *
  * The app may expose `window.__GC_READY__` (truthy when the first 3D frame is drawn); the
  * script waits for it when present and otherwise just waits for a <canvas> + --wait-ms.
+ *
+ * Character pass (game page only, on by default; --no-chars skips it, --chars-only runs just it): for every Dread level and
+ * viewport it stages the player and the villagers on a clear patch of grass and drives the debug close-up camera
+ * (window.__GC_CHARCAM, see World3D.applyCharCam) through front / three-quarter / side / back angles, outing poses, and a
+ * night lantern shot, writing verify_shots/chars/<shot>-<viewport>-dreadNNN.png plus one contact sheet per Dread x viewport
+ * (verify_shots/chars/sheet-<viewport>-dreadNNN.png). Inspecting those sheets is part of the visual gate (CLAUDE.md).
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -27,7 +33,7 @@ const VIEWPORTS = [
 ];
 
 function parseArgs(argv) {
-  const a = { page: '/', url: null, out: path.join(ROOT, 'verify_shots'), dread: [], scale: 1, waitMs: 1200, port: 5199, clean: true };
+  const a = { page: '/', url: null, out: path.join(ROOT, 'verify_shots'), dread: [], scale: 1, waitMs: 1200, port: 5199, clean: true, chars: true, charsOnly: false };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i], v = () => argv[++i];
     if (k === '--page') a.page = v();
@@ -38,12 +44,35 @@ function parseArgs(argv) {
     else if (k === '--wait-ms') a.waitMs = Number(v());
     else if (k === '--port') a.port = Number(v());
     else if (k === '--keep') a.clean = false;
+    else if (k === '--no-chars') a.chars = false;
+    else if (k === '--chars-only') a.charsOnly = true;
     else if (k === '-h' || k === '--help') { console.log(HELP); process.exit(0); }
     else throw new Error(`Unknown argument: ${k}`);
   }
   return a;
 }
-const HELP = 'Usage: node scripts/verify_3d.mjs [--page models.html] [--url URL] [--dread 0,50,100] [--scale 1|2] [--wait-ms N] [--out DIR] [--keep]';
+const HELP = 'Usage: node scripts/verify_3d.mjs [--page models.html] [--url URL] [--dread 0,50,100] [--scale 1|2] [--wait-ms N] [--out DIR] [--keep] [--no-chars] [--chars-only]';
+
+/**
+ * Character close-ups. `cam` is World3D's CharCam: target ('player' or an npc id), yaw relative to the character's facing
+ * (0 front, 40 three-quarter, 90 side, 180 back), optional pose (an outing/hobby kind) and walk. NPCs are staged 1.8 tiles
+ * east of the player. `night` shots load a second page at 21:00 so the held lantern and the lamp posts are lit.
+ */
+const STAGE = 'x=30.5&y=50.5&unlock=all&freeze=1&autostart=1';
+const CHAR_SHOTS = [
+  { name: 'player-front', cam: { target: 'player', yaw: 0 } },
+  { name: 'player-34', cam: { target: 'player', yaw: 40 } },
+  { name: 'player-side-walk', cam: { target: 'player', yaw: 90, walk: true } },
+  { name: 'player-back', cam: { target: 'player', yaw: 180 } },
+  { name: 'obediah-34', cam: { target: 'malakor', yaw: 30 } },
+  { name: 'keziah-chant', cam: { target: 'vespera', yaw: -30, pose: 'chant' } },
+  { name: 'zadok-sweep', cam: { target: 'barnaby', yaw: 35, pose: 'sweep' } },
+  { name: 'lavinia-walk-side', cam: { target: 'gideon', yaw: -80, walk: true } },
+  { name: 'armitage-sit', cam: { target: 'mordecai', yaw: 30, pose: 'sit' } },
+  { name: 'zadok-back', cam: { target: 'barnaby', yaw: 160 } },
+  { name: 'player-lantern-night', cam: { target: 'player', yaw: 30 }, night: true },
+  { name: 'obediah-lamp-night', cam: { target: 'malakor', yaw: -35, pose: 'lamp' }, night: true },
+];
 
 async function startVite(port) {
   // Run vite's JS entry with our own node so kill() hits the real server (npx would leave a grandchild alive).
@@ -115,6 +144,7 @@ try {
   const pageName = new URL(args.page, 'http://x').pathname.replace(/^\//, '').replace(/\.html$/, '').replace(/[^\w-]+/g, '_') || 'game';
   for (const dread of dreads) {
     for (const vp of VIEWPORTS) {
+      if (args.charsOnly) break;
       const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: vp.label === 'portrait' });
       const page = await ctx.newPage();
       const errors = [];
@@ -154,14 +184,70 @@ try {
       await ctx.close();
     }
   }
+  // ---------------------------------------------------------------- character close-up pass
+  const isGame = pageName === 'game' || pageName === '';
+  if (args.chars && isGame) {
+    const outDir = path.join(args.out, 'chars');
+    await mkdir(outDir, { recursive: true });
+    for (const dread of dreads) {
+      for (const vp of VIEWPORTS) {
+        const tag = `${vp.label}-${vp.width}x${vp.height}${dread === null ? '' : `-dread${String(dread).padStart(3, '0')}`}`;
+        const sheet = [];
+        for (const night of [false, true]) {
+          const shots = CHAR_SHOTS.filter((c) => !!c.night === night);
+          const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: vp.label === 'portrait' });
+          const page = await ctx.newPage();
+          const errors = [];
+          page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+          page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
+          const q = `${STAGE}&minute=${night ? 1260 : 810}${dread === null ? '' : `&dread=${dread}`}`;
+          await page.goto(`${base}/?${q}`, { waitUntil: 'load' });
+          await page.waitForFunction(() => window.__GC_READY__, null, { timeout: 60000 }).catch(() => errors.push('never ready'));
+          await page.evaluate(() => document.body.classList.add('no-hud'));
+          for (const shot of shots) {
+            await page.evaluate((cam) => { window.__GC_CHARCAM = cam; }, shot.cam);
+            await page.waitForTimeout(Math.max(900, args.waitMs * 0.75));
+            const name = `${shot.name}-${tag}.png`;
+            const png = await page.screenshot({ path: path.join(outDir, name) });
+            const stats = await frameStats(browser, png);
+            const issues = [...errors.splice(0)];
+            if (stats.distinctColors < 24) issues.push(`close-up looks flat (${stats.distinctColors} colours)`);
+            if (stats.nearBlackPct > 60) issues.push(`close-up is ${stats.nearBlackPct}% near-black`);
+            if (issues.length) problems.push(`chars/${name}: ${issues.join('; ')}`);
+            report.push({ file: path.join(path.basename(args.out), 'chars', name), ...stats, ok: issues.length === 0 });
+            sheet.push({ label: shot.name, b64: png.toString('base64') });
+          }
+          await ctx.close();
+        }
+        // contact sheet: every close-up of this Dread x viewport on one page, labelled, so nothing gets skipped when judging
+        const sp = await browser.newPage();
+        const sheetB64 = await sp.evaluate(async ({ shots, w, h }) => {
+          const cols = w < h ? 6 : 4, sc = w < h ? 0.5 : 0.75, cw = Math.round(w * sc), ch = Math.round(h * sc);
+          const rows = Math.ceil(shots.length / cols);
+          const c = document.createElement('canvas'); c.width = cols * cw; c.height = rows * (ch + 18);
+          const g = c.getContext('2d'); g.fillStyle = '#1b1d22'; g.fillRect(0, 0, c.width, c.height);
+          g.font = '12px sans-serif'; g.fillStyle = '#efe4c4';
+          for (let i = 0; i < shots.length; i++) {
+            const img = new Image(); img.src = `data:image/png;base64,${shots[i].b64}`; await img.decode();
+            const x = (i % cols) * cw, y = Math.floor(i / cols) * (ch + 18);
+            g.drawImage(img, x, y + 18, cw, ch); g.fillText(shots[i].label, x + 4, y + 13);
+          }
+          return c.toDataURL('image/png').split(',')[1];
+        }, { shots: sheet, w: vp.width, h: vp.height });
+        await sp.close();
+        await writeFile(path.join(outDir, `sheet-${tag}.png`), Buffer.from(sheetB64, 'base64'));
+        report.push({ file: path.join(path.basename(args.out), 'chars', `sheet-${tag}.png`), sheet: true, ok: true });
+      }
+    }
+  }
 } finally {
   await browser.close();
   if (vite) vite.kill('SIGTERM');
 }
 
 await writeFile(path.join(args.out, 'report.json'), JSON.stringify(report, null, 2));
-for (const r of report) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.file}  colours=${r.distinctColors} luma=${r.meanLuma} black=${r.nearBlackPct}%${r.ready ? `  ready=${JSON.stringify(r.ready)}` : ''}`);
-if (report[0]) console.log(`renderer: ${report[0].renderer}`);
+for (const r of report) if (r.sheet) console.log(`sheet ${r.file}  <- open and inspect`); else console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.file}  colours=${r.distinctColors} luma=${r.meanLuma} black=${r.nearBlackPct}%${r.ready ? `  ready=${JSON.stringify(r.ready)}` : ''}`);
+{ const r0 = report.find((r) => r.renderer); if (r0) console.log(`renderer: ${r0.renderer}`); }
 if (problems.length) {
   console.error(`\n${problems.length} problem(s):\n - ${problems.join('\n - ')}`);
   process.exit(1);

@@ -8,7 +8,7 @@ description: "Author, change and validate Drowned Hollow's low-poly vertex-colou
 Props are **code, not hand-made files**: `scripts/bpy/bake_eldritch_props.py` builds each one from boxes/cones/icospheres, paints palette colours, bakes AO into vertex colours, exports `public/models/<name>.glb`, and validates it. CI (`.github/workflows/bake-models.yml`) runs it with `blender -b -P ...` and commits the GLBs.
 
 ## Models
-`cottage`, `reliquary`, `villager`, `pine_tree`, `altar`, `dock`. Budgets (triangles): 700 / 450 / 1100 / 220 / 700 / 600, enforced by the script.
+`cottage`, `reliquary`, `villager`, `pine_tree`, `altar`, `dock`. Budgets (triangles) live in `MODELS` in the baker (villager 1700) and are enforced by the script. The villager is a recipe (`scripts/recipes/gen.mjs`): keep its limb shells inside the rig bands documented there (see `src/render3d/charRig.ts`).
 
 ## Adding or changing a model
 1. Write `model_<name>(k)` using the `Kit` helpers: `box(size, loc, color, rot)`, `cyl(radius, height, loc, color, segs, rot, top_radius)` (top_radius 0 = cone), `blob(radius, loc, color, scale, subdiv)`, `gable(w, d, h, loc, color, rot)`. Colours are keys of `PALETTE`.

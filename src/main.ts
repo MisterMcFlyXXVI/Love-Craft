@@ -2709,6 +2709,11 @@ requestAnimationFrame(tick);
     (window as unknown as { __GC_STATE__?: SaveState }).__GC_STATE__ = state; // debug hooks only (autostart): lets the screenshot gate read positions
     (window as unknown as { __GC_PICKUPS__?: () => WorldPickup[] }).__GC_PICKUPS__ = () => pickups; // debug: find wash-ups for close-ups
     (window as unknown as { __GC_LIFE__?: () => unknown }).__GC_LIFE__ = () => world?.lifeStats; // debug: ambient critter counts
+    if (q.has('charcam')) { // character close-up: &charcam=player|npcId[:yaw[:dist]] [&pose=sit|sweep|...] [&walk=1]
+      const [target, yaw, dist] = (q.get('charcam') || 'player').split(':');
+      (window as unknown as { __GC_CHARCAM?: unknown }).__GC_CHARCAM = { target, yaw: Number(yaw) || 0, dist: Number(dist) || undefined, pose: q.get('pose') || undefined, walk: q.get('walk') === '1' };
+      document.body.classList.add('no-hud');
+    }
     if (q.has('zoom')) (window as unknown as { __GC_ZOOM?: number }).__GC_ZOOM = Math.max(3, Number(q.get('zoom')) || 5);
     if (q.has('overview')) { (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW = Number(q.get('overview')) || 70; document.body.classList.add('no-hud'); }
     if (q.has('bag')) window.setTimeout(() => openModal('inventory'), 400);

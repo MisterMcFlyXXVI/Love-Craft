@@ -72,6 +72,8 @@ Typecheck is not enough. Before pushing any renderer/shader/model/lighting chang
 1. `npm run typecheck`
 2. `node scripts/verify_3d.mjs --page models.html --dread 0,50,100` (or `--page` the real scene)
 3. **Open the PNGs in `verify_shots/` and look at them** (checklist in `webgl-visual-gate`), at both 390x844 and 480x320.
+4. **Character close-ups are mandatory**: `npm run verify:3d -- --dread 0,50,100` also writes `verify_shots/chars/` and one contact sheet per Dread x viewport
+   (`chars/sheet-*.png`). Open every sheet before committing or pushing anything that touches characters, dress, poses, wearables or lighting near them.
 The game sets `window.__GC_READY__` after its first in-game 3D frame and honours `?autostart=1&dread=N` (see Stack).
 Also check short landscape (480x320): the HUD has a compact media query so the 3D world stays visible.
 
@@ -287,3 +289,20 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
   Sites come from a BFS over walkable tiles from home (`buildSites`), `walkRoute` gives the renderer a path (walk speed capped at ~1.5 tiles/s). `main.npcSpot` and `world3d.updateNpcs` both use
   `villagerOuting`, so talk range follows the villager. Poses + held props (broom / watering can / taper, `heldProp`) and small bursts in `world3d.heldProps`; busy villagers only turn to you within ~2 tiles.
 - Debug: `window.__GC_LIFE__()` (autostart) returns live critter counts and each visible villager's activity/position.
+
+## Character sculpting & close-up gate
+- **Body** = `villager` recipe (`scripts/recipes/gen.mjs` -> `recipes/villager.json`; GLB and procedural twin both play it). Chibi proportions with clear parts:
+  cuffed boots, trousered legs, a short tunic with belt and buckle, a shirt collar and a visible neck, rounded shoulders, sleeved arms with cuffs, hands with a thumb,
+  and the sculpted head (eyes set wide open: upper lid high, brows lifted clear of the lid, fringe stops above the brows). Never go back to one tapered torso loft.
+- **Rig** (`render3d/charRig.ts`): no skinning and no extra bake data. `rigBody()` splits the merged body into recipe shells (union-find on shared positions) and
+  classifies each by its centre: legs below y 0.30, arms at |x| > 0.20 between y 0.28 and 0.72; pivots at the shoulders (+-0.235, 0.655) and hips (+-0.1, 0.36).
+  Keep new body shells inside those bands. `toLimb()` moves body-space parts onto a pivot (dress sleeves named `sleeveN/sleeveP`, held outing props, the player's
+  lantern in the -X hand and tools in the +X hand). `pose()` sets forward swing / outward spread; the player stride, fishing, sitting, ladder and vault poses are in
+  `World3D.update`, villager poses per activity in `limbPose()` (walk, sit/rest, tend, hum, gaze, study, sniff, water, bark, pool, sweep, kneel, lamp, chant, perform,
+  plus watching, a small wave on the first glance, and arms hugged in when averting at high Dread).
+- **Dress** (`npcDress.ts`): coats/robes follow the nipped torso, with lighter lapels, buttons and cuffs; dark cloth is lifted by `liftDark()` (never a flat black blob);
+  hats sit on `hatMount()` (pivot at the head centre, lifted 0.05, tipped back 0.16) with brims narrow enough that the 36 degree game camera still sees both eyes.
+  The player wears a hanging back cape, a hood bunched at the nape, a knitted scarf and a peaked cap on the same mount. Kin traits sit on the new shoulders/back.
+- **Lantern light** sits 0.9 tiles ahead of the held lantern at lantern height (2.2 by day, up to ~32 at night) so it pools on the ground instead of blowing out the wearer.
+- **Close-up hook**: `&charcam=player|<npcId>[:yaw[:dist]]&pose=<kind>&walk=1` (or `window.__GC_CHARCAM`): yaw relative to the character's facing, NPC staged 1.8 tiles
+  east of the player, rolling-log bend, sightline fade, ambient critters and HUD off. The verify script stages everything at `x=30.5&y=50.5&unlock=all`.
