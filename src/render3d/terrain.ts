@@ -471,6 +471,55 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
     return m;
   });
 
+  // Low-tide wrack line: organic kelp clumps and broken foam lace along the sand's waterline. Two merged decal meshes
+  // (cheap), exposed as the tide falls and hidden again as it climbs, so the shore reads differently at each tide state.
+  interface BlobBuf { pos: number[]; idx: number[] }
+  const kelpBuf: BlobBuf = { pos: [], idx: [] }, laceBuf: BlobBuf = { pos: [], idx: [] };
+  const addLobed = (buf: BlobBuf, cx: number, cz: number, r: number, asp: number, rot: number, seed: number, y: number, N = 18): void => {
+    const base = buf.pos.length / 3;
+    buf.pos.push(cx, y, cz);
+    for (let j = 0; j < N; j++) {
+      const a = (j / N) * Math.PI * 2;
+      const w = 1 + 0.24 * Math.sin(3 * a + seed * 2.1) + 0.13 * Math.sin(5 * a + seed * 1.3 + 1) + 0.07 * Math.sin(7 * a + seed * 0.7);
+      const rr = r * w, lx = Math.cos(a) * rr, lz = Math.sin(a) * rr * asp;
+      buf.pos.push(cx + lx * Math.cos(rot) - lz * Math.sin(rot), y, cz + lx * Math.sin(rot) + lz * Math.cos(rot));
+    }
+    for (let j = 0; j < N; j++) buf.idx.push(base, base + 1 + j, base + 1 + ((j + 1) % N));
+  };
+  const geoFromBlob = (buf: BlobBuf): THREE.BufferGeometry | null => {
+    if (!buf.pos.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
+    g.setIndex(buf.idx);
+    return g;
+  };
+  const tHash = (x: number, y: number, s: number): number => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+  for (let y = 1; y < PENINSULA_H - 1; y++) for (let x = 1; x < PENINSULA_W - 1; x++) {
+    if (PENINSULA_GRID[y][x] !== 'sand' || elevAt(x, y) !== 0) continue;
+    const dirs: Array<[number, number]> = [];
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nt = at(x + dx, y + dz);
+      if (nt === 'shallow_water' || nt === 'deep_water' || nt === 'channel') dirs.push([dx, dz]);
+    }
+    if (!dirs.length) continue;
+    const h = tHash(x, y, 7);
+    if (h > 0.72) continue;                                  // sparse, uneven clumps (never a row of discs)
+    const [dx, dz] = dirs[Math.floor(tHash(x, y, 11) * dirs.length)];
+    const tx = -dz, tz = dx, side = tHash(x, y, 13) * 2 - 1;
+    const cx = x + 0.5 + dx * 0.3 + tx * side * 0.24, cz = y + 0.5 + dz * 0.3 + tz * side * 0.24;
+    const seed = x * 1.7 + y * 2.3, rot = Math.atan2(tz, tx), r = 0.15 + tHash(x, y, 17) * 0.16;
+    addLobed(kelpBuf, cx, cz, r, 1.6 + tHash(x, y, 19) * 0.8, rot + tHash(x, y, 23) * 0.6, seed, 0.027);
+    if (h < 0.42) addLobed(laceBuf, cx - dx * 0.08, cz - dz * 0.08, r * 1.35, 0.65, rot + 0.4, seed + 2.3, 0.03, 14);
+  }
+  const kelpMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#57502e', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  const kelpGeo = geoFromBlob(kelpBuf);
+  const kelpMesh = kelpGeo ? new THREE.Mesh(kelpGeo, kelpMat) : null;
+  if (kelpMesh) { kelpMesh.renderOrder = 2; kelpMesh.name = 'tide-wrack-kelp'; group.add(kelpMesh); }
+  const laceMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#e4f2e8', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  const laceGeo = geoFromBlob(laceBuf);
+  const laceMesh = laceGeo ? new THREE.Mesh(laceGeo, laceMat) : null;
+  if (laceMesh) { laceMesh.renderOrder = 2; laceMesh.name = 'tide-wrack-foam'; group.add(laceMesh); }
+
   let lastTide = -1;
   return {
     group, puddles, puddleMeshes,
@@ -478,6 +527,10 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
     update(t, tide01, dread01, waterTint, rain01 = 0, chop01 = 0.1, blood01 = 0, light01 = 1) {
       wetMat.opacity = 0.14 + tide01 * 0.3 + rain01 * 0.08;
       foamMat.color.setScalar(0.5 + 0.5 * Math.min(1, light01)); // unlit foam must not glow against an overcast sea
+      // the wrack line shows as the tide falls, and storm chop lifts pale foam lace off it
+      const exposed = Math.max(0, 1 - tide01 * 1.12);
+      kelpMat.opacity = 0.68 * exposed;
+      laceMat.opacity = exposed * (0.18 + chop01 * 0.22 + rain01 * 0.08) * (0.78 + 0.22 * Math.sin(t * 1.1));
       // the waterline follows the real tide continuously: the shallows lie thin at dead low, deep and opaque at full high
       const lift = -0.02 + tide01 * 0.15;
       const key = Math.round(tide01 * 200);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WEATHER_LOOK } from '../data/weather';
+import { WEATHER_LOOK, type WeatherLook } from '../data/weather';
 import { WeatherKind } from '../types';
 import { gcUniforms } from './gcShader';
 import { applyGcShader } from './gcShader';
@@ -49,9 +49,9 @@ export class WeatherFx {
   /** Jump straight to the target next frame (game start, debug hooks). */
   snap(): void { this.snapNext = true; }
 
-  /** Ease the look toward `kind`; returns the current blended look. */
-  update(dt: number, kind: WeatherKind, dread01: number, visible: boolean): WeatherLookNow {
-    const T = WEATHER_LOOK[visible ? kind : 'clear'];
+  /** Ease the look toward `kind` (or an explicit transitioning target look); returns the current blended look. */
+  update(dt: number, kind: WeatherKind, dread01: number, visible: boolean, targetLook?: WeatherLook): WeatherLookNow {
+    const T = visible ? (targetLook ?? WEATHER_LOOK[kind]) : WEATHER_LOOK.clear;
     // the first frame (and any location change) snaps; afterwards the look eases with a ~6 s time constant
     const k = this.snapNext ? 1 : 1 - Math.exp(-dt / 6);
     this.snapNext = false;

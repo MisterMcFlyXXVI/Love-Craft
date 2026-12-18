@@ -7,13 +7,13 @@
 
 /* ---- Clean world: single proximity cue, speech bubbles, no standing nameplates ---- */
 .gc-label.cue {
-  display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border-radius: 999px;
+  display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border-radius: 999px; max-width: min(78vw, 270px);
   background: rgba(20, 26, 29, 0.92); border: 1.5px solid var(--acc); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5), inset 0 0 0 2px rgba(0, 0, 0, 0.25);
   font-size: 0.7rem; margin-top: -6px;
 }
 .gc-label.cue .cue-key { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px; background: var(--paper); color: var(--ink); font: 700 0.62rem/1 Georgia, serif; border: 1px solid #8a7a4a; }
 .gc-label.cue b { display: inline; color: #fff3cf; font-size: 0.72rem; }
-.gc-label.cue i { display: inline; color: #b9c9c2; font-size: 0.64rem; opacity: 0.85; }
+.gc-label.cue i { display: inline; color: #b9c9c2; font-size: 0.64rem; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gc-label.cue i::before { content: '· '; }
 .gc-label.speech { background: var(--paper); color: var(--ink); border: 1.5px solid #8a7a4a; border-radius: 12px; max-width: 150px; white-space: normal; padding: 4px 9px; text-shadow: none; margin-top: -4px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
 .gc-label.speech em { font-style: italic; font-size: 0.64rem; line-height: 1.2; }

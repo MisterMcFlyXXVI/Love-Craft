@@ -35,7 +35,9 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The full Dread 0/50/100 gate (main + recovery + HUD guardrail + character close-ups/turnarounds) runs under
+    # SwiftShader; it can take 20+ minutes, so give the job headroom instead of cancelling at the 20-minute mark.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

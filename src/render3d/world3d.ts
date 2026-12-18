@@ -27,7 +27,7 @@ import {
 } from '../state/gameState';
 import { h2, LAYOUT, NODES, reservedTile, sectorAt } from '../data/worldMap';
 import { spotOf } from '../data/villagers';
-import { VISITORS, VISITOR_BY_ID, visitorsPresent, visitorSpotFor } from '../data/visitors';
+import { VISITORS, VISITOR_BY_ID, visitorsPresent, visitorReaction, visitorSpotFor } from '../data/visitors';
 import { CAUSEWAY_LAMP_TILES, OBELISK_TILE, projectDone } from '../data/projects';
 import { FishSim, SimEvent } from '../state/fishSim';
 import { FishingState, LurkerEntity, NpcDef, SaveState, WorldPickup } from '../types';
@@ -53,7 +53,7 @@ import { isTreeProp, treeReady, treeSpeciesOf, treeYoung } from '../data/orchard
 import { SeasonFx } from './seasonFx';
 import { WeatherFx } from './weatherFx';
 import { AmbientFx } from './ambientFx';
-import { tideHeightAt, weatherAt } from '../data/weather';
+import { tideHeightAt, tideInfo, weatherAt, weatherLookAt } from '../data/weather';
 import { WorldDecor } from './landmarks';
 import { BurstKind, TraverseFx } from './traverseFx';
 import { buildGrotto } from './grottoScene';
@@ -149,6 +149,28 @@ class LabelLayer {
 
 interface Actor { group: THREE.Group; body: THREE.Object3D; shadow: THREE.Mesh; x: number; z: number; heading: number; seed: number; twin?: THREE.Object3D; wisp?: boolean; root?: Loc; glanced?: boolean; nod?: number; blink?: { next: number; start: number; dur: number; lag: number }; roam?: { ox: number; oz: number; gx: number; gz: number; wait: number; on: boolean }; path?: Array<[number, number]>; pathKey?: string; held?: Record<string, THREE.Object3D>; fxT?: number; act?: string; limbs?: Limbs; twinLimbs?: Limbs }
 interface PickupVis { obj: THREE.Object3D; wings: THREE.Mesh[]; seed: number; baseY: number; kind: 'forage' | 'bug'; shadow: THREE.Mesh; ring?: THREE.Mesh; startle?: number }
+
+/** Organic foam-lace decal under a shoreline wash-up: a scalloped ring broken into arcs (never a uniform circle). */
+function washFoamGeo(seed: number): THREE.BufferGeometry {
+  const pos: number[] = [], idx: number[] = [];
+  const N = 28;
+  const wobble = (a: number, k: number): number => 1 + 0.2 * Math.sin(3 * a + seed * 1.7) + 0.11 * Math.sin(5 * a + seed * 2.3 + k) + 0.07 * Math.sin(7 * a + seed);
+  for (let j = 0; j < N; j++) {
+    const a = (j / N) * Math.PI * 2;
+    const outer = 0.52 * wobble(a, 0), inner = outer * (0.56 + 0.1 * Math.sin(4 * a + seed));
+    pos.push(Math.cos(a) * inner, Math.sin(a) * inner, 0, Math.cos(a) * outer, Math.sin(a) * outer, 0);
+  }
+  for (let j = 0; j < N; j++) {
+    const a = (j / N) * Math.PI * 2;
+    if (Math.sin(a * 2 + seed * 1.3) > 0.62 || Math.sin(a * 3 - seed) > 0.78) continue;
+    const k = j * 2, n = ((j + 1) % N) * 2;
+    idx.push(k, k + 1, n + 1, k, n + 1, n);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
 
 export class World3D {
   readonly renderer: THREE.WebGLRenderer;
@@ -652,9 +674,10 @@ export class World3D {
     const sl = this.seasonFx.look;
     const peninsulaOn = loc === 'peninsula';
     const daylight = peninsulaOn ? Math.max(0, 1 - sky.lantern) : 0;
-    // --- weather: eased toward the real-time forecast (Clear / Sea Fog / Rain / Storm Tide)
+    // --- weather: eased toward the real-time forecast (Clear / Sea Fog / Rain / Storm Tide), with a front-to-front blend
     const wxKind = peninsulaOn ? weatherAt(state.day, state.minuteOfDay, season, dread).kind : 'clear';
-    const wl = this.weatherFx.update(dt, wxKind, d01, peninsulaOn);
+    const wxTarget = peninsulaOn ? weatherLookAt(state.day, state.minuteOfDay, season, dread) : undefined;
+    const wl = this.weatherFx.update(dt, wxKind, d01, peninsulaOn, wxTarget);
     const fogCol = new THREE.Color(sky.fog);
     if (peninsulaOn) fogCol.lerp(sl.fogTint, sl.fogMix * (0.35 + daylight * 0.65));
     const sallow = fogCol.lerp(new THREE.Color('#8a8460'), Math.min(0.55, d01 * 0.6));
@@ -1043,9 +1066,10 @@ export class World3D {
         this.pickupGroup.add(obj, shadow);
         let ring: THREE.Mesh | undefined;
         if (pk.uid.startsWith('sea_') || pk.uid.startsWith('storm_')) {
-          // wash-ups: a pale shimmering ring on the wet sand so they read as "something for you" from the game camera
-          ring = new THREE.Mesh(new THREE.RingGeometry(seaPk ? 0.38 : 0.3, seaPk ? 0.54 : 0.44, 14), applyGcShader(new THREE.MeshBasicMaterial({ color: '#dff6ff', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide })));
-          ring.rotation.x = -Math.PI / 2; ring.renderOrder = 3;
+          // wash-ups: a broken foam-lace splash on the wet sand so they read as "something for you" from the game camera
+          const sc = seaPk ? 1.14 : 1;
+          ring = new THREE.Mesh(washFoamGeo(pk.bobSeed), applyGcShader(new THREE.MeshBasicMaterial({ color: '#dff6ff', transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide })));
+          ring.rotation.x = -Math.PI / 2; ring.rotation.z = pk.bobSeed * 0.7; ring.scale.setScalar(sc); ring.renderOrder = 3;
           this.pickupGroup.add(ring);
         }
         v = { obj, wings, seed: pk.bobSeed, baseY: pk.kind === 'bug' ? (isCrawler(pk.itemId) ? 0.03 : 0.5) : 0.05, kind: pk.kind, shadow, ring };
@@ -1066,12 +1090,12 @@ export class World3D {
         v.obj.rotation.y = crawl ? t * 0.8 + v.seed : Math.atan2(v.obj.position.x - ox, v.obj.position.z - oz) || v.obj.rotation.y;
         v.wings.forEach((w, i) => { w.rotation.z = (i ? -1 : 1) * Math.sin(t * (28 + v.startle! * 18) + v.seed) * 0.8; });
         v.shadow.position.set(v.obj.position.x, gh + 0.014, v.obj.position.z);
-        if (v.ring) { v.ring.position.set(v.obj.position.x, gh + 0.04, v.obj.position.z); v.ring.scale.setScalar(1 + 0.15 * Math.sin(t * 3 + v.seed)); (v.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.3 * Math.sin(t * 3 + v.seed); }
+        if (v.ring) { const sc = isSea(pk.itemId) ? 1.14 : 1; v.ring.position.set(v.obj.position.x, gh + 0.04, v.obj.position.z); v.ring.rotation.z = v.seed * 0.7 + Math.sin(t * 0.55 + v.seed) * 0.16; v.ring.scale.setScalar(sc * (1 + 0.12 * Math.sin(t * 2.4 + v.seed))); (v.ring.material as THREE.MeshBasicMaterial).opacity = 0.34 + 0.24 * Math.sin(t * 2.4 + v.seed); }
       } else {
         v.obj.position.set(pk.tx + 0.5, gh + v.baseY + (pk.itemId === 'void_egg' ? 0.08 + bob * 0.04 : 0), pk.ty + 0.5);
         v.obj.rotation.y = t * 0.4 + v.seed;
         v.shadow.position.set(pk.tx + 0.5, gh + 0.014, pk.ty + 0.5);
-        if (v.ring) { v.ring.position.set(pk.tx + 0.5, gh + 0.04, pk.ty + 0.5); v.ring.scale.setScalar(1 + 0.15 * Math.sin(t * 3 + v.seed)); (v.ring.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.3 * Math.sin(t * 3 + v.seed); }
+        if (v.ring) { v.ring.position.set(pk.tx + 0.5, gh + 0.04, pk.ty + 0.5); v.ring.rotation.z = v.seed * 0.7 + Math.sin(t * 0.55 + v.seed) * 0.16; v.ring.scale.setScalar(1 + 0.12 * Math.sin(t * 2.4 + v.seed)); (v.ring.material as THREE.MeshBasicMaterial).opacity = 0.34 + 0.24 * Math.sin(t * 2.4 + v.seed); }
       }
     }
     for (const [uid, v] of this.pickups) if (!seen.has(uid)) { this.pickupGroup.remove(v.obj, v.shadow); if (v.ring) this.pickupGroup.remove(v.ring); this.pickups.delete(uid); }
@@ -1174,10 +1198,13 @@ export class World3D {
   private updateNpcs(rc: RenderContext, loc: Loc, dt: number, t: number): void {
     const { state } = rc;
     const here = new Set(visitorsPresent(state, state.minuteOfDay).map((v) => v.id));
-    const wxHunch = loc === 'peninsula' && weatherAt(state.day, state.minuteOfDay, getSeason(state), state.dread).kind !== 'clear';
+    const wxKind = loc === 'peninsula' ? weatherAt(state.day, state.minuteOfDay, getSeason(state), state.dread).kind : 'clear';
+    const tideNow = loc === 'peninsula' ? tideInfo(state.day, state.minuteOfDay).level : 'rising';
+    const wxHunch = loc === 'peninsula' && wxKind !== 'clear';
     for (const def of [...NPCS, ...VISITORS]) {
       const a = this.npcActors.get(def.id)!;
       const vis = VISITOR_BY_ID[def.id];
+      const react = vis ? visitorReaction(def.id, wxKind, tideNow) : null;
       const home = npcHome(state, def);
       const cc = charCam();
       const staged = !!cc && cc.target === def.id;          // debug close-up: stand this character beside the player
@@ -1266,6 +1293,8 @@ export class World3D {
       if (watching && !moving) { rx += 0.06 + Math.sin(t * 0.7 + a.seed) * 0.02; }
       if (averting) rz += Math.sin(t * 14 + a.seed) * 0.03 * dread01;
       if (wxHunch && !moving && sp.kind === 'idle') rx += 0.07;
+      if (react?.stance === 'hunkered') { rx += 0.11; sy *= 0.97; }
+      else if (react?.stance === 'brisk') rx += 0.04;
       // breathing: a slow chest swell, a little stronger while paused
       const br = Math.sin(t * 1.7 + a.seed);
       a.body.position.y = y; a.body.rotation.x = rx; a.body.rotation.z = rz; a.body.scale.set(1.1 * (1 + br * 0.006), 1.1 * sy * (1 + br * 0.014), 1.1 * (1 + br * 0.006));

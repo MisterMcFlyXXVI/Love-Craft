@@ -1,5 +1,5 @@
 import { SAPLING_PRICE } from './orchard';
-import type { NpcDef, SaveState } from '../types';
+import type { NpcDef, SaveState, TideLevel, WeatherKind } from '../types';
 import { ATELIER_SPOT, atelierBuilt, visitorUnlocked, type GateState } from './unlocks';
 import type { Archetype } from './villagers';
 import { wispNight } from './roster';
@@ -105,6 +105,39 @@ export const VISITORS: VisitorDef[] = [
 ];
 
 export const VISITOR_BY_ID: Record<string, VisitorDef> = Object.fromEntries(VISITORS.map((v) => [v.id, v]));
+
+// ---------------------------------------------------------------- weather & tide reactions (pure, never saved)
+export type VisitorStance = 'open' | 'brisk' | 'hunkered';
+export interface VisitorReaction { stance: VisitorStance; line: string }
+const VISITOR_WEATHER: Record<string, Record<WeatherKind, string>> = {
+  quillon: { clear: 'Clear skies! Ideal for selling things that do not exist.', fog: 'Fog! It makes the forgeries mysterious.', rain: 'Rain! I have moved the velvet. Buy faster.', storm: 'A Storm Tide! The stall is closed in spirit, not in fact.' },
+  marrow: { clear: 'The sea is calm. I do not trust calm.', fog: 'Fog. I know this fog from the wrong side of the water.', rain: 'Rain on the wreck. It sounds like the old deck.', storm: 'The Storm Tide. Stay back from the strand, friend.' },
+  lamplighter: { clear: 'A clear night. I will keep the lamps trim.', fog: 'Fog by the shore. Keep a lantern close.', rain: 'Rain on the wicks. I have them under my coat.', storm: 'The squall is here. Walk inside my ring of light.' },
+  pip_pym: { clear: 'Wilbur: Fine weather for a full till! Whate: ...fine weather.', fog: 'Wilbur: Fog is good for business! Whate: ...whose?', rain: 'Wilbur: The awning leaks only on my side! Whate: ...side.', storm: 'Wilbur: The stall holds! Whate: ...barely.' },
+  maren_selene: { clear: 'Asenath: Sun for the silk! Waite: ...', fog: 'Asenath: Fog makes the cloth look haunted. Waite: ...it is.', rain: 'Asenath: Rain! Buy a slicker; we have accepted fate.', storm: 'Asenath: The wind is stealing the patterns! Waite: ...good.' },
+  salt_draper: { clear: 'The colours show true in clear light.', fog: 'Fog softens the weave. I do not bind it.', rain: 'Damp wool. It will remember the rain.', storm: 'The storm pulls at every rug. Let it tug.' },
+  vex: { clear: 'A clear day! The beetles are out in force!', fog: 'Fog brings the moths down. Excellent!', rain: 'Rain! The crawlers come up to drink!', storm: 'Storm! The tent flaps like a trapped wing!' },
+  orin: { clear: 'Clear water, friend. The fish can see my hook.', fog: 'Fog on the reef. The fish hear better than they see.', rain: 'Rain on the dock. The fish do not mind. I mind.', storm: 'Storm surf! Stay off the pier; the sea is asking for names.' },
+  wisp: { clear: 'The dark is still thin. Not yet.', fog: 'Fog is only the world forgetting its own edges.', rain: 'Rain writes on the water in a language I almost know.', storm: 'The squall scatters the rest of us. I wait.' },
+};
+const VISITOR_TIDE: Record<string, Record<TideLevel, string>> = {
+  quillon: { low: 'Low tide! All the best wreckage comes in.', rising: 'The tide is rising; prices are not.', high: 'High water. The good stuff is still out at sea.', falling: 'The ebb is here! I can smell the salvage.' },
+  marrow: { low: 'Low tide. The bones of the old landing show.', rising: 'Rising water. It sounds like the night we sank.', high: 'High tide. The sea is standing over me.', falling: 'Falling. Things come back when the sea lets them.' },
+  lamplighter: { low: 'Low tide. My lamp ring holds the dark off the sand.', rising: 'Rising water. I will walk the lamps again.', high: 'High tide. Worse things reach the shore at high water.', falling: 'Ebb tide. The shoreline is giving back again.' },
+  pip_pym: { low: 'Wilbur: Low tide stock! Whate: ...same stock.', rising: 'Wilbur: Tide rising! Whate: ...prices rising? Wilbur: No.', high: 'Wilbur: High tide, the crates are up the steps! Whate: ...as are we.', falling: 'Wilbur: Ebb tide! New crates! Whate: ...the same crates.' },
+  maren_selene: { low: 'Asenath: Low tide, the weeds are easy to gather! Waite: ...', rising: 'Asenath: The water is climbing the posts. Waite: ...hang the cloth higher.', high: 'Asenath: High tide! Close the awning side. Waite: ...yes.', falling: 'Asenath: Ebb tide, and the dye is coming off the rocks. Waite: ...lovely.' },
+  salt_draper: { low: 'The low sun, the low tide. Colours like that.', rising: 'Rising tide. The water pulls the dyes.', high: 'High tide. The loom knocks to the rhythm of it.', falling: 'The ebb leaves the good kelp on the line.' },
+  vex: { low: 'Low tide! The rock pools are a hunting party!', rising: 'Rising tide! The shore is emptying out!', high: 'High tide! The critters have gone to bed!', falling: 'Falling tide! The little things come back!' },
+  orin: { low: 'Low tide! The pools are full of little fish.', rising: 'Rising water, friend. The surf is waking.', high: 'High water. The big ones are in close.', falling: 'The ebb takes them out. I will follow.' },
+  wisp: { low: 'Low water. The shore is empty and honest.', rising: 'The water rises. Some of us wash upward.', high: 'High water. The deep is nearer than it seems.', falling: 'The ebb carries the lost things back.' },
+};
+/** How a visitor reads the sky and the tide right now: a stance for posing and a line for dialogue. */
+export function visitorReaction(id: string, weather: WeatherKind, tide: TideLevel): VisitorReaction {
+  const weatherLine = VISITOR_WEATHER[id]?.[weather] ?? 'The weather has turned.';
+  const tideLine = VISITOR_TIDE[id]?.[tide] ?? '';
+  const stance: VisitorStance = weather === 'storm' ? 'hunkered' : weather === 'clear' ? 'open' : 'brisk';
+  return { stance, line: `${weatherLine} ${tideLine}`.trim() };
+}
 
 export interface VisitorProgress { step: number; lastTrade: number; lastService: number }
 export const emptyProgress = (): VisitorProgress => ({ step: 0, lastTrade: -1, lastService: -1 });

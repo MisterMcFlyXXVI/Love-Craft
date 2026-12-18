@@ -1,6 +1,6 @@
 import { CULT_SITES, LANDMARKS, NODES, OVERLOOK, PLOT_SITES, SCENERY, CULT_AT, plotAtTile } from '../data/worldMap';
 import { ITEMS } from '../data/catalog';
-import { weatherAt } from '../data/weather';
+import { tideEffect, tideInfo, weatherAt } from '../data/weather';
 import { canStep, getSeason, isTileWalkable, PENINSULA_ELEV, PENINSULA_GRID, PENINSULA_H, PENINSULA_W } from './gameState';
 import type { SaveState } from '../types';
 
@@ -149,7 +149,9 @@ const memo = new Map<string, Outing | null>();
 export function villagerOuting(state: SaveState, id: string, hx: number, hz: number): Outing | null {
   if (!PREFS[id]) return null;
   // the answer only changes with the minute (and Dread band / placed props): memoise per frame-burst
-  const key = `${id}|${hx},${hz}|${state.day}|${state.minuteOfDay}|${state.dread >= 65}|${state.placedProps.length}`;
+  const wxi = weatherAt(state.day, state.minuteOfDay, getSeason(state), state.dread);
+  const tide = tideInfo(state.day, state.minuteOfDay).level;
+  const key = `${id}|${hx},${hz}|${state.day}|${state.minuteOfDay}|${state.dread >= 65}|${state.placedProps.length}|${wxi.kind}|${tide}`;
   if (memo.has(key)) return memo.get(key)!;
   if (memo.size > 64) memo.clear();
   const out = computeOuting(state, id, hx, hz);
@@ -161,13 +163,17 @@ function computeOuting(state: SaveState, id: string, hx: number, hz: number): Ou
   const m = state.minuteOfDay, day = state.day;
   const wx = weatherAt(day, m, getSeason(state), state.dread).kind;
   const wet = wx === 'rain' || wx === 'storm';
+  const tide = tideInfo(day, m).level;
+  const tideFx = tideEffect(tide);
   const dread = state.dread;
   let kinds: OutingKind[] | null = null;
   const slot = Math.floor(m / SLOT);
   const r = hash(`${id}:${day}:${slot}`);
+  const lowTide = tide === 'low' && !wet && hash(`${id}:${day}:${slot}:tide`) < 0.4;
   if (m >= DUSK_FROM && m < DUSK_TO && DEVOUT[id]) kinds = [DEVOUT[id][m < DUSK_FROM + 40 ? 0 : 1], DEVOUT[id][1]];
   else if (m >= DAY_FROM && m < DAY_TO) {
     if (dread >= 65 && r < 0.6) kinds = ['kneel', 'chant'];            // high Dread: the whole village drifts to the shrine
+    else if (!wet && lowTide && prefs.includes('pool')) kinds = ['pool', ...prefs]; // the ebb bares the tidepools: go and look
     else if (!wet && r < 0.62) kinds = [prefs[Math.floor(hash(`${id}:${day}:${slot}:k`) * prefs.length)], ...prefs];
     else if (wet && DEVOUT[id] && r < 0.3) kinds = [...DEVOUT[id]];    // only the zealous kneel in the rain
   }
@@ -175,6 +181,7 @@ function computeOuting(state: SaveState, id: string, hx: number, hz: number): Ou
   const sites = sitesFor(state, hx, hz);
   for (const k of kinds) {
     if (wet && !CULT_OUTINGS.has(k)) continue;
+    if (k === 'pool' && !tideFx.tidepools) continue;                  // tidepools are only exposed at low / falling tide
     const list = sites.filter((s) => s.kind === k);
     if (!list.length) continue;
     // prefer nearby spots: a weighted pick that favours short walks

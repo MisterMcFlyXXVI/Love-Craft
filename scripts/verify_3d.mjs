@@ -300,6 +300,51 @@ try {
       await captureShot(page, errors, name, 'recovery-save-warning', extraIssues);
       await ctx.close();
     }
+
+    // Pass 4 HUD guardrail: comma-formatted currency stays readable inside the HUD at both viewports, and the clean
+    // world shows at most one proximity cue (never standing nameplates over characters or buildings).
+    for (const vp of VIEWPORTS) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+      const page = await ctx.newPage();
+      const errors = [];
+      wireErrors(page, errors);
+      await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1', teeth: '1234567890', day: '12' }), { waitUntil: 'load' });
+      const extraIssues = [];
+      try {
+        await page.waitForFunction(() => document.getElementById('val-teeth')?.textContent === '1,234,567,890', null, { timeout: 8000 });
+        const check = await page.evaluate(() => {
+          const wallet = document.querySelector('.hud-wallet');
+          const pill = document.querySelector('.hud-top .hud-pill');
+          const wr = wallet?.getBoundingClientRect();
+          const pr = pill?.getBoundingClientRect();
+          const labels = [...document.querySelectorAll('.gc-label')].filter((el) => getComputedStyle(el).display !== 'none');
+          return {
+            teeth: document.getElementById('val-teeth')?.textContent ?? '',
+            walletOverflow: wallet ? wallet.scrollWidth > wallet.clientWidth + 1 : true,
+            pillOverflow: pill ? pill.scrollWidth > pill.clientWidth + 1 : true,
+            clipRight: !!wr && wr.right > innerWidth + 1,
+            clipLeft: !!wr && wr.left < -1,
+            pillRight: !!pr && pr.right > innerWidth + 1,
+            labels: labels.length,
+            labelClasses: labels.map((el) => el.className),
+            title: wallet?.getAttribute('title') ?? '',
+          };
+        });
+        if (check.teeth !== '1,234,567,890') extraIssues.push(`teeth display unexpected: ${JSON.stringify(check.teeth)}`);
+        if (check.walletOverflow) extraIssues.push('HUD wallet overflows its pill');
+        if (check.pillOverflow) extraIssues.push('HUD pill overflows its box');
+        if (check.clipRight || check.clipLeft) extraIssues.push('HUD wallet clips outside the viewport');
+        if (check.pillRight) extraIssues.push('HUD pill clips outside the viewport');
+        if (!/1,234,567,890/.test(check.title)) extraIssues.push('HUD wallet title does not hold the full Teeth value');
+        if (check.labels > 1) extraIssues.push(`expected at most one proximity cue, found ${check.labels} labels`);
+        if (check.labelClasses.some((c) => !/\b(cue|speech)\b/.test(c))) extraIssues.push(`unexpected standing label: ${check.labelClasses.join(', ')}`);
+      } catch {
+        extraIssues.push('comma-formatted HUD currency did not render');
+      }
+      const name = `hud-currency-${vp.label}-${vp.width}x${vp.height}.png`;
+      await captureShot(page, errors, name, 'hud-currency', extraIssues);
+      await ctx.close();
+    }
   }
   // ---------------------------------------------------------------- character close-up pass
   if (args.chars && isGamePage) {

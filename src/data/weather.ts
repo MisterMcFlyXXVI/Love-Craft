@@ -13,6 +13,13 @@ import { Season, TideLevel, WeatherKind } from '../types';
 export const TIDE_PERIOD_MIN = 744; // 12h 24m
 const TIDE_NAMES: Record<TideLevel, string> = { low: 'Low', rising: 'Rising', high: 'High', falling: 'Falling' };
 export const tideName = (t: TideLevel): string => TIDE_NAMES[t];
+/** Player-facing effect of each tide state (HUD tooltip, Ledger, dialogue and the fishing/outing rules). */
+export const TIDE_HINTS: Record<TideLevel, string> = {
+  low: 'Tidepools bared; the strand gives up its wash-ups.',
+  rising: 'The water climbs; surf fish move in and the strand shrinks.',
+  high: 'The strand is under water; no wash-ups and few tidepool fish.',
+  falling: 'The ebb exposes the wrack line; most wash-ups return.',
+};
 
 export interface TideInfo {
   level: TideLevel;
@@ -24,6 +31,10 @@ export interface TideInfo {
   minsToChange: number;
   /** The label it changes into. */
   next: TideLevel;
+  /** Short readable hint for the current state. */
+  hint: string;
+  /** 0..1 progress through the current state (label). */
+  phase01: number;
 }
 
 const LOW_BELOW = 0.2;
@@ -55,7 +66,12 @@ export function tideInfo(day: number, minute: number): TideInfo {
     const l = levelOf(abs + m);
     if (l !== level) { next = l; mins = m; break; }
   }
-  return { level, height, incoming: tideHeight(abs + 1) > height, minsToChange: mins, next };
+  let since = 0;
+  for (let m = 1; m <= TIDE_PERIOD_MIN; m++) {
+    if (levelOf(abs - m) !== level) { since = m - 1; break; }
+  }
+  const span = Math.max(1, since + mins);
+  return { level, height, incoming: tideHeight(abs + 1) > height, minsToChange: mins, next, hint: TIDE_HINTS[level], phase01: since / span };
 }
 
 /** The 4-state tide label (replaces the old 3-state function; same signature). */
@@ -73,6 +89,21 @@ export function tideHeightAt(day: number, minute: number): number {
 export function tideIn(list: readonly TideLevel[] | undefined, tide: TideLevel): boolean {
   if (!list) return true;
   return list.includes(tide) || (tide === 'falling' && list.includes('rising'));
+}
+
+/** What a tide state exposes or covers. Shared by fishing weights, shore wash-ups and villager outings. */
+export interface TideEffect {
+  /** Tidepools are bared enough to fish and peer into. */
+  tidepools: boolean;
+  /** The strand gives back (most) wash-ups. */
+  washups: boolean;
+}
+export function tideEffect(tide: TideLevel): TideEffect {
+  return { tidepools: tide === 'low' || tide === 'falling', washups: tide !== 'high' };
+}
+/** Sea-creature wash-up keep rule: low shows everything, falling most, rising some, high nothing. */
+export function shoreWashupKeep(tide: TideLevel, idx: number): boolean {
+  return tide === 'low' ? true : tide === 'falling' ? idx % 3 !== 2 : tide === 'rising' ? idx % 2 === 0 : false;
 }
 
 /** Upcoming turns of the tide as clock times, for the Ledger tide table. */
@@ -112,6 +143,8 @@ function hash01(n: number): number {
 }
 
 export const WEATHER_BLOCK_MIN = 360;
+/** A new front eases in over the first 24 minutes of its 6-hour block. */
+export const WEATHER_BLEND_MIN = 24;
 const blockOf = (day: number, minute: number): number => Math.max(0, day) * 4 + Math.floor(minute / WEATHER_BLOCK_MIN);
 
 function rollBlock(block: number, season: Season): WeatherKind {
@@ -139,18 +172,30 @@ export interface WeatherInfo {
   /** Minutes until the next block (a new roll). */
   minsToShift: number;
   next: WeatherKind;
+  /** The previous block's weather (what this front is transitioning away from). */
+  prev: WeatherKind;
+  /** 0..1 progress through the current 6-hour block. */
+  progress: number;
+  /** 0..1 eased transition from the previous front into this one. */
+  transition: number;
 }
 
 export function weatherAt(day: number, minute: number, season: Season, dread: number): WeatherInfo {
   const b = blockOf(day, minute);
   const kind = wxDebug.weather ?? dreadUpgrade(rollBlock(b, season), dread);
+  const prev = wxDebug.weather ?? dreadUpgrade(rollBlock(b - 1, season), dread);
   const next = wxDebug.weather ?? dreadUpgrade(rollBlock(b + 1, season), dread);
+  const into = minute % WEATHER_BLOCK_MIN;
+  const t = Math.min(1, into / WEATHER_BLEND_MIN);
   return {
     kind,
     name: weatherName(kind, dread),
     strength: 0.55 + hash01(b * 977 + 5) * 0.45,
-    minsToShift: WEATHER_BLOCK_MIN - (minute % WEATHER_BLOCK_MIN),
+    minsToShift: WEATHER_BLOCK_MIN - into,
     next,
+    prev,
+    progress: into / WEATHER_BLOCK_MIN,
+    transition: t * t * (3 - 2 * t),
   };
 }
 
@@ -191,6 +236,35 @@ export const WEATHER_LOOK: Record<WeatherKind, WeatherLook> = {
   rain: { fogMul: 0.68, lightMul: 0.68, grey: 0.38, rain: 0.7, chop: 0.55, wind: 0.5, flashRate: 0 },
   storm: { fogMul: 0.58, lightMul: 0.56, grey: 0.55, rain: 1, chop: 1, wind: 1, flashRate: 0.045 },
 };
+/**
+ * The look the sky/fog/chop/wind should be easing toward right now. Inside the first WEATHER_BLEND_MIN minutes of a
+ * new weather block this blends from the previous front's look, so a Clear -> Storm change rolls in instead of popping
+ * (the renderer still adds its own short smoothing on top). Forced debug weather snaps straight to its look.
+ */
+export function weatherLookAt(day: number, minute: number, season: Season, dread: number): WeatherLook {
+  const b = blockOf(day, minute);
+  const cur = wxDebug.weather ?? dreadUpgrade(rollBlock(b, season), dread);
+  const prev = wxDebug.weather ?? dreadUpgrade(rollBlock(b - 1, season), dread);
+  const z = WEATHER_LOOK[cur];
+  if (cur === prev || wxDebug.weather !== null) return z;
+  const a = WEATHER_LOOK[prev];
+  const t = Math.min(1, (minute % WEATHER_BLOCK_MIN) / WEATHER_BLEND_MIN);
+  const k = t * t * (3 - 2 * t);
+  if (k <= 0) return a;
+  if (k >= 1) return z;
+  const mix = (x: number, y: number): number => x + (y - x) * k;
+  return {
+    fogMul: mix(a.fogMul, z.fogMul), lightMul: mix(a.lightMul, z.lightMul), grey: mix(a.grey, z.grey),
+    rain: mix(a.rain, z.rain), chop: mix(a.chop, z.chop), wind: mix(a.wind, z.wind), flashRate: mix(a.flashRate, z.flashRate),
+  };
+}
+
+/** Short fishing outlook line for the HUD tooltip and the Ledger. */
+export function fishingMood(kind: WeatherKind, tide: TideLevel): string {
+  const wx = kind === 'storm' ? 'Storm surf: big shadows, fast bites' : kind === 'rain' ? 'Rain: small fish and shore critters stir' : kind === 'fog' ? 'Sea fog: mid-size shadows and horrors' : 'Clear water: steady bites';
+  const td = tide === 'low' ? 'tidepools bared' : tide === 'falling' ? 'ebb brings wash-ups' : tide === 'rising' ? 'surf waking' : 'high water';
+  return `${wx} · ${td}`;
+}
 
 /** Multiplier on the chance a fish with this definition is the one that shows up. */
 export function fishWeatherWeight(def: { horror?: boolean; shadow: string }, kind: WeatherKind, zone: string, tide: TideLevel): number {
@@ -199,8 +273,9 @@ export function fishWeatherWeight(def: { horror?: boolean; shadow: string }, kin
   else if (kind === 'rain') w *= def.shadow === 'tiny' || def.shadow === 'small' ? 1.4 : 1.1;
   else if (kind === 'storm') w *= def.shadow === 'huge' || def.shadow === 'large' ? 1.4 : 0.8;
   else if (kind === 'fog' && (def.shadow === 'medium' || def.shadow === 'large')) w *= 1.15;
-  if (zone === 'tidepool') w *= tide === 'low' ? 1.35 : tide === 'high' ? 0.7 : 1;
-  else if (zone === 'surf') w *= tide === 'rising' || tide === 'high' ? 1.12 : 1;
+  if (zone === 'tidepool') w *= tide === 'low' ? 1.35 : tide === 'falling' ? 1.15 : tide === 'rising' ? 0.95 : 0.5;
+  else if (zone === 'surf') w *= tide === 'rising' ? 1.15 : tide === 'high' ? 1.05 : tide === 'low' ? 0.9 : 1;
+  else if (zone === 'dock') w *= tide === 'high' ? 1.1 : tide === 'rising' ? 1.05 : 0.95;
   return w;
 }
 

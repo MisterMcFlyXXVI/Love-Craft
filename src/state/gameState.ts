@@ -8,7 +8,7 @@ import { ATELIER_POS, atelierBuilt, defaultUnlocks, normalizeUnlocks, plotBuilt,
 import { defaultSanctum, doorAt, doorOpen, HALL_EXIT_TILE, isFixture, normalizeSanctum, roomAt, roomUnlocked, DOORS } from '../data/sanctumRooms';
 import { BUG_DEFS, DAYS_PER_SEASON, SEASON_ORDER } from '../data/fishCatalog';
 import { SEA_SHORE_DEFS } from '../data/contentFauna';
-import { getTideLevel, tideIn, weatherAt } from '../data/weather';
+import { getTideLevel, shoreWashupKeep, tideIn, weatherAt } from '../data/weather';
 import { defaultClock, gameNowMs, minuteOf, normalizeClock, stampClock } from './clock';
 import {
   ChoreType,
@@ -790,10 +790,9 @@ export function spawnPickups(state: SaveState): WorldPickup[] {
   const seaTotal = seaPool.reduce((a, b) => a + b.weight, 0);
   const seaSpots = PICKUP_SPOTS().sea;
   // The tide decides how much the strand gives back: low shows everything, falling most, rising some, high nothing.
-  const seaKeep = (idx: number): boolean => (tide === 'low' ? true : tide === 'falling' ? idx % 3 !== 2 : tide === 'rising' ? idx % 2 === 0 : false);
   if (seaPool.length) {
     seaSpots.forEach(([tx, ty], idx) => {
-      if (!seaKeep(idx)) return;
+      if (!shoreWashupKeep(tide, idx)) return;
       if (!spotOpen(state, tx, ty)) return;
       let r = Math.random() * seaTotal;
       let itemId = seaPool[0].id;

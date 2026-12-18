@@ -8,7 +8,7 @@ import { ownsTool, AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, 
 import { CLUTTER_KINDS, ladderKey, LADDER_SPOTS, LANDMARKS, LAYOUT, NODES, PLOT_SITES, PlotSite, sectorAt, VAULT_CROSSINGS, WorldNode } from './data/worldMap';
 import { ARCHETYPE_LABEL, errandFor, giftLevel, GIFT_AFFINITY, greetingFor, MILESTONES, moodOf, MOOD_LABEL, PROFILES, spotOf } from './data/villagers';
 import { GATE_HINT, TENT_SPOT, clearedCount, homeTile, newMilestones, npcHome, plotBuilt, reliquaryStage, villagersActive, visitorUnlocked } from './data/unlocks';
-import { CURIO_BUYS, curioStock, daysUntil, isVisitorHere, LAMPLIGHTER_WARD, MARROW_STEPS, progressOf, VISITORS, VISITOR_BY_ID, visitorsPresent, visitorSpotFor } from './data/visitors';
+import { CURIO_BUYS, curioStock, daysUntil, isVisitorHere, LAMPLIGHTER_WARD, MARROW_STEPS, progressOf, VISITORS, VISITOR_BY_ID, visitorsPresent, visitorReaction, visitorSpotFor } from './data/visitors';
 import { PROJECTS, PROJECT_BY_ID, projectDone } from './data/projects';
 import { ALTAR_READ_R, GROTTO_ALTAR, isGrottoWater, GROTTO_EXIT, GROTTO_NODES, GROTTO_SPAWN, GROTTO_SURFACE, GROTTO_WHISPERS, GrottoNode, NODE_LABEL, nodeUpG, PRESSURE } from './data/grotto';
 import { NODE_YIELDS } from './data/abyssCatalog';
@@ -62,7 +62,7 @@ import {
 } from './state/gameState';
 import { FishSim, SimEnv, SimEvent } from './state/fishSim';
 import { dateLabel, freezeClock, gameNowMs, resumeClock, ResumeReport, setClockTo, stepClock } from './state/clock';
-import { fmtDuration, forceTide, tideInfo, tideName, tideRemark, tideTable, TideInfo, WeatherInfo, weatherAt, weatherDrift, weatherName, weatherOutlook, weatherRemark, wxDebug } from './data/weather';
+import { fishingMood, fmtDuration, forceTide, tideEffect, tideInfo, tideName, tideRemark, tideTable, TideInfo, WeatherInfo, weatherAt, weatherDrift, weatherName, weatherOutlook, weatherRemark, wxDebug } from './data/weather';
 import { RoomId, CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, TideLevel, ToolId, WeatherKind, WorldPickup } from './types';
 import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuide';
 import { renderExhibits } from './ui/exhibits';
@@ -112,7 +112,7 @@ root.innerHTML = `
             <div class="meter-bar"><div class="meter-fill" id="bar-dread" style="width:16%;background:#7a3b2a;"></div></div>
           </div>
         </div>
-        <div class="hud-wallet" title="Devotion · Teeth · Pearls">✦ <span id="val-devotion">12</span> &nbsp;🦷 <span id="val-teeth">500</span> &nbsp;◉ <span id="val-pearls">1</span></div>
+        <div class="hud-wallet" title="Devotion · Teeth · Pearls"><span>✦ <span id="val-devotion">12</span></span><span>🦷 <span id="val-teeth">500</span></span><span>◉ <span id="val-pearls">1</span></span></div>
       </div>
       <div class="hud-actions">
         <button class="eldritch-btn" id="btn-inv">Bag (I)</button>
@@ -1590,14 +1590,14 @@ function openDialogue(npcId: string, override?: string): void {
   const prof = PROFILES[npcId];
 
   if (override) dlgFullText = override;
-  else if (!prof && visitorGreeting(npcId, state)) {
-    const vd = VISITOR_BY_ID[npcId];
-    dlgFullText = visitorGreeting(npcId, state)! + (vd && (npcId.length + state.day) % 2 === 0 ? ` (${weatherRemark(vd.archetype, currentWeather().kind)})` : '');
-  }
   else if (!prof) {
-    dlgFullText = npcId === 'marrow'
+    const vd = VISITOR_BY_ID[npcId];
+    const greet = visitorGreeting(npcId, state);
+    const base = greet ?? (npcId === 'marrow'
       ? (progressOf(state, 'marrow').step < MARROW_STEPS.length ? `${MARROW_STEPS[progressOf(state, 'marrow').step].title}: ${MARROW_STEPS[progressOf(state, 'marrow').step].ask}` : def.wantText)
-      : def.wantText;
+      : def.wantText);
+    const react = vd ? visitorReaction(npcId, currentWeather().kind, currentTide().level) : null;
+    dlgFullText = base + (react ? ` ${react.line}` : '');
   } else {
     let t = greetingFor(state, npcId);
     if (npcId === 'mordecai') t = `The Reliquary holds ${state.donations.length} preserved specimens. ${t}${forgeryCount(state) ? ' (I can smell varnish on you. Show me what Pickman sold you.)' : ''}`;
@@ -1738,7 +1738,8 @@ function renderLedger(): void {
     const ti = currentTide(), wxi = currentWeather();
     const next = tideTable(state.day, state.minuteOfDay, 4).map((e) => `${tideName(e.level)} in ${fmtDuration(e.inMin)}`).join(' · ');
     const outlook = weatherOutlook(state.day, state.minuteOfDay, (d) => getSeason({ day: d, seasonShift: state.seasonShift }), state.dread, 4).map((o) => `${weatherName(o.kind, state.dread)} in ${fmtDuration(o.inMin)}`).join(' · ');
-    card(`<div><strong>${dateLabel(gameNowMs())}</strong> <span class="dim">Island time is your real clock. Day ${state.day}.</span><div><b>${tideName(ti.level)} tide</b> <span class="dim">${Math.round(ti.height * 100)}% · ${ti.incoming ? 'flooding' : 'ebbing'} · ${tideName(ti.next)} in ${fmtDuration(ti.minsToChange)}</span></div><div class="dim">Tide table: ${next}</div><div>Weather: <b>${weatherName(wxi.kind, state.dread)}</b></div><div class="dim">Outlook: ${outlook}</div></div>`);
+    const te = tideEffect(ti.level);
+    card(`<div><strong>${dateLabel(gameNowMs())}</strong> <span class="dim">Island time is your real clock. Day ${state.day}.</span><div><b>${tideName(ti.level)} tide</b> <span class="dim">${Math.round(ti.height * 100)}% · ${ti.incoming ? 'flooding' : 'ebbing'} · ${tideName(ti.next)} in ${fmtDuration(ti.minsToChange)}</span><div class="dim">${ti.hint} ${te.tidepools ? 'Tidepools exposed.' : 'Tidepools covered.'}</div></div><div class="dim">Tide table: ${next}</div><div>Weather: <b>${weatherName(wxi.kind, state.dread)}</b> <span class="dim">${wxi.kind !== wxi.prev && wxi.transition < 1 ? `— easing in from ${weatherName(wxi.prev, state.dread)}` : '—'} · ${fishingMood(wxi.kind, ti.level)}</span></div><div class="dim">Outlook: ${outlook}</div></div>`);
   }
 
   h(`Today's Requests (Day ${state.day})`);
@@ -2396,8 +2397,10 @@ function updateHud(): void {
   const wxTxt = `${tideName(ti.level)} ${ti.incoming ? '▲' : '▼'} · ${weatherName(wxi.kind, state.dread)}`;
   if (wxEl.textContent !== wxTxt) {
     wxEl.textContent = wxTxt;
-    wxEl.title = `${tideName(ti.next)} tide in ${fmtDuration(ti.minsToChange)}. Weather may shift in ${fmtDuration(wxi.minsToShift)} (next: ${weatherName(wxi.next, state.dread)}).`;
+    wxEl.title = `${tideName(ti.level)}: ${ti.hint} ${tideName(ti.next)} tide in ${fmtDuration(ti.minsToChange)}. ` +
+      `${weatherName(wxi.kind, state.dread)} — ${fishingMood(wxi.kind, ti.level)}. Shifts in ${fmtDuration(wxi.minsToShift)} to ${weatherName(wxi.next, state.dread)}.`;
     wxEl.dataset.wx = wxi.kind;
+    wxEl.dataset.tide = ti.level;
   }
   const seasonNow = getSeason(state);
   document.getElementById('val-season')!.textContent = SEASON_INFO[seasonNow].short;
@@ -2413,7 +2416,9 @@ function updateHud(): void {
   document.getElementById('bar-dread')!.style.width = `${Math.round(state.dread)}%`;
   document.getElementById('val-devotion')!.textContent = String(dev);
   document.getElementById('val-teeth')!.textContent = fmtT(state.teeth);
-  document.getElementById('val-pearls')!.textContent = String(state.pearls);
+  document.getElementById('val-pearls')!.textContent = fmtT(state.pearls);
+  const walletEl = document.querySelector('.hud-wallet') as HTMLElement | null;
+  if (walletEl) walletEl.title = `Devotion ${dev} · Teeth ${fmtT(state.teeth)} · Pearls ${fmtT(state.pearls)}`;
 
   document.getElementById('grotto-vignette')!.style.opacity = state.location === 'grotto' ? String(0.55 + Math.min(0.4, state.dread / 180)) : '0';
 
