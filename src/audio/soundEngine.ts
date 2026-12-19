@@ -1,6 +1,8 @@
 import { NpcDef } from '../types';
 
 export type SfxKind = 'pickup' | 'splash' | 'bite' | 'craft' | 'place' | 'sigil' | 'thunder' | 'net' | 'plop' | 'bigsplash' | 'scare' | 'fanfare' | 'choir' | 'vault' | 'land' | 'climb' | 'dig' | 'chop' | 'thud' | 'coin';
+/** Ground surface for footsteps and skids (Pass 21). `cobble` is kept as an alias for stone. */
+export type StepSurface = 'grass' | 'stone' | 'wood' | 'wet' | 'sand' | 'cobble';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -18,6 +20,7 @@ class SoundEngine {
   private tuneEndsAt = 0;
   private muted = false;
   private started = false;
+  private noiseBuf: AudioBuffer | null = null;
   private lastCreakAt = 0;
   private lastFoghornAt = 0;
 
@@ -384,21 +387,106 @@ class SoundEngine {
     this.playSyllable({ ...npc, voicePitch: npc.voicePitch * (which === 0 ? 1 : 1.5) }, char, dread);
   }
 
-  public playStep(surface: 'cobble' | 'sand' | 'wood'): void {
+  /** Shared half-second white-noise buffer for scuffs, splashes and skid foley. */
+  private noiseBuffer(): AudioBuffer | null {
+    if (!this.ctx) return null;
+    if (!this.noiseBuf) {
+      const len = Math.floor(this.ctx.sampleRate * 0.5);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this.noiseBuf = buf;
+    }
+    return this.noiseBuf;
+  }
+
+  /** One burst of filtered noise (scuff / splash layer): `freq` sweeps to `to` with a quick attack and decay. */
+  private noisePuff(type: BiquadFilterType, freq: number, to: number, q: number, vol: number, dur: number, t: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const buf = this.noiseBuffer();
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const f = this.ctx.createBiquadFilter();
+    f.type = type;
+    f.Q.value = q;
+    f.frequency.setValueAtTime(freq, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + Math.min(0.014, dur * 0.3));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.masterGain);
+    src.start(t, Math.random() * 0.2);
+    src.stop(t + dur + 0.02);
+  }
+
+  /** Pass 21: surface footsteps synced to ground speed. Grass rustles, stone ticks, wood knocks, wet squelches, sand sighs. */
+  public playStep(surface: StepSurface, power = 1): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
+    const s = surface === 'cobble' ? 'stone' : surface;
+    const p = Math.max(0.35, Math.min(1.25, power));
+    const prof: Record<'grass' | 'stone' | 'wood' | 'wet' | 'sand', { type: OscillatorType; base: number; end: number; dur: number; vol: number }> = {
+      grass: { type: 'sine', base: 96, end: 52, dur: 0.07, vol: 0.038 },
+      stone: { type: 'triangle', base: 164, end: 45, dur: 0.055, vol: 0.045 },
+      wood: { type: 'sine', base: 118, end: 58, dur: 0.065, vol: 0.05 },
+      wet: { type: 'sine', base: 128, end: 250, dur: 0.09, vol: 0.036 },
+      sand: { type: 'sine', base: 86, end: 42, dur: 0.07, vol: 0.038 },
+    };
+    const pr = prof[s];
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
-    osc.type = surface === 'cobble' ? 'triangle' : 'sine';
-    const base = surface === 'cobble' ? 160 : surface === 'wood' ? 115 : 85;
-    osc.frequency.setValueAtTime(base + Math.random() * 24, t);
-    osc.frequency.exponentialRampToValueAtTime(45, t + 0.05);
-    g.gain.setValueAtTime(0.045, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+    osc.type = pr.type;
+    osc.frequency.setValueAtTime(pr.base + Math.random() * 22, t);
+    osc.frequency.exponentialRampToValueAtTime(pr.end, t + pr.dur);
+    g.gain.setValueAtTime(pr.vol * p, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + pr.dur + 0.01);
     osc.connect(g);
     g.connect(this.masterGain);
     osc.start(t);
-    osc.stop(t + 0.06);
+    osc.stop(t + pr.dur + 0.02);
+    // scuff / texture layer: dry hiss on grass and sand, crisp tick on stone, hollow knock on wood, splash on wet ground
+    if (s === 'grass') this.noisePuff('highpass', 1100, 1800, 0.8, 0.014 * p, 0.09, t + 0.005);
+    else if (s === 'sand') this.noisePuff('bandpass', 760, 520, 0.9, 0.02 * p, 0.1, t + 0.005);
+    else if (s === 'stone') this.noisePuff('bandpass', 2400, 1700, 1.4, 0.016 * p, 0.045, t);
+    else if (s === 'wood') this.noisePuff('bandpass', 900, 640, 1.2, 0.016 * p, 0.06, t);
+    else this.noisePuff('highpass', 1900, 3200, 0.8, 0.022 * p, 0.12, t + 0.004);
+  }
+
+  /** Pass 21: skid / braking foley. A short scraping slide whose filter sweeps down as the feet slow, wetter on tidepools and wet sand. */
+  public playSkid(surface: StepSurface, power = 1): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    const s = surface === 'cobble' ? 'stone' : surface;
+    const p = Math.max(0.4, Math.min(1.2, power));
+    if (s === 'wet') {
+      this.noisePuff('highpass', 2400, 5200, 0.7, 0.05 * p, 0.30, t);
+      this.noisePuff('bandpass', 900, 380, 1.0, 0.04 * p, 0.26, t + 0.01);
+    } else if (s === 'grass' || s === 'sand') {
+      this.noisePuff('bandpass', s === 'grass' ? 1500 : 800, s === 'grass' ? 700 : 420, 0.8, 0.055 * p, 0.30, t);
+    } else if (s === 'stone') {
+      this.noisePuff('bandpass', 2800, 900, 1.1, 0.06 * p, 0.28, t);
+      this.noisePuff('bandpass', 1300, 500, 0.9, 0.03 * p, 0.24, t + 0.02);
+    } else {
+      this.noisePuff('bandpass', 1100, 420, 1.3, 0.06 * p, 0.30, t);
+      this.noisePuff('lowpass', 700, 300, 0.7, 0.035 * p, 0.22, t + 0.02);
+    }
+    // low scuff under the slide
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = s === 'stone' || s === 'wood' ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(s === 'stone' ? 150 : 110, t);
+    osc.frequency.exponentialRampToValueAtTime(48, t + 0.24);
+    g.gain.setValueAtTime(0.05 * p, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.28);
   }
 
   /** Pass 3 tool feedback: chunky GameCube-ish blips (oscillator sweeps, no samples). */
