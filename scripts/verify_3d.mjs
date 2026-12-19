@@ -1234,9 +1234,11 @@ try {
           await reset();
           await page.keyboard.down('d');
           const preRev = await waitFor((m) => m.speed > 3.8, 5000);
+          const turnsBefore = (await snap()).turnSkids ?? 0;
           await page.keyboard.up('d');
           await page.keyboard.down('a');
-          const rev = await waitFor((m) => m.skid > 0 && m.skidKind === 2, 1500);
+          // a pivot skid lasts ~0.2 s of game time (a few SwiftShader frames), so also accept the latched counter
+          const rev = await waitFor((m) => (m.skid > 0 && m.skidKind === 2) || (m.turnSkids ?? 0) > turnsBefore, 1500);
           if (!preRev) mvIssues.push('reversal test never reached walk speed');
           if (!rev) mvIssues.push('sharp reversal did not trigger a turn skid');
           await page.keyboard.up('a');

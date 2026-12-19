@@ -338,12 +338,14 @@ let sprintRamp = 0;            // 0..1 eased sprint ramp
 let sprintHeldPrev = false;    // edge detect for the release skid
 let touchSprint = false;       // the touch B button is held
 let skidT = 0, skidDur = 0, skidKind = 0; // skidKind: 1 release brake, 2 reversal pivot
+let revAng = 0, revSpeed = 0, revAge = 9; // last moving heading/speed: a quick D->A key flick (a frame or two of no input) still reads as a reversal
+const skidStarts = [0, 0, 0]; // debug: skids started per kind (the gate polls slower than a SwiftShader pivot skid lasts)
 let skidFxAccum = 0, skidDustDone = true;
 let playerSpeed = 0;           // actual ground speed this frame (after collision), tiles/s
 let moveDemo: 0 | 1 | 2 = 0;   // &moveshot=skid|turn: holds a skid pose + ground puffs for screenshots (never set in play)
 /** Reset all movement-feel state (new game, Continue, traversal start). */
 function resetMovementFeel(): void {
-  velX = 0; velY = 0; sprintRamp = 0; sprintHeldPrev = false; skidT = 0; skidDur = 0; skidKind = 0; skidDustDone = true; skidFxAccum = 0; stepAccum = 0; playerSpeed = 0; playerMoving = false; playerSprinting = false; touchSprint = false;
+  velX = 0; velY = 0; revSpeed = 0; revAge = 9; sprintRamp = 0; sprintHeldPrev = false; skidT = 0; skidDur = 0; skidKind = 0; skidDustDone = true; skidFxAccum = 0; stepAccum = 0; playerSpeed = 0; playerMoving = false; playerSprinting = false; touchSprint = false;
   document.getElementById('touch-sprint')?.classList.remove('held');
   document.getElementById('touch-sprint')?.setAttribute('aria-pressed', 'false');
 }
@@ -1453,7 +1455,7 @@ function performContextAction(): void {
 function startTraverse(plan: TraversePlan): void {
   trav = { plan, t: 0, fx: 0, sfx: 0 };
   // A vault or climb starts from a standstill: drop any momentum/skid so the arc is always exact.
-  velX = 0; velY = 0; skidT = 0; skidDur = 0; skidKind = 0; sprintRamp = 0; skidDustDone = true; stepAccum = 0;
+  velX = 0; velY = 0; revSpeed = 0; revAge = 9; skidT = 0; skidDur = 0; skidKind = 0; sprintRamp = 0; skidDustDone = true; stepAccum = 0;
   if (fishing.active) sim.cancel();
   soundEngine.playSfx(plan.kind === 'vault' ? 'vault' : 'climb');
   world?.burst('dust', plan.fromX, plan.fromH + 0.05, plan.fromY, 6, 0.8);
@@ -3130,14 +3132,19 @@ function tick(now: number): void {
 
     // ACNH skid: releasing B at sprint speed (only on the frame B is let go, never while still held), or a sharp reversal
     // while carrying speed, starts a short braking slide.
-    if (moving && skidT <= 0 && curSpeed > 3.2) {
-      let dAng = inAng - Math.atan2(velY, velX);
+    // A keyboard reversal lifts one key before the other lands, and the stop brake bleeds speed in that gap, so a heading and
+    // speed carried within the last 0.15 s also count.
+    const carried = curSpeed > 3.2 || (revAge < 0.15 && revSpeed > 3.2);
+    if (moving && skidT <= 0 && carried) {
+      let dAng = inAng - (curSpeed > 3.2 ? Math.atan2(velY, velX) : revAng);
       while (dAng > Math.PI) dAng -= Math.PI * 2;
       while (dAng < -Math.PI) dAng += Math.PI * 2;
-      if (Math.abs(dAng) > 2.0) { skidT = skidDur = SKID_TURN; skidKind = 2; skidDustDone = false; }
-      else if (sprintHeldPrev && !sprintHeld && curSpeed > 5.0) { skidT = skidDur = SKID_RELEASE; skidKind = 1; skidDustDone = false; }
+      if (Math.abs(dAng) > 2.0) { skidT = skidDur = SKID_TURN; skidKind = 2; skidDustDone = false; skidStarts[2]++; }
+      else if (sprintHeldPrev && !sprintHeld && curSpeed > 5.0) { skidT = skidDur = SKID_RELEASE; skidKind = 1; skidDustDone = false; skidStarts[1]++; }
     }
     sprintHeldPrev = sprintHeld;
+    if (moving && curSpeed > 0.5) { revAng = Math.atan2(velY, velX); revSpeed = curSpeed; revAge = 0; }
+    else revAge += dt;
     if (skidT > 0) {
       skidT = Math.max(0, skidT - dt);
       if (!skidDustDone) {
@@ -3380,6 +3387,7 @@ requestAnimationFrame(tick);
     (window as unknown as { __GC_MOVE__?: () => unknown }).__GC_MOVE__ = () => ({
       x: state.playerX, y: state.playerY, speed: playerSpeed, sprint: sprintRamp, sprinting: playerSprinting,
       skid: skidT, skidKind, skidLeft: skidDur > 0 ? skidT / skidDur : 0, touchSprint, facing: playerFacing,
+      releaseSkids: skidStarts[1], turnSkids: skidStarts[2],
     });
     (window as unknown as { __GC_TUTORIAL_REFRESH__?: () => void }).__GC_TUTORIAL_REFRESH__ = () => updateTutorialHud();
     (window as unknown as { __GC_PICKUPS__?: () => WorldPickup[] }).__GC_PICKUPS__ = () => pickups; // debug: find wash-ups for close-ups

@@ -126,10 +126,14 @@ export async function createPassportPreview(canvas: HTMLCanvasElement, initial: 
     fit();
     if (auto && !dragging) spinY += dt * SPIN_SPEED;
     root.rotation.y = spinY;
-    // The world renders the rolling-log bend every frame; the passport stage is flat and fully lit.
+    // The world renders the rolling-log bend every frame; the passport stage is flat and fully lit, and the sightline
+    // fade must be off (0, as in the model gallery) or it dithers holes through the preview body. Restore the world's values after.
+    const curve = gcUniforms.uCurve.value, sight = gcUniforms.uSight.value;
     gcUniforms.uCurve.value = 0;
-    gcUniforms.uSight.value = 1;
+    gcUniforms.uSight.value = 0;
     renderer.render(scene, camera);
+    gcUniforms.uCurve.value = curve;
+    gcUniforms.uSight.value = sight;
   };
   raf = requestAnimationFrame(frame);
 
