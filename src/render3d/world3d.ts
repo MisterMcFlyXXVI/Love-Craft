@@ -41,7 +41,7 @@ import { getPoolTex, makeBlobShadow } from './gcMaterial';
 import { SeaTentacles } from './seaTentacles';
 import { AmbientLife } from './ambientLife';
 import { villagerOuting, walkRoute } from '../state/outings';
-import { rigBody, toLimb, pose, smoothNormals, type Limbs, type Pose } from './charRig';
+import { rigBody, toLimb, pose, smoothNormals, strideCadence, skidPose, type Limbs, type Pose } from './charRig';
 import { heightSway } from './sway';
 import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
 import { loadModel, MODEL_NAMES, ModelName } from './models';
@@ -80,6 +80,10 @@ export interface RenderContext {
   placementPreview: { itemId: string; tx: number; ty: number; valid: boolean; rotation: number } | null;
   playerFacing: number;
   playerMoving: boolean;
+  /** Pass 21 movement feel: actual ground speed (tiles/s), skid intensity (0..1) and skid kind (0 none, 1 release brake, 2 reversal pivot). */
+  playerSpeed?: number;
+  playerSkid?: number;
+  playerSkidKind?: number;
   /** Sitting on a bench / chair. */
   seated?: boolean;
   netSwingTimer: number;
@@ -208,6 +212,10 @@ export class World3D {
   private npcActors = new Map<string, Actor>();
   private player!: Actor;
   private playerLimbs!: Limbs;
+  // Pass 21: stride phase follows the real ground speed; moveBlend settles limbs/bob into idle; skidBlend is the braking brace.
+  private walkPhase = 0;
+  private moveBlend = 0;
+  private skidBlend = 0;
   private lantern!: THREE.Group;
   private toolRod = new THREE.Group();
   private toolNet = new THREE.Group();
@@ -723,20 +731,32 @@ export class World3D {
     const targetHeading = rc.playerFacing;
     p.heading = lerpAngle(p.heading, targetHeading, 1 - Math.exp(-dt * 14));
     p.body.rotation.y = faceY(p.heading);
-    const walkPhase = t * 11;
+    // Pass 21 movement feel: stride cadence and amplitude follow the real ground speed; stops settle smoothly; skids brace the limbs.
     const pcc = charCam();
-    const moving = rc.playerMoving || (!!pcc?.walk && pcc.target === 'player');
-    p.body.position.y = moving ? Math.abs(Math.sin(walkPhase)) * 0.07 : Math.sin(t * 2) * 0.008;
-    p.body.rotation.z = moving ? Math.sin(walkPhase) * 0.05 : 0;
-    p.body.scale.set(1, moving ? 1 + Math.sin(walkPhase * 2) * 0.025 : 1, 1);
+    const ccWalk = !!pcc?.walk && pcc.target === 'player';
+    const moving = rc.playerMoving || ccWalk;
+    const pSpd = rc.playerSpeed ?? (moving ? 4.2 : 0);
+    const pSprint01 = THREE.MathUtils.clamp((pSpd - 4.6) / (6.6 - 4.6), 0, 1);
+    const wantMove = moving && pSpd > 0.15;
+    this.moveBlend += ((wantMove ? 1 : 0) - this.moveBlend) * (1 - Math.exp(-dt * 12));
+    const skidWant = THREE.MathUtils.clamp(rc.playerSkid ?? 0, 0, 1);
+    this.skidBlend += (skidWant - this.skidBlend) * (1 - Math.exp(-dt * (skidWant > this.skidBlend ? 22 : 10)));
+    if (wantMove) this.walkPhase += dt * strideCadence(pSpd, pSprint01);
+    const walkPhase = this.walkPhase;
+    const mb = this.moveBlend, sb = this.skidBlend;
+    const stride = THREE.MathUtils.clamp(pSpd / 4.2, 0.3, 1.28) * mb * (1 - sb * 0.85);
+    p.body.position.y = Math.abs(Math.sin(walkPhase)) * 0.07 * (1 + pSprint01 * 0.35) * mb * (1 - sb * 0.6) + (1 - mb) * (Math.sin(t * 2) * 0.008) - sb * 0.055;
+    p.body.rotation.z = Math.sin(walkPhase) * 0.05 * mb * (1 + pSprint01 * 0.35) * (1 - sb);
+    p.body.scale.set(1, wantMove ? 1 + Math.sin(walkPhase * 2) * 0.025 * mb * (1 - sb) : 1, 1);
     if (rc.seated) { p.body.position.y = -0.2 + Math.sin(t * 1.6) * 0.008; p.body.scale.set(1, 0.9, 1); }
     p.shadow.position.set(state.playerX, (loc === 'peninsula' ? groundHeight(state.playerX, state.playerY) : 0) + 0.014, state.playerY);
-    p.shadow.scale.setScalar(1 - (moving ? Math.abs(Math.sin(walkPhase)) * 0.08 : 0));
+    p.shadow.scale.setScalar(1 - (Math.abs(Math.sin(walkPhase)) * 0.08 * mb));
     { // limbs: a real stride (legs and the free arm counter-swing), the lantern held out in the -X hand, tools raised in the +X hand
-      const sw = moving ? Math.sin(walkPhase) : 0, br = Math.sin(t * 2 + 0.4);
+      const sw = wantMove ? Math.sin(walkPhase) * stride : 0, br = Math.sin(t * 2 + 0.4);
       const tool = state.activeTool, holds = tool === 'rod' || tool === 'net' || tool === 'shovel' || tool === 'axe';
       const swingT = rc.netSwingTimer > 0 ? Math.sin(((0.25 - rc.netSwingTimer) * 4) * Math.PI) : 0;
-      const pp: Pose = { legN: sw * 0.62, legP: -sw * 0.62, armN: 0.5 - sw * 0.1 + br * 0.02, armP: holds ? 0.55 + sw * 0.12 + swingT * 1.1 : sw * 0.55 + br * 0.03, spreadN: 0.1, spreadP: 0.04 + Math.abs(br) * 0.02 };
+      let pp: Pose = { legN: sw * 0.62, legP: -sw * 0.62, armN: 0.5 - sw * 0.1 + br * 0.02, armP: holds ? 0.55 + sw * 0.12 + swingT * 1.1 : sw * 0.55 + br * 0.03, spreadN: 0.1, spreadP: 0.04 + Math.abs(br) * 0.02 };
+      if (sb > 0.01) pp = skidPose(pp, sb, rc.playerSkidKind === 2);
       if (rc.fishing.active) { pp.armP = 0.95 + Math.sin(t * 1.3) * 0.04; pp.armN = 0.75; }
       if (rc.seated) { pp.legN = pp.legP = 1.45; pp.armN = 0.45; pp.armP = 0.4; }
       const tvp = rc.traverse;
@@ -746,7 +766,12 @@ export class World3D {
       this.faceExpr(p, t, state.dread / 100, rc.fishing.active && rc.fishing.phase === 'result' ? 'happy' : rc.seated ? 'happy' : state.dread > 72 ? 'worried' : 'neutral');
       // the lantern hangs plumb from the hand and swings a little with the stride
       const an = this.playerLimbs.armN.rotation;
-      this.lantern.rotation.set(-an.x + (moving ? Math.sin(walkPhase + 0.9) * 0.22 : Math.sin(t * 1.4) * 0.05), 0, -an.z + (moving ? Math.sin(walkPhase) * 0.1 : 0));
+      const swingBlend = mb * (1 - sb);
+      this.lantern.rotation.set(
+        -an.x + Math.sin(walkPhase + 0.9) * 0.22 * swingBlend + Math.sin(t * 1.4) * 0.05 * (1 - swingBlend),
+        0,
+        -an.z + Math.sin(walkPhase) * 0.1 * swingBlend
+      );
     }
     const flick = 0.88 + Math.sin(t * 13.1) * 0.05 + Math.sin(t * 7.3 + 1.3) * 0.05 + Math.sin(t * 31) * 0.02;
     this.lantern.getWorldPosition(this.tmpV);
@@ -770,7 +795,7 @@ export class World3D {
       this.travFx.pole.position.set(0.34, 0, 0.55 - tv.p * 1.1);
       this.travFx.pole.rotation.set(-0.5 + tv.p * 1.0, 0, 0);
       p.body.rotation.x = -0.25 + tv.p * 0.5;
-    } else p.body.rotation.x = tv && tv.kind === 'ladder' ? -0.12 : 0;
+    } else p.body.rotation.x = tv && tv.kind === 'ladder' ? -0.12 : sb * (rc.playerSkidKind === 2 ? 0.16 : 0.30);
     if (tv && tv.kind === 'ladder') p.body.position.y += Math.abs(Math.sin(tv.p * 14)) * 0.05;
     this.decor.setLadders(state.installedLadders, rc.traverse?.kind === 'ladder' ? rc.traverse.spot ?? null : null);
     this.decor.setPoleTaken((state.inventory.vaulting_pole ?? 0) > 0);
@@ -788,8 +813,13 @@ export class World3D {
 
     // --- camera rig: fixed yaw, ~50deg pitch, crest of the rolling log at the player
     const want = this.tmpV.set(state.playerX, 0.35 + ph, state.playerY);
-    // at the low tilt the camera leads a little ahead (north) so the player sits just below centre and you see where you are going
-    if (loc !== 'sanctum') want.z -= this.vw < this.vh ? 0.45 : 1.05;
+    // at the low tilt the camera leads a little ahead (north) so the player sits just below centre and you see where you are going;
+    // sprinting adds a gentle lead along the run, which eases back while skidding so the stop settles without a snap
+    const camSprint = THREE.MathUtils.clamp((pSpd - 4.2) / (6.6 - 4.2), 0, 1) * (1 - sb);
+    if (loc !== 'sanctum') {
+      want.z -= this.vw < this.vh ? 0.45 : 1.05;
+      if (camSprint > 0.001) { const lead = 0.62 * camSprint; want.x += Math.cos(rc.playerFacing) * lead; want.z += Math.sin(rc.playerFacing) * lead; }
+    }
     if (loc === 'sanctum') {
       // each room is framed on its own: the camera favours the room's centre and only drifts toward the player
       const R = ROOM_BY_ID[this.curRoom], cx = (R.x0 + R.x1 + 1) / 2, cz = (R.y0 + R.y1 + 1) / 2 + 0.5;
@@ -798,7 +828,7 @@ export class World3D {
     }
     const ovw = (window as unknown as { __GC_OVERVIEW?: number }).__GC_OVERVIEW;
     if (ovw && loc === 'peninsula') { want.set(PENINSULA_W / 2, 0.5, PENINSULA_H / 2 + 1); this.camInit = false; gcUniforms.uCurve.value = 0; if (this.scene.fog) { (this.scene.fog as THREE.Fog).near = 900; (this.scene.fog as THREE.Fog).far = 2000; } this.camera.far = 3000; { const asp = this.vw / this.vh; const fv = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(ovw / (2 * 20 * asp))), 34, 52); this.camera.fov = fv; this.camDist = ovw / (2 * Math.tan(THREE.MathUtils.degToRad(fv) / 2) * asp); } this.camera.updateProjectionMatrix(); }
-    if (!this.camInit) { this.camTarget.copy(want); this.camInit = true; } else this.camTarget.lerp(want, 1 - Math.exp(-dt * 7));
+    if (!this.camInit) { this.camTarget.copy(want); this.camInit = true; } else this.camTarget.lerp(want, 1 - Math.exp(-dt * (7 - 1.8 * camSprint)));
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * this.camDist, this.camTarget.z + Math.cos(PITCH) * this.camDist);
     const shake = this.fishFx.shake;
     if (shake > 0.01) this.camera.position.add(this.tmpV.set((Math.random() - 0.5) * 0.3 * shake, (Math.random() - 0.5) * 0.22 * shake, (Math.random() - 0.5) * 0.12 * shake)); // the bite's micro-shake

@@ -117,6 +117,28 @@ export interface Pose {
   /** outward lift of each arm (+ = away from the body) */
   spreadN?: number; spreadP?: number;
 }
+/** Pass 21: stride cadence (rad/s) from real ground speed (tiles/s): walk ≈ 4.2 is ~11.5, sprint ≈ 6.6 is ~15.8. */
+export function strideCadence(speed: number, sprint01 = 0): number {
+  return speed < 0.05 ? 0 : 4.2 + speed * 1.75 + sprint01 * 0.8;
+}
+/** Pass 21: blend a stride pose toward the braking skid brace — feet planted and sliding, the free arm flies out for balance,
+ *  the tool arm stays steady. `turn` is a sharp reversal pivot (knees turned, arms wider) rather than a straight-line brake. */
+export function skidPose(base: Pose, skid: number, turn = false): Pose {
+  const k = Math.max(0, Math.min(1, skid));
+  if (k <= 0.001) return base;
+  const brace: Required<Pose> = {
+    legN: turn ? 0.34 : 0.72, legP: turn ? -0.24 : -0.58,
+    armN: turn ? 0.06 : -0.28, armP: turn ? 0.24 : 0.34,
+    spreadN: turn ? 0.50 : 0.46, spreadP: turn ? 0.70 : 0.58,
+  };
+  const mix = (a: number | undefined, b: number): number => (a ?? 0) + (b - (a ?? 0)) * k;
+  return {
+    ...base,
+    armN: mix(base.armN, brace.armN), armP: mix(base.armP, brace.armP),
+    legN: mix(base.legN, brace.legN), legP: mix(base.legP, brace.legP),
+    spreadN: mix(base.spreadN, brace.spreadN), spreadP: mix(base.spreadP, brace.spreadP),
+  };
+}
 /** Apply a pose. Front is +Z: a negative X rotation swings a hanging limb forward. */
 export function pose(limbs: Limbs, p: Pose, ease = 1): void {
   const set = (g: THREE.Group, fwd: number, spread: number, side: number): void => {

@@ -592,13 +592,14 @@ try {
         const fonts = await uiFonts(page);
         await page.waitForTimeout(150);
         const card = await rectOf(page, '#catch-card');
-        const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom');
+        const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom'), sprintBtn = await rectOf(page, '.touch-sprint-btn');
         if (fonts.fraunces !== true || fonts.nunito !== true) extraIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
         if (!card) extraIssues.push('catch card missing');
         else {
           if (card.left < -1 || card.right > vp.width + 1 || card.top < -1 || card.bottom > vp.height + 1) extraIssues.push('catch card clips outside the viewport');
           if (overlap(card, joy)) extraIssues.push('catch card overlaps the joystick');
           if (overlap(card, act)) extraIssues.push('catch card overlaps the ACT button');
+          if (overlap(card, sprintBtn)) extraIssues.push('catch card overlaps the touch B button');
           if (overlap(card, dock)) extraIssues.push('catch card overlaps the tool dock');
         }
       } catch { extraIssues.push('catch card shot did not render'); }
@@ -742,7 +743,7 @@ try {
               });
               const pill = await rectOf(page, '.hud-top .hud-pill');
               const actions = await rectOf(page, '.hud-actions');
-              const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom');
+              const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom'), sprintBtn = await rectOf(page, '.touch-sprint-btn');
               if (!/Shore Fetch/.test(info.title)) tutIssues.push(`tutorial title unexpected: ${JSON.stringify(info.title)}`);
               if (!/1 \/ 4/.test(info.step)) tutIssues.push(`tutorial step counter unexpected: ${JSON.stringify(info.step)}`);
               if (!/Shoreline Guide/.test(info.kicker)) tutIssues.push(`tutorial kicker unexpected: ${JSON.stringify(info.kicker)}`);
@@ -753,7 +754,7 @@ try {
               if (info.goalSize < 10.2) tutIssues.push(`tutorial goal text too small: ${info.goalSize}px`);
               if (info.overflowX) tutIssues.push('tutorial plaque overflows horizontally');
               if (info.clip) tutIssues.push('tutorial plaque clips outside the viewport');
-              for (const [name, rect] of [['HUD pill', pill], ['HUD actions', actions], ['joystick', joy], ['ACT button', act], ['tool dock', dock]]) {
+              for (const [name, rect] of [['HUD pill', pill], ['HUD actions', actions], ['joystick', joy], ['ACT button', act], ['touch B', sprintBtn], ['tool dock', dock]]) {
                 if (overlap(info.rect, rect)) tutIssues.push(`tutorial plaque overlaps the ${name}`);
               }
               // The Next Horizons state lists the bridge, manor milestone and daily errands; Dismiss remains available.
@@ -847,7 +848,7 @@ try {
                   labels: labels.length, labelClasses: labels.map((el) => el.className),
                 };
               });
-              const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom');
+              const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom'), sprintBtn = await rectOf(page, '.touch-sprint-btn');
               if (info.questDisplay !== 'none') doneIssues.push('tutorial plaque still visible after dismissal');
               if (info.introDisplay !== 'none') doneIssues.push('arrival intro layer still visible after dismissal');
               if (info.pillOverflow) doneIssues.push('HUD pill overflows after the tutorial');
@@ -856,7 +857,7 @@ try {
               if (!info.actions || info.actions.left < -1 || info.actions.right > vp.width + 1 || info.actions.top < -1 || info.actions.bottom > vp.height + 1) doneIssues.push('HUD actions clip outside the viewport');
               if (overlap(info.pill, info.actions)) doneIssues.push('HUD actions overlap the HUD pill after the tutorial');
               for (const [name, rect] of [['HUD pill', info.pill], ['HUD actions', info.actions]]) {
-                for (const [cname, crect] of [['joystick', joy], ['ACT button', act], ['tool dock', dock]]) {
+                for (const [cname, crect] of [['joystick', joy], ['ACT button', act], ['touch B', sprintBtn], ['tool dock', dock]]) {
                   if (overlap(rect, crect)) doneIssues.push(`${name} overlaps the ${cname} after the tutorial`);
                 }
               }
@@ -869,6 +870,146 @@ try {
             await captureShot(page, errors, `ui-tutorial-done-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-tutorial-done', doneIssues);
             await ctx.close();
           }
+        }
+      }
+    }
+    // Pass 21 movement-feel gate: default walk baseline, hold-B sprint ramp, release and reversal skids, stride/rig sync,
+    // touch B placement + mapping, and staged skid close-ups at every Dread x viewport.
+    for (const dread of dreads.filter((d) => d !== null).length ? dreads.filter((d) => d !== null) : [0]) {
+      for (const vp of VIEWPORTS) {
+        const dtag = `-dread${String(dread).padStart(3, '0')}`;
+        const start = { x: 13.5, y: 46.5 };
+        const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+        const page = await ctx.newPage();
+        const errors = []; wireErrors(page, errors);
+        const mvIssues = [];
+        try {
+          await page.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1', dread: String(dread), x: String(start.x), y: String(start.y), tutorial: 'done' }), { waitUntil: 'load' });
+          await page.waitForFunction(() => !!window.__GC_READY__ && typeof window.__GC_MOVE__ === 'function', null, { timeout: 60000 }).catch(() => { mvIssues.push('movement page never became ready'); });
+          await page.waitForTimeout(500);
+          const fonts = await uiFonts(page);
+          if (fonts.fraunces !== true || fonts.nunito !== true) mvIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+          // Touch B placement: visible with touch emulation, inside the viewport, clear of ACT, joystick, dock and HUD.
+          const ui = await page.evaluate(() => {
+            const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; };
+            const b = document.getElementById('touch-sprint');
+            const cs = b ? getComputedStyle(b) : null;
+            return {
+              touchEnabled: document.getElementById('touch-controls')?.classList.contains('enabled') ?? false,
+              b: r(b), bText: b?.textContent?.trim() ?? '', bLabel: b?.getAttribute('aria-label') ?? '', bDisplay: cs?.display ?? '', bFont: cs ? parseFloat(cs.fontSize) : 0,
+              act: r(document.querySelector('.touch-action-btn')), joy: r(document.querySelector('.joystick-base')), dock: r(document.querySelector('.hud-bottom')),
+              pill: r(document.querySelector('.hud-top .hud-pill')), actions: r(document.querySelector('.hud-actions')),
+            };
+          });
+          if (!ui.touchEnabled) mvIssues.push('touch controls not enabled with touch emulation');
+          if (!ui.b || ui.bDisplay === 'none' || ui.b.width < 30) mvIssues.push(`touch B button missing or too small: ${JSON.stringify(ui.b)}`);
+          else {
+            if (ui.bText !== 'B' || !/sprint/i.test(ui.bLabel)) mvIssues.push(`touch B label unexpected: ${ui.bText} / ${ui.bLabel}`);
+            if (ui.bFont < 10.2) mvIssues.push(`touch B font below 10.2px: ${ui.bFont}`);
+            if (ui.b.left < -1 || ui.b.right > vp.width + 1 || ui.b.top < -1 || ui.b.bottom > vp.height + 1) mvIssues.push('touch B clips outside the viewport');
+            for (const [name, rect] of [['ACT', ui.act], ['joystick', ui.joy], ['tool dock', ui.dock], ['HUD pill', ui.pill], ['HUD actions', ui.actions]]) if (overlap(ui.b, rect)) mvIssues.push(`touch B overlaps the ${name}`);
+          }
+          const snap = () => page.evaluate(() => window.__GC_MOVE__());
+          // The sim clamps dt to 0.05 s, so under SwiftShader the game clock runs slower than wall time: every step below
+          // waits on the live movement state (window.__GC_MOVE__) instead of fixed sleeps.
+          const waitFor = async (pred, ms, keep = false) => {
+            const t0 = Date.now();
+            const samples = [];
+            while (Date.now() - t0 < ms) {
+              const m = await snap();
+              if (keep) samples.push(m);
+              if (pred(m)) return keep ? { m, samples } : m;
+              await page.waitForTimeout(25);
+            }
+            return null;
+          };
+          const reset = async () => {
+            await page.evaluate((p) => { window.__GC_STATE__.playerX = p.x; window.__GC_STATE__.playerY = p.y; }, start);
+            await waitFor((m) => m.speed < 0.1 && m.skid === 0, 3000);
+          };
+          // 1. Default walk: baseline ~4.2 with a visible acceleration ramp (not an instant jump).
+          await reset();
+          await page.keyboard.down('d');
+          const walked = await waitFor((m) => m.speed >= 3.85, 5000, true);
+          const walk = await waitFor((m) => m.speed >= 4.05, 2500);
+          if (!walk) mvIssues.push(`walk did not reach baseline speed: ${(walked?.m ?? await snap()).speed.toFixed(2)}`);
+          else if (!(walk.speed >= 3.7 && walk.speed <= 4.6)) mvIssues.push(`walk speed off baseline: ${walk.speed.toFixed(2)}`);
+          if (!walked || !walked.samples.some((s) => s.speed > 0.25 && s.speed < 3.6)) mvIssues.push(`walk has no acceleration ramp (${walked ? walked.samples.map((s) => s.speed.toFixed(1)).slice(0, 8).join(',') : 'no samples'})`);
+          if (walk && walk.skid > 0) mvIssues.push('unexpected skid while walking');
+          // 2. Hold B: sprint eases up to ~6.6 over the ramp.
+          await page.keyboard.down('b');
+          const sprinted = await waitFor((m) => m.speed > 6.2, 6000, true);
+          if (!sprinted) mvIssues.push(`hold-B did not reach sprint speed: ${(await snap()).speed.toFixed(2)}`);
+          else {
+            if (!sprinted.m.sprinting) mvIssues.push('sprint flag not set at sprint speed');
+            if (!sprinted.samples.some((s) => s.sprint > 0.02 && s.sprint < 0.9)) mvIssues.push('sprint has no speed ramp');
+          }
+          // 3. Release B at sprint speed: release skid, then clean deceleration back to walk while D stays held, then idle.
+          await page.keyboard.up('b');
+          const skid = await waitFor((m) => m.skid > 0 && m.skidKind === 1, 1500);
+          if (!skid) mvIssues.push('releasing B at sprint speed did not trigger a release skid');
+          const afterSkid = await waitFor((m) => m.skid === 0 && m.speed >= 3.6 && m.speed <= 4.7, 6000);
+          if (!afterSkid) { const m = await snap(); mvIssues.push(`release skid did not settle into a walk (speed ${m.speed.toFixed(2)}, skid ${m.skid.toFixed(2)})`); }
+          await page.keyboard.up('d');
+          const stopped = await waitFor((m) => m.speed < 0.3, 5000);
+          if (!stopped) mvIssues.push(`walk stop did not settle: ${(await snap()).speed.toFixed(2)}`);
+          // 4. Sharp reversal at walk speed: short pivot skid.
+          await reset();
+          await page.keyboard.down('d');
+          const preRev = await waitFor((m) => m.speed > 3.8, 5000);
+          await page.keyboard.up('d');
+          await page.keyboard.down('a');
+          const rev = await waitFor((m) => m.skid > 0 && m.skidKind === 2, 1500);
+          if (!preRev) mvIssues.push('reversal test never reached walk speed');
+          if (!rev) mvIssues.push('sharp reversal did not trigger a turn skid');
+          await page.keyboard.up('a');
+          await waitFor((m) => m.speed < 0.3 && m.skid === 0, 5000);
+          // 5. Touch B mapping: holding the touch B button with a direction sprints, releasing it skids.
+          await reset();
+          await page.keyboard.down('d');
+          await waitFor((m) => m.speed > 3.8, 5000);
+          const bc = await page.evaluate(() => { const b = document.getElementById('touch-sprint').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+          await page.mouse.move(bc.x, bc.y);
+          await page.mouse.down();
+          const heldCls = await page.evaluate(() => document.getElementById('touch-sprint').classList.contains('held'));
+          const tsp = await waitFor((m) => m.touchSprint && m.speed > 6.0, 6000);
+          if (!heldCls) mvIssues.push('touch B does not show its held state');
+          if (!tsp) mvIssues.push(`holding touch B did not reach sprint speed: ${(await snap()).speed.toFixed(2)}`);
+          await page.mouse.up();
+          const tSkid = await waitFor((m) => m.skid > 0 && m.skidKind === 1, 1500);
+          if (!tSkid) mvIssues.push('releasing touch B did not trigger a release skid');
+          await page.keyboard.up('d');
+          const rest = await waitFor((m) => m.speed < 0.3 && m.skid === 0, 5000);
+          if (!rest) mvIssues.push(`player did not stop cleanly after touch B: ${(await snap()).speed.toFixed(2)}`);
+          if (errors.length) mvIssues.push(...errors.splice(0, 4));
+        } catch {
+          mvIssues.push('movement-feel checks did not complete');
+        }
+        await captureShot(page, errors, `ui-move-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-move', mvIssues);
+        await ctx.close();
+
+        // Staged skid shots: the braking brace + ground puffs held for the camera (normal view with touch B, and a close-up).
+        for (const [kind, extra] of [['skid', {}], ['skid', { charcam: 'player:40:4' }]]) {
+          const cam = !!extra.charcam;
+          const sctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+          const spage = await sctx.newPage();
+          const serrors = []; wireErrors(spage, serrors);
+          const sIssues = [];
+          try {
+            await spage.goto(gameTarget({ autostart: '1', minute: '810', freeze: '1', dread: String(dread), x: String(start.x), y: String(start.y), tutorial: 'done', moveshot: kind, ...extra }), { waitUntil: 'load' });
+            await spage.waitForFunction(() => !!window.__GC_READY__ && typeof window.__GC_MOVE__ === 'function', null, { timeout: 60000 }).catch(() => { sIssues.push('staged skid page never became ready'); });
+            await spage.waitForTimeout(900);
+            const m = await spage.evaluate(() => window.__GC_MOVE__());
+            if (!(m.skid > 0 && m.skidKind === 1)) sIssues.push(`staged skid pose not active: ${JSON.stringify(m)}`);
+            if (!cam) {
+              const fonts = await uiFonts(spage);
+              if (fonts.fraunces !== true || fonts.nunito !== true) sIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+            }
+          } catch {
+            sIssues.push('staged skid shot did not render');
+          }
+          await captureShot(spage, serrors, `ui-move-skid${cam ? '-cam' : ''}-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, cam ? 'ui-move-skid-cam' : 'ui-move-skid', sIssues);
+          await sctx.close();
         }
       }
     }

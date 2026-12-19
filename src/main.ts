@@ -1,7 +1,7 @@
 import './ui/style.css';
 import './ui/acnhUi.css';
 import { createToolWheel } from './ui/toolWheel';
-import { soundEngine } from './audio/soundEngine';
+import { soundEngine, type StepSurface } from './audio/soundEngine';
 import { ITEMS, RECIPES } from './data/catalog';
 import { RECIPE_TABS, rollBugDrops, rollFishDrops } from './data/craftCatalog';
 import { ownsTool, AXE_NAMES, AXE_SWINGS, BLUEPRINTS, DIG_NEED_TIER, NET_TIERS, rollBrush, rollChop, rollDig, SHOVEL_NAMES, TOOL_ITEMS, toolTier } from './data/toolCatalog';
@@ -55,6 +55,7 @@ import {
   SANCTUM_REST_POS,
   SAVE_BACKUP_KEY,
   SAVE_KEY,
+  TIDEPOOLS,
   saveState,
   setSeason,
   spawnPickups,
@@ -232,6 +233,7 @@ root.innerHTML = `
 
     <div class="touch-controls" id="touch-controls">
       <div class="joystick-base" id="joystick-base"><div class="joystick-knob" id="joystick-knob"></div></div>
+      <button class="touch-sprint-btn" id="touch-sprint" type="button" aria-label="Hold to sprint (B)" aria-pressed="false">B</button>
       <button class="touch-action-btn" id="touch-action">ACT</button>
     </div>
   </div>
@@ -269,6 +271,38 @@ let playerH = 0;
 let toolSig = '';
 const nodeHits = new Map<string, number>();
 let stepAccum = 0;
+// Pass 21 movement feel: velocity-driven walk, hold-B sprint ramp, ACNH release/reversal skid, stride-synced footsteps and skid foley.
+const WALK_SPEED = 4.2;
+const SPRINT_SPEED = 6.6;
+const SPRINT_RAMP = 0.42;      // seconds for a held sprint to reach full speed
+const SKID_RELEASE = 0.30;     // braking slide after releasing B at sprint speed
+const SKID_TURN = 0.20;        // short pivot slide on a sharp reversal
+let velX = 0, velY = 0;        // planar velocity in tiles/s (moved with the same tile collision + body-radius probes)
+let sprintRamp = 0;            // 0..1 eased sprint ramp
+let sprintHeldPrev = false;    // edge detect for the release skid
+let touchSprint = false;       // the touch B button is held
+let skidT = 0, skidDur = 0, skidKind = 0; // skidKind: 1 release brake, 2 reversal pivot
+let skidFxAccum = 0, skidDustDone = true;
+let playerSpeed = 0;           // actual ground speed this frame (after collision), tiles/s
+let moveDemo: 0 | 1 | 2 = 0;   // &moveshot=skid|turn: holds a skid pose + ground puffs for screenshots (never set in play)
+/** Reset all movement-feel state (new game, Continue, traversal start). */
+function resetMovementFeel(): void {
+  velX = 0; velY = 0; sprintRamp = 0; sprintHeldPrev = false; skidT = 0; skidDur = 0; skidKind = 0; skidDustDone = true; skidFxAccum = 0; stepAccum = 0; playerSpeed = 0; playerMoving = false; playerSprinting = false; touchSprint = false;
+  document.getElementById('touch-sprint')?.classList.remove('held');
+  document.getElementById('touch-sprint')?.setAttribute('aria-pressed', 'false');
+}
+/** Ground surface under the player's feet, for stride-synced footsteps and skid foley. */
+function stepSurface(): StepSurface {
+  if (state.location === 'sanctum') return 'wood';
+  if (state.location === 'reliquary' || state.location === 'grotto') return 'stone';
+  const tx = Math.floor(state.playerX), ty = Math.floor(state.playerY);
+  const tile = PENINSULA_GRID[ty]?.[tx];
+  if (tile === 'plank') return 'wood';
+  if (tile === 'cobble') return 'stone';
+  if (tile === 'shallow_water' || tile === 'channel') return 'wet';
+  if (tile === 'sand') return TIDEPOOLS.some((p) => Math.hypot(p.x - state.playerX, p.z - state.playerY) < p.r + 0.35) || isNearWater(tx, ty) ? 'wet' : 'sand';
+  return 'grass';
+}
 let lastSpawnCheck = 0;
 let placementItemId: string | null = null;
 let placementRotation: 0 | 1 | 2 | 3 = 0;
@@ -602,6 +636,7 @@ function beginGame(reset: boolean, opts: { skipIntro?: boolean } = {}): void {
   lastSeason = getSeason(state);
   refreshRodButton();
   refreshToolButtons();
+  resetMovementFeel();
   started = true;
   titleScreen.style.display = 'none';
   hudTop.style.display = 'flex';
@@ -740,7 +775,7 @@ function handleJoyMove(cx: number, cy: number): void {
 joyBase.addEventListener('pointerdown', (e) => {
   soundEngine.unlock();
   joyPointerId = e.pointerId;
-  joyBase.setPointerCapture(e.pointerId);
+  try { joyBase.setPointerCapture(e.pointerId); } catch { /* synthetic pointer events have no active pointer to capture */ }
   handleJoyMove(e.clientX, e.clientY);
 });
 joyBase.addEventListener('pointermove', (e) => {
@@ -756,6 +791,24 @@ document.getElementById('touch-action')!.addEventListener('click', () => {
   soundEngine.unlock();
   performContextAction();
 });
+{
+  // Pass 21: touch B (hold to sprint) — pressed by pointer/touch, released on up/cancel; mirrors holding the B key.
+  const sprintBtn = document.getElementById('touch-sprint')!;
+  const setTouchSprint = (on: boolean): void => {
+    touchSprint = on;
+    sprintBtn.classList.toggle('held', on);
+    sprintBtn.setAttribute('aria-pressed', String(on));
+  };
+  sprintBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    soundEngine.unlock();
+    try { sprintBtn.setPointerCapture(e.pointerId); } catch { /* synthetic pointer events */ }
+    setTouchSprint(true);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) sprintBtn.addEventListener(ev, () => setTouchSprint(false));
+  sprintBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('blur', () => setTouchSprint(false));
+}
 
 // HUD button bindings
 document.querySelectorAll<HTMLButtonElement>('.tool-btn[data-tool]').forEach((btn) => {
@@ -1126,6 +1179,8 @@ function performContextAction(): void {
 // ---------------------------------------------------------------- Pass 3: traversal, digging, chopping
 function startTraverse(plan: TraversePlan): void {
   trav = { plan, t: 0, fx: 0, sfx: 0 };
+  // A vault or climb starts from a standstill: drop any momentum/skid so the arc is always exact.
+  velX = 0; velY = 0; skidT = 0; skidDur = 0; skidKind = 0; sprintRamp = 0; skidDustDone = true; stepAccum = 0;
   if (fishing.active) sim.cancel();
   soundEngine.playSfx(plan.kind === 'vault' ? 'vault' : 'climb');
   world?.burst('dust', plan.fromX, plan.fromH + 0.05, plan.fromY, 6, 0.8);
@@ -2771,52 +2826,121 @@ function tick(now: number): void {
     }
     if (toolSig !== `${Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join()}`) { toolSig = Object.keys(state.inventory).filter((k) => TOOL_ITEMS[k] && state.inventory[k] > 0).join(); refreshToolButtons(); }
 
-    // Movement
-    let mx = joyX;
-    let my = joyY;
-    if (keys.has('w') || keys.has('arrowup')) my -= 1;
-    if (keys.has('s') || keys.has('arrowdown')) my += 1;
-    if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
-    if (keys.has('d') || keys.has('arrowright')) mx += 1;
-
-    const wantsMove = !trav && !activeModal && !activeDialogueNpcId && !fishing.active && !introActive && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+    // Movement (Pass 21): velocity-driven ACNH feel — walk baseline with smooth acceleration and turn-in,
+    // hold-B (Shift / touch B) sprint ramp, release and reversal skids, same tile collision sliding as before.
+    let ix = joyX;
+    let iy = joyY;
+    if (keys.has('w') || keys.has('arrowup')) iy -= 1;
+    if (keys.has('s') || keys.has('arrowdown')) iy += 1;
+    if (keys.has('a') || keys.has('arrowleft')) ix -= 1;
+    if (keys.has('d') || keys.has('arrowright')) ix += 1;
+    const inLen = Math.hypot(ix, iy);
+    const inMag = Math.min(1, inLen);
+    const wantsMove = !trav && !activeModal && !activeDialogueNpcId && !fishing.active && !introActive && inMag > 0.05;
     if (seatedOn && wantsMove) standUp();
     const moving = wantsMove && !seatedOn;
     if (!activeModal && !activeDialogueNpcId) updatePropEffects(dt);
-    playerMoving = moving;
-    playerSprinting = moving && (keys.has('shift') || Math.hypot(joyX, joyY) > 0.94);
-    if (moving) {
-      const mag = Math.hypot(mx, my);
-      const nx = mx / mag;
-      const ny = my / mag;
-      const speed = playerSprinting ? 6.6 : 4.4;
-      if (joyPointerId === null) {
-        // keyboard: the avatar, lantern and interaction cone lead the way
-        aimAngle = Math.atan2(ny, nx);
-        playerFacing = aimAngle;
-      }
-      const candX = state.playerX + nx * speed * dt;
-      const candY = state.playerY + ny * speed * dt;
 
-      // Probe a body radius ahead on the island so the avatar never hangs over water or a drop; cut (rounded) corners are water too.
-      const R = state.location === 'peninsula' ? 0.32 : 0;
-      const ctr = (x: number, y: number): number => Math.hypot(x - Math.floor(state.playerX) - 0.5, y - Math.floor(state.playerY) - 0.5);
-      const okAt = (x: number, y: number): boolean => state.location !== 'peninsula' || !inCutCorner(x, y, 0.22) ||
-        (inCutCorner(state.playerX, state.playerY, 0.22) && ctr(x, y) < ctr(state.playerX, state.playerY)); // always let a stuck avatar step back out
-      const probeX = candX + Math.sign(nx) * R, probeY = candY + Math.sign(ny) * R;
+    const dirX = moving ? ix / Math.max(0.001, inLen) : 0;
+    const dirY = moving ? iy / Math.max(0.001, inLen) : 0;
+    const inAng = Math.atan2(dirY, dirX);
+    const surf = stepSurface();
+
+    // Sprint ramp: eases up while B is held and back down when released.
+    const sprintHeld = moving && (keys.has('b') || keys.has('shift') || touchSprint);
+    sprintRamp = sprintHeld ? Math.min(1, sprintRamp + dt / SPRINT_RAMP) : Math.max(0, sprintRamp - dt / 0.24);
+    const ramp = sprintRamp * sprintRamp * (3 - 2 * sprintRamp);
+    const targetSpeed = moving ? (WALK_SPEED + (SPRINT_SPEED - WALK_SPEED) * ramp) * Math.max(0.35, inMag) : 0;
+    let curSpeed = Math.hypot(velX, velY);
+
+    // ACNH skid: releasing B at sprint speed, or a sharp reversal while carrying speed, starts a short braking slide.
+    if (moving && skidT <= 0 && curSpeed > 3.2) {
+      let dAng = inAng - Math.atan2(velY, velX);
+      while (dAng > Math.PI) dAng -= Math.PI * 2;
+      while (dAng < -Math.PI) dAng += Math.PI * 2;
+      if (Math.abs(dAng) > 2.0) { skidT = skidDur = SKID_TURN; skidKind = 2; skidDustDone = false; }
+      else if (sprintHeldPrev && curSpeed > 5.0) { skidT = skidDur = SKID_RELEASE; skidKind = 1; skidDustDone = false; }
+    }
+    sprintHeldPrev = sprintHeld;
+    if (skidT > 0) {
+      skidT = Math.max(0, skidT - dt);
+      if (!skidDustDone) {
+        skidDustDone = true;
+        soundEngine.playSkid(surf, Math.min(1.2, curSpeed / 5.5));
+        skidFxAccum = 0.075;
+      }
+    }
+
+    // Steer the velocity toward the wanted velocity; softer while sliding so the skid carries a little.
+    const wantVX = dirX * targetSpeed, wantVY = dirY * targetSpeed;
+    const steerRate = skidT > 0 ? 5.8 : moving ? 11.5 : 15;
+    const steerK = 1 - Math.exp(-dt * steerRate);
+    velX += (wantVX - velX) * steerK;
+    velY += (wantVY - velY) * steerK;
+    if (!moving && Math.hypot(velX, velY) < 0.04) { velX = 0; velY = 0; }
+    if (moving && joyPointerId === null) {
+      // keyboard: the avatar, lantern and interaction cone lead the way
+      aimAngle = inAng;
+      playerFacing = aimAngle;
+    }
+
+    // Move each axis separately with the same tile collision and body-radius probes (slides cleanly along walls and doorways).
+    const prevPX = state.playerX, prevPY = state.playerY;
+    const candX = state.playerX + velX * dt, candY = state.playerY + velY * dt;
+    const R = state.location === 'peninsula' ? 0.32 : 0;
+    const ctr = (x: number, y: number): number => Math.hypot(x - Math.floor(state.playerX) - 0.5, y - Math.floor(state.playerY) - 0.5);
+    const okAt = (x: number, y: number): boolean => state.location !== 'peninsula' || !inCutCorner(x, y, 0.22) ||
+      (inCutCorner(state.playerX, state.playerY, 0.22) && ctr(x, y) < ctr(state.playerX, state.playerY)); // always let a stuck avatar step back out
+    if (Math.abs(velX) > 1e-5) {
+      const probeX = candX + Math.sign(velX) * R;
       if (canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(probeX), Math.floor(state.playerY)) &&
           canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(candX), Math.floor(state.playerY)) && okAt(candX, state.playerY)) {
         state.playerX = candX;
-      }
+      } else velX = 0;
+    }
+    if (Math.abs(velY) > 1e-5) {
+      const probeY = candY + Math.sign(velY) * R;
       if (canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(state.playerX), Math.floor(probeY)) &&
           canStep(state, state.location, Math.floor(state.playerX), Math.floor(state.playerY), Math.floor(state.playerX), Math.floor(candY)) && okAt(state.playerX, candY)) {
         state.playerY = candY;
-      }
+      } else velY = 0;
+    }
+    // Actual ground velocity this frame (what the rig stride, footsteps, dust and camera lead sync to — no skating).
+    const realVX = (state.playerX - prevPX) / Math.max(dt, 1e-4), realVY = (state.playerY - prevPY) / Math.max(dt, 1e-4);
+    playerSpeed = Math.hypot(realVX, realVY);
+    playerMoving = moving && playerSpeed > 0.2;
+    curSpeed = playerSpeed;
+    playerSprinting = sprintRamp > 0.45 && playerSpeed > WALK_SPEED + 0.35;
 
-      stepAccum += dt;
-      if (stepAccum > 0.32) {
-        stepAccum = 0;
-        soundEngine.playStep(state.location === 'sanctum' ? 'wood' : 'cobble');
+    // Stride-synced footsteps: distance-based, so walk and sprint cadences match real ground speed.
+    if (moving && playerSpeed > 0.4) {
+      stepAccum += playerSpeed * dt;
+      const strideLen = 1.05 + Math.max(0, Math.min(1, (playerSpeed - WALK_SPEED) / (SPRINT_SPEED - WALK_SPEED))) * 0.55;
+      if (stepAccum > strideLen) {
+        stepAccum -= strideLen;
+        soundEngine.playStep(surf, Math.min(1.25, 0.7 + playerSpeed * 0.07));
+      }
+    } else if (!moving) stepAccum = Math.min(stepAccum, 0.5);
+
+    // Skid feedback: a short dust (or foam/splash on wet ground) trail behind the feet while the slide lasts.
+    if (skidT > 0 && playerSpeed > 0.9) {
+      skidFxAccum += dt;
+      if (skidFxAccum > 0.075) {
+        skidFxAccum = 0;
+        const wet = surf === 'wet';
+        const bx = state.playerX - (realVX / Math.max(0.01, playerSpeed)) * 0.22;
+        const by = state.playerY - (realVY / Math.max(0.01, playerSpeed)) * 0.22;
+        world?.burst(wet ? 'splash' : 'dust', bx, playerH + (wet ? 0.03 : 0.06), by, 2, wet ? 0.5 : 0.42);
+      }
+    }
+    if (moveDemo) {
+      // Staged skid for the visual gate: hold the brace pose and puff dust/splash behind the feet.
+      skidT = Math.max(skidT, SKID_RELEASE * 0.85); skidDur = SKID_RELEASE; skidKind = moveDemo; skidDustDone = true;
+      skidFxAccum += dt;
+      if (skidFxAccum > 0.11) {
+        skidFxAccum = 0;
+        const wet = surf === 'wet';
+        world?.burst(wet ? 'splash' : 'dust', state.playerX - Math.cos(playerFacing) * 0.24, playerH + (wet ? 0.03 : 0.06), state.playerY - Math.sin(playerFacing) * 0.24, 2, wet ? 0.5 : 0.45);
       }
     }
 
@@ -2907,7 +3031,10 @@ function tick(now: number): void {
       history,
       placementPreview,
       playerFacing,
-      playerMoving: !activeModal && !activeDialogueNpcId && !fishing.active && (keys.size > 0 || Math.abs(joyX) > 0.05 || Math.abs(joyY) > 0.05),
+      playerMoving: !activeModal && !activeDialogueNpcId && !fishing.active && playerMoving,
+      playerSpeed,
+      playerSkid: skidT > 0 ? Math.min(1, skidT / (skidDur * 0.7)) : 0,
+      playerSkidKind: skidT > 0 ? skidKind : 0,
       netSwingTimer,
       flash: flashIntensity,
       playerH,
@@ -2972,9 +3099,19 @@ requestAnimationFrame(tick);
     }
     if (q.has('donate')) state.donations = String(q.get('donate')).split(',').filter((id) => ITEMS[id]);
     (window as unknown as { __GC_STATE__?: SaveState }).__GC_STATE__ = state; // debug hooks only (autostart): lets the screenshot gate read positions
+    // Pass 21: movement-feel snapshot for the screenshot gate (real ground speed, sprint ramp, active skid, touch B).
+    (window as unknown as { __GC_MOVE__?: () => unknown }).__GC_MOVE__ = () => ({
+      x: state.playerX, y: state.playerY, speed: playerSpeed, sprint: sprintRamp, sprinting: playerSprinting,
+      skid: skidT, skidKind, skidLeft: skidDur > 0 ? skidT / skidDur : 0, touchSprint, facing: playerFacing,
+    });
     (window as unknown as { __GC_TUTORIAL_REFRESH__?: () => void }).__GC_TUTORIAL_REFRESH__ = () => updateTutorialHud();
     (window as unknown as { __GC_PICKUPS__?: () => WorldPickup[] }).__GC_PICKUPS__ = () => pickups; // debug: find wash-ups for close-ups
     (window as unknown as { __GC_LIFE__?: () => unknown }).__GC_LIFE__ = () => world?.lifeStats; // debug: ambient critter counts
+    // Pass 21: movement-feel staging — &moveshot=skid|turn holds a braking / pivot skid pose with ground puffs for screenshots.
+    if (q.get('moveshot') === 'skid' || q.get('moveshot') === 'turn') {
+      moveDemo = q.get('moveshot') === 'skid' ? 1 : 2;
+      aimAngle = playerFacing = 0;
+    }
     if (q.has('charcam')) { // character close-up: &charcam=player|npcId[:yaw[:dist]] [&pose=sit|sweep|...] [&walk=1]
       const [target, yaw, dist] = (q.get('charcam') || 'player').split(':');
       (window as unknown as { __GC_CHARCAM?: unknown }).__GC_CHARCAM = { target, yaw: Number(yaw) || 0, dist: Number(dist) || undefined, pose: q.get('pose') || undefined, walk: q.get('walk') === '1' };
