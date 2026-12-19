@@ -238,6 +238,32 @@ export interface TutorialSave {
   exchanged: boolean;
 }
 
+/** Pass 21: ACNH-style Arrival Passport. Save stays v13; a missing block normalizes to the hidden legacy look. */
+export interface PassportSave {
+  /** Player name (trimmed, 1..16 chars). */
+  name: string;
+  /** Birth month 1..12 and day 1..31 (clamped to the month); the tide-sign is derived from these. */
+  month: number;
+  day: number;
+  /** Skin / brine tone hex (one of the palette tones). */
+  skin: string;
+  /** Hair, hood or crest style id and colour hex. */
+  hairStyle: string;
+  hairColor: string;
+  eyeShape: string;
+  eyeColor: string;
+  mouth: string;
+  nose: string;
+  blush: string;
+  /** Cheek/sigil face paint id (none, wave, eye, star, rune) and paint colour hex. */
+  sigil: string;
+  sigilColor: string;
+  /** The Arrival Passport creator was finished or skipped (legacy saves default to true). */
+  creatorSeen: boolean;
+  /** Unlocked unlockable packs (`shore` is always present). */
+  packs: string[];
+}
+
 export interface SaveState {
   version: number;
   day: number;
@@ -294,6 +320,8 @@ export interface SaveState {
   clock: ClockSave;
   /** Arrival Intro + guided Shoreline & Workbench onboarding questline (save stays v13; older v13 saves default to hidden). */
   tutorial: TutorialSave;
+  /** Pass 21: Arrival Passport identity, look and unlockable packs (save stays v13; older v13 saves default to the legacy look). */
+  passport: PassportSave;
 }
 
 /** v8: the in-game calendar follows the real wall clock. These anchors keep `day` continuous across breaks. */

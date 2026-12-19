@@ -667,3 +667,111 @@ button.eldritch-btn { font-family: var(--font-body); font-weight: 800; letter-sp
   .quest-horizon-item b { font-size: 0.66rem; }
   .quest-horizon-item span { font-size: 0.64rem; line-height: 1.22; }
 }
+
+/* ============================================================================================================
+   Pass 21: ACNH-Style Arrival Passport Creator, live turnaround stage and unlockable packs.
+   Woodcut plaque shell (shared intro flourishes), Fraunces heading, Nunito controls; fits 390x844 and 480x320.
+   ============================================================================================================ */
+.passport-layer {
+  position: absolute; inset: 0; z-index: 62; display: none; align-items: center; justify-content: center;
+  padding: 10px; background: radial-gradient(ellipse at 50% 42%, rgba(8, 11, 13, 0.62), rgba(4, 6, 8, 0.92));
+}
+.passport-layer.show { display: flex; }
+.passport-plaque {
+  position: relative; width: min(96vw, 620px); padding: 3px; filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.8));
+  background: linear-gradient(135deg, #efe2bf 0%, var(--acc) 16%, #7b6330 48%, var(--acc) 80%, #e0cc97 100%);
+  clip-path: polygon(4% 0, 96% 0, 100% 8%, 100% 92%, 96% 100%, 4% 100%, 0 92%, 0 8%);
+}
+.passport-inner {
+  position: relative; display: flex; flex-direction: column; gap: 7px; padding: 12px 14px 11px; max-height: calc(100dvh - 18px);
+  color: #f1f1e2; background: radial-gradient(ellipse at 50% 0%, rgba(122, 59, 42, 0.3), transparent 50%), linear-gradient(180deg, #28323a 0%, #1a2227 55%, #12181c 100%);
+  clip-path: polygon(4% 0, 96% 0, 100% 8%, 100% 92%, 96% 100%, 4% 100%, 0 92%, 0 8%);
+  box-shadow: inset 0 0 0 2px rgba(184, 154, 74, 0.16), inset 0 0 36px rgba(0, 0, 0, 0.55);
+}
+.pp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.pp-heading { min-width: 0; }
+.pp-kicker { font-family: var(--font-body); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 0.62rem; color: #d9b45f; }
+.pp-title {
+  margin: 0; font-family: var(--font-display); font-weight: 800; font-size: clamp(1.02rem, 3.8vw, 1.3rem);
+  line-height: 1.08; color: #fff3cf; letter-spacing: 0.015em; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+.pp-tools { display: flex; gap: 4px; flex: none; }
+.pp-turn {
+  width: 30px; height: 30px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center;
+  font-size: 0.92rem; line-height: 1; cursor: pointer;
+}
+.pp-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-height: 0; }
+.pp-stage {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 0; overflow: hidden;
+  border-radius: 12px; border: 1.5px solid var(--acc);
+  background: radial-gradient(ellipse at 50% 78%, rgba(217, 180, 95, 0.22), transparent 55%), linear-gradient(180deg, #2c4a46, #141a1c);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.3);
+}
+.pp-canvas { display: block; width: 100%; height: 176px; touch-action: none; cursor: grab; }
+.pp-fallback { display: none; width: 128px; height: 128px; image-rendering: pixelated; margin: 30px auto 12px; border: 2px solid var(--acc); border-radius: 10px; }
+.pp-stage-name {
+  position: absolute; top: 6px; left: 8px; right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  font-family: var(--font-display); font-weight: 800; font-size: 0.8rem; color: #fff3cf; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.75);
+}
+.pp-stage-omen {
+  position: absolute; bottom: 5px; left: 8px; right: 8px; text-align: center; pointer-events: none;
+  font-family: var(--font-body); font-weight: 800; font-size: 0.64rem; color: #ffe9a8; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.8), 0 0 6px rgba(0, 0, 0, 0.7);
+}
+.pp-form { display: flex; flex-direction: column; gap: 6px; min-height: 0; max-height: min(46dvh, 420px); overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.pp-sec { border-radius: 9px; padding: 6px 8px 7px; background: linear-gradient(180deg, #263035, #1d2529); border: 1.5px solid #4a5148; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+.pp-sec-h { font-family: var(--font-display); font-weight: 800; font-size: 0.74rem; color: #ffe9a8; letter-spacing: 0.02em; margin-bottom: 4px; }
+.pp-row { display: flex; gap: 6px; flex-wrap: nowrap; }
+.pp-field { display: flex; flex-direction: column; gap: 2px; flex: 1 1 60px; min-width: 0; font-family: var(--font-body); font-weight: 800; font-size: 0.6rem; color: #d9c48a; letter-spacing: 0.04em; text-transform: uppercase; }
+.pp-name-field { flex: 2 1 110px; }
+.pp-input, .pp-select {
+  width: 100%; min-width: 0; padding: 5px 7px; border-radius: 7px; border: 1.5px solid #8a7346; background: #101518; color: #fff3cf;
+  font-family: var(--font-body); font-weight: 700; font-size: 0.76rem; text-transform: none; letter-spacing: 0;
+}
+.pp-input:focus, .pp-select:focus { outline: none; border-color: #ffd877; box-shadow: 0 0 0 2px rgba(255, 216, 119, 0.25); }
+.pp-sign { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 2px 6px; font-family: var(--font-body); font-size: 0.68rem; font-weight: 700; color: #e4dcc4; }
+.pp-sign b { color: #ffd877; }
+.pp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pp-chips + .pp-chips { margin-top: 4px; }
+.pp-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; border: 1.2px solid #6d5a36;
+  background: linear-gradient(180deg, #2c363b, #181e21); color: #e9e4d2; font-family: var(--font-body); font-weight: 800;
+  font-size: 0.66rem; line-height: 1.1; white-space: nowrap; cursor: pointer; touch-action: manipulation;
+}
+.pp-chip.on { background: linear-gradient(180deg, #f0e3c4, #d6c59c); color: #2a2218; border-color: #ffd877; box-shadow: 0 0 0 1.5px rgba(255, 216, 119, 0.4); }
+.pp-chip.locked { opacity: 0.45; cursor: not-allowed; }
+.pp-chip:not(.locked):hover { border-color: #ffd877; }
+.pp-swatch { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid rgba(0, 0, 0, 0.55); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); flex: none; }
+.pp-packs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.pp-pack { font-family: var(--font-body); font-size: 0.64rem; line-height: 1.3; color: #cdbf9a; }
+.pp-pack b { color: #ffe9a8; }
+.pp-pack.on b { color: #b7d69a; }
+.pp-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pp-hint { flex: 1 1 110px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-body); font-weight: 700; font-size: 0.64rem; color: #cdbf9a; }
+.pp-actions .eldritch-btn { padding: 5px 12px; font-size: 0.76rem; white-space: nowrap; }
+@media (max-height: 400px) and (orientation: landscape) {
+  .passport-layer { padding: 5px; }
+  .passport-plaque { width: min(97vw, 470px); }
+  .passport-inner { gap: 4px; padding: 7px 9px 6px; max-height: calc(100dvh - 10px); }
+  .pp-title { font-size: 0.9rem; }
+  .pp-kicker { font-size: 0.58rem; }
+  .pp-turn { width: 26px; height: 26px; font-size: 0.8rem; }
+  .pp-body { grid-template-columns: 104px minmax(0, 1fr); gap: 6px; }
+  .pp-stage { align-self: start; }
+  .pp-canvas { height: 126px; }
+  .pp-fallback { width: 92px; height: 92px; margin: 8px auto 4px; }
+  .pp-stage-name { top: 4px; left: 5px; right: 5px; font-size: 0.66rem; }
+  .pp-stage-omen { display: none; }
+  .pp-form { max-height: calc(100dvh - 118px); gap: 4px; }
+  .pp-sec { padding: 4px 6px 5px; }
+  .pp-sec-h { font-size: 0.66rem; margin-bottom: 3px; }
+  .pp-chips { gap: 3px; }
+  .pp-chips + .pp-chips { margin-top: 3px; }
+  .pp-chip { padding: 3px 6px; font-size: 0.66rem; gap: 3px; }
+  .pp-swatch { width: 11px; height: 11px; }
+  .pp-field { font-size: 0.56rem; }
+  .pp-input, .pp-select { padding: 3px 5px; font-size: 0.7rem; }
+  .pp-sign { font-size: 0.62rem; margin-top: 3px; }
+  .pp-pack { font-size: 0.58rem; }
+  .pp-actions .eldritch-btn { padding: 3px 9px; font-size: 0.68rem; }
+  .pp-hint { font-size: 0.58rem; }
+}

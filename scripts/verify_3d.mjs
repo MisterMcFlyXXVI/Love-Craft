@@ -872,6 +872,283 @@ try {
         }
       }
     }
+    // Pass 21 ACNH Passport gate: Arrival Passport creator (identity, appearance, live preview), Sanctum mirror
+    // re-open flow, and custom-look turnarounds at every Dread x viewport.
+    {
+      const gateDreads = dreads.filter((d) => d !== null);
+      const list = gateDreads.length ? gateDreads : [0];
+      const passDir = path.join(args.out, 'passport');
+      await mkdir(passDir, { recursive: true });
+      for (const dread of list) {
+        for (const vp of VIEWPORTS) {
+          const dtag = `-dread${String(dread).padStart(3, '0')}`;
+          const baseQ = { autostart: '1', minute: '810', freeze: '1', dread: String(dread) };
+
+          // A. Arrival Passport creator (&passport=1&packs=all): layout, chips, live preview, identity and save.
+          {
+            const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+            const page = await ctx.newPage();
+            const errors = []; wireErrors(page, errors);
+            const ppIssues = [];
+            try {
+              await page.goto(gameTarget({ ...baseQ, passport: '1', packs: 'all' }), { waitUntil: 'load' });
+              await page.locator('#passport-layer.show').waitFor({ state: 'visible', timeout: 30000 });
+              await page.waitForFunction(() => { const c = document.getElementById('pp-canvas'); return !!c && c.width > 40 && c.height > 40 && c.clientWidth > 40; }, null, { timeout: 20000 }).catch(() => {});
+              await page.waitForTimeout(900); // let the villager body load and the first preview frames draw
+              const fonts = await uiFonts(page);
+              if (fonts.fraunces !== true || fonts.nunito !== true) ppIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+              const info = await page.evaluate(() => {
+                const layer = document.getElementById('passport-layer');
+                const plaque = layer.querySelector('.passport-plaque');
+                const inner = layer.querySelector('.passport-inner');
+                const title = document.getElementById('pp-title');
+                const canvas = document.getElementById('pp-canvas');
+                const form = layer.querySelector('.pp-form');
+                const done = document.getElementById('pp-done');
+                const nameEl = document.getElementById('pp-name');
+                const pr = plaque.getBoundingClientRect(), cr = canvas.getBoundingClientRect(), dr = done.getBoundingClientRect();
+                const chips = [...layer.querySelectorAll('.pp-chip')];
+                const shown = chips.filter((c) => c.offsetParent !== null);
+                return {
+                  show: layer.classList.contains('show') && getComputedStyle(layer).display !== 'none',
+                  title: title?.textContent?.trim() ?? '', titleFont: title ? getComputedStyle(title).fontFamily : '',
+                  name: nameEl?.value ?? '', nameFont: nameEl ? getComputedStyle(nameEl).fontFamily : '',
+                  chips: chips.length, locked: layer.querySelectorAll('.pp-chip.locked').length,
+                  minChipFont: shown.length ? Math.min(...shown.map((c) => parseFloat(getComputedStyle(c).fontSize))) : 0,
+                  minChipH: shown.length ? Math.min(...shown.map((c) => c.getBoundingClientRect().height)) : 0,
+                  overflowX: inner.scrollWidth > inner.clientWidth + 1, formOverflowX: form.scrollWidth > form.clientWidth + 1,
+                  plaqueOut: pr.left < -1 || pr.right > innerWidth + 1 || pr.top < -1 || pr.bottom > innerHeight + 1,
+                  stageIn: cr.width >= 80 && cr.height >= 90 && cr.left >= -1 && cr.right <= innerWidth + 1 && cr.top >= -1 && cr.bottom <= innerHeight + 1,
+                  stage: { w: Math.round(cr.width), h: Math.round(cr.height) },
+                  doneIn: dr.width > 10 && dr.left >= -1 && dr.right <= innerWidth + 1 && dr.top >= -1 && dr.bottom <= innerHeight + 1,
+                  packRows: layer.querySelectorAll('.pp-pack').length,
+                  sign: document.getElementById('pp-sign')?.textContent?.trim() ?? '',
+                  stageName: document.getElementById('pp-stage-name')?.textContent?.trim() ?? '',
+                };
+              });
+              if (!info.show) ppIssues.push('passport layer is not visible');
+              if (!/Arrival Passport/.test(info.title)) ppIssues.push(`passport title unexpected: ${JSON.stringify(info.title)}`);
+              if (!/Fraunces/.test(info.titleFont) || !/Nunito/.test(info.nameFont)) ppIssues.push(`passport fonts unexpected: ${info.titleFont} / ${info.nameFont}`);
+              if (!/Groundskeeper/.test(info.name)) ppIssues.push(`default name unexpected: ${JSON.stringify(info.name)}`);
+              if (info.chips < 40) ppIssues.push(`passport chips too few: ${info.chips}`);
+              if (info.locked !== 0) ppIssues.push(`packs=all still leaves ${info.locked} locked chips`);
+              if (info.minChipFont < 10) ppIssues.push(`passport chip text too small: ${info.minChipFont}px`);
+              if (info.minChipH < 17) ppIssues.push(`passport chip target too short: ${info.minChipH}px`);
+              if (info.overflowX || info.formOverflowX) ppIssues.push('passport plaque overflows horizontally');
+              if (info.plaqueOut) ppIssues.push('passport plaque clips outside the viewport');
+              if (!info.stageIn) ppIssues.push(`live preview canvas clipped or too small: ${JSON.stringify(info.stage)}`);
+              if (!info.doneIn) ppIssues.push('passport Done button is clipped');
+              if (info.packRows !== 5) ppIssues.push(`expected 5 passport pack rows, found ${info.packRows}`);
+              if (!/Lantern/.test(info.sign) || !/Groundskeeper/.test(info.stageName)) ppIssues.push(`passport identity copy unexpected: ${info.sign} / ${info.stageName}`);
+              // Live preview reacts to a hair style chip and to the turn buttons.
+              const shot0 = await page.evaluate(() => document.getElementById('pp-canvas').toDataURL());
+              await page.locator('.pp-chip[data-group="hairStyle"][data-id="wave"]').click();
+              await page.waitForTimeout(350);
+              const picked = await page.evaluate(() => ({
+                on: document.querySelector('.pp-chip[data-group="hairStyle"][data-id="wave"]')?.classList.contains('on') ?? false,
+                pressed: document.querySelector('.pp-chip[data-group="hairStyle"][data-id="wave"]')?.getAttribute('aria-pressed') ?? '',
+                after: document.getElementById('pp-canvas').toDataURL(),
+              }));
+              if (!picked.on || picked.pressed !== 'true') ppIssues.push('hair style chip did not select');
+              if (picked.after === shot0) ppIssues.push('live preview did not change when the hair style changed');
+              await page.locator('#pp-turn-r').click();
+              await page.waitForTimeout(300);
+              const shotTurn = await page.evaluate(() => document.getElementById('pp-canvas').toDataURL());
+              if (shotTurn === picked.after) ppIssues.push('preview turn button did not rotate the character');
+              // Identity: name, birthday, sigil and hair colour update the tide-sign and the saved passport.
+              await page.locator('#pp-name').fill('Wren Tides');
+              await page.locator('#pp-name').blur();
+              await page.locator('#pp-month').selectOption('6');
+              await page.locator('#pp-day').selectOption('21');
+              await page.locator('.pp-chip[data-group="sigil"][data-id="wave"]').click();
+              await page.locator('.pp-chip[data-group="hairColor"][data-id="#3f7f8a"]').click();
+              await page.waitForTimeout(250);
+              const idInfo = await page.evaluate(() => ({
+                sign: document.getElementById('pp-sign')?.textContent?.trim() ?? '',
+                stageName: document.getElementById('pp-stage-name')?.textContent?.trim() ?? '',
+                hint: document.getElementById('pp-hint')?.textContent?.trim() ?? '',
+              }));
+              if (!/Compass/.test(idInfo.sign)) ppIssues.push(`tide-sign did not follow the birthday: ${idInfo.sign}`);
+              if (!/Wren Tides/.test(idInfo.stageName) || !/Jun 21/.test(idInfo.hint)) ppIssues.push(`identity copy unexpected: ${idInfo.stageName} / ${idInfo.hint}`);
+              await page.locator('#pp-done').click();
+              await page.waitForTimeout(200);
+              const saved = await page.evaluate(() => {
+                const layer = document.getElementById('passport-layer');
+                let stored = null;
+                try { stored = JSON.parse(localStorage.getItem('drowned_hollow_save_v1') || 'null')?.passport ?? null; } catch { /* ignore */ }
+                return { show: layer.classList.contains('show'), display: getComputedStyle(layer).display, p: window.__GC_STATE__?.passport ?? null, stored };
+              });
+              if (saved.show || saved.display !== 'none') ppIssues.push('passport Done did not close the creator');
+              const savedP = saved.p ?? {};
+              if (savedP.name !== 'Wren Tides' || savedP.hairStyle !== 'wave' || savedP.hairColor !== '#3f7f8a' || savedP.month !== 6 || savedP.day !== 21 || savedP.sigil !== 'wave' || savedP.creatorSeen !== true) ppIssues.push(`passport state not applied: ${JSON.stringify(savedP)}`);
+              if (!saved.stored || saved.stored.name !== 'Wren Tides' || saved.stored.hairStyle !== 'wave') ppIssues.push('passport edit was not saved to the v13 save');
+              // Unlock gating: a fresh save without &packs=all keeps the Abyssal Pack chips locked and disabled.
+              await page.goto(gameTarget({ ...baseQ, passport: '1' }), { waitUntil: 'load' });
+              await page.locator('#passport-layer.show').waitFor({ state: 'visible', timeout: 30000 });
+              const lock = await page.evaluate(() => {
+                const rune = document.querySelector('.pp-chip[data-group="sigil"][data-id="rune"]');
+                const pack = [...document.querySelectorAll('#pp-packs .pp-pack')].find((n) => /Abyssal Pack/.test(n.textContent ?? ''));
+                return { runeLocked: !!rune?.classList.contains('locked') && !!rune?.disabled, packText: pack?.textContent?.trim() ?? '' };
+              });
+              if (!lock.runeLocked) ppIssues.push('Abyssal Pack chips are not locked on a fresh save');
+              if (!/Locked/.test(lock.packText)) ppIssues.push(`locked pack row has no unlock hint: ${lock.packText}`);
+              // Clean stage for the screenshot: the staged wave-hair look with every pack unlocked.
+              await page.goto(gameTarget({ ...baseQ, passport: '1', plook: 'wave' }), { waitUntil: 'load' });
+              await page.locator('#passport-layer.show').waitFor({ state: 'visible', timeout: 30000 });
+              await page.waitForTimeout(900);
+              await uiFonts(page);
+            } catch {
+              ppIssues.push('passport creator shot did not render');
+            }
+            await captureShot(page, errors, `ui-passport-arrival-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-passport-arrival', ppIssues);
+            await ctx.close();
+          }
+
+          // B. Sanctum mirror: E by the hall mirror reopens the creator; Cancel keeps the look, Keep saves and persists.
+          {
+            const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+            const page = await ctx.newPage();
+            const errors = []; wireErrors(page, errors);
+            const mirIssues = [];
+            try {
+              await page.goto(gameTarget({ ...baseQ, passport: 'mirror', plook: 'wave', tutorial: 'done' }), { waitUntil: 'load' });
+              await page.waitForFunction(() => window.__GC_READY__ !== undefined, null, { timeout: 30000 }).catch(() => {});
+              await page.waitForTimeout(500);
+              const fonts = await uiFonts(page);
+              if (fonts.fraunces !== true || fonts.nunito !== true) mirIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+              const nearMirror = await page.evaluate(() => ({
+                prompt: document.getElementById('context-prompt')?.textContent?.trim() ?? '',
+                display: getComputedStyle(document.getElementById('context-prompt')).display,
+                loc: window.__GC_STATE__?.location ?? '',
+              }));
+              if (nearMirror.loc !== 'sanctum') mirIssues.push(`mirror staging location unexpected: ${nearMirror.loc}`);
+              if (nearMirror.display === 'none' || !/Mirror/i.test(nearMirror.prompt)) mirIssues.push(`Sanctum mirror prompt missing: ${JSON.stringify(nearMirror.prompt)}`);
+              await page.keyboard.press('e');
+              await page.locator('#passport-layer.show').waitFor({ state: 'visible', timeout: 10000 });
+              await page.waitForTimeout(700);
+              const mir = await page.evaluate(() => {
+                const layer = document.getElementById('passport-layer');
+                const plaque = layer.querySelector('.passport-plaque');
+                const inner = layer.querySelector('.passport-inner');
+                const canvas = document.getElementById('pp-canvas');
+                const done = document.getElementById('pp-done');
+                const pr = plaque.getBoundingClientRect(), cr = canvas.getBoundingClientRect(), dr = done.getBoundingClientRect();
+                return {
+                  title: document.getElementById('pp-title')?.textContent?.trim() ?? '',
+                  kicker: document.getElementById('pp-kicker')?.textContent?.trim() ?? '',
+                  done: done?.textContent?.trim() ?? '', cancel: document.getElementById('pp-cancel')?.textContent?.trim() ?? '',
+                  name: document.getElementById('pp-name')?.value ?? '',
+                  hair: document.querySelector('.pp-chip[data-group="hairStyle"].on')?.getAttribute('data-id') ?? '',
+                  sigil: document.querySelector('.pp-chip[data-group="sigil"].on')?.getAttribute('data-id') ?? '',
+                  overflowX: inner.scrollWidth > inner.clientWidth + 1,
+                  plaqueOut: pr.left < -1 || pr.right > innerWidth + 1 || pr.top < -1 || pr.bottom > innerHeight + 1,
+                  stageIn: cr.width >= 80 && cr.height >= 90 && cr.left >= -1 && cr.right <= innerWidth + 1 && cr.top >= -1 && cr.bottom <= innerHeight + 1,
+                  doneIn: dr.width > 10 && dr.left >= -1 && dr.right <= innerWidth + 1 && dr.top >= -1 && dr.bottom <= innerHeight + 1,
+                };
+              });
+              if (!/Sanctum Mirror/.test(mir.title) || !/Sanctum/.test(mir.kicker)) mirIssues.push(`mirror title unexpected: ${mir.title} / ${mir.kicker}`);
+              if (!/Keep/i.test(mir.done) || !/Cancel/.test(mir.cancel)) mirIssues.push(`mirror actions unexpected: ${mir.done} / ${mir.cancel}`);
+              if (mir.name !== 'Wren' || mir.hair !== 'wave' || mir.sigil !== 'wave') mirIssues.push(`mirror did not show the current passport: ${JSON.stringify(mir)}`);
+              if (mir.overflowX || mir.plaqueOut || !mir.stageIn || !mir.doneIn) mirIssues.push('mirror creator layout clips or overflows');
+              // Cancel keeps the old look.
+              await page.locator('#pp-cancel').click();
+              await page.waitForTimeout(180);
+              const afterCancel = await page.evaluate(() => ({
+                show: document.getElementById('passport-layer').classList.contains('show'),
+                hair: window.__GC_STATE__?.passport?.hairStyle ?? '',
+                name: window.__GC_STATE__?.passport?.name ?? '',
+              }));
+              if (afterCancel.show || afterCancel.hair !== 'wave' || afterCancel.name !== 'Wren') mirIssues.push(`mirror Cancel changed the look: ${JSON.stringify(afterCancel)}`);
+              // Reopen with E, pick the fin crest and Keep; state and the save take the new style.
+              await page.keyboard.press('e');
+              await page.locator('#passport-layer.show').waitFor({ state: 'visible', timeout: 10000 });
+              await page.locator('.pp-chip[data-group="hairStyle"][data-id="crest"]').click();
+              await page.waitForTimeout(250);
+              await page.locator('#pp-done').click();
+              await page.waitForTimeout(180);
+              const afterKeep = await page.evaluate(() => {
+                let stored = null;
+                try { stored = JSON.parse(localStorage.getItem('drowned_hollow_save_v1') || 'null')?.passport ?? null; } catch { /* ignore */ }
+                const layer = document.getElementById('passport-layer');
+                return { show: layer.classList.contains('show'), display: getComputedStyle(layer).display, hair: window.__GC_STATE__?.passport?.hairStyle ?? '', seen: window.__GC_STATE__?.passport?.creatorSeen, stored: stored?.hairStyle ?? '' };
+              });
+              if (afterKeep.show || afterKeep.display !== 'none') mirIssues.push('mirror Keep did not close the creator');
+              if (afterKeep.hair !== 'crest' || afterKeep.seen !== true || afterKeep.stored !== 'crest') mirIssues.push(`mirror Keep did not save the new style: ${JSON.stringify(afterKeep)}`);
+              // Reopen again: the saved fin crest is the selected chip.
+              await page.keyboard.press('e');
+              await page.locator('#passport-layer.show').waitFor({ state: 'visible', timeout: 10000 });
+              await page.waitForTimeout(700);
+              const reopened = await page.evaluate(() => ({ on: document.querySelector('.pp-chip[data-group="hairStyle"].on')?.getAttribute('data-id') ?? '' }));
+              if (reopened.on !== 'crest') mirIssues.push(`mirror re-open did not keep the saved style: ${reopened.on}`);
+              await uiFonts(page);
+            } catch {
+              mirIssues.push('Sanctum mirror shot did not render');
+            }
+            await captureShot(page, errors, `ui-passport-mirror-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-passport-mirror', mirIssues);
+            await ctx.close();
+          }
+
+          // C. Custom-look turnaround (front / three-quarter / profile / back) on the island at this Dread level.
+          {
+            const turnShots = [];
+            const turnIssues = [];
+            try {
+              const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+              const page = await ctx.newPage();
+              const errors = []; wireErrors(page, errors);
+              await page.goto(gameTarget({ ...baseQ, x: '30.5', y: '50.5', unlock: 'all', plook: 'wave', tutorial: 'done' }), { waitUntil: 'load' });
+              await page.waitForFunction(() => window.__GC_READY__ !== undefined, null, { timeout: 60000 }).catch(() => { turnIssues.push('turnaround page never became ready'); });
+              await page.evaluate(() => document.body.classList.add('no-hud'));
+              const staged = await page.evaluate(() => ({ hair: window.__GC_STATE__?.passport?.hairStyle ?? '', name: window.__GC_STATE__?.passport?.name ?? '' }));
+              if (staged.hair !== 'wave' || staged.name !== 'Wren') turnIssues.push(`staged passport look missing: ${JSON.stringify(staged)}`);
+              for (const [angle, yaw] of [['front', 0], ['three-quarter', 40], ['profile', 90], ['back', 180]]) {
+                await page.evaluate((cam) => { window.__GC_CHARCAM = cam; }, { target: 'player', yaw });
+                await page.waitForTimeout(Math.max(900, args.waitMs * 0.75));
+                const png = await page.screenshot();
+                const stats = await frameStats(browser, png);
+                const shotIssues = [...errors.splice(0)];
+                if (stats.distinctColors < 24) shotIssues.push(`passport turnaround looks flat (${stats.distinctColors} colours)`);
+                if (stats.nearBlackPct > 60) shotIssues.push(`passport turnaround is ${stats.nearBlackPct}% near-black`);
+                if (shotIssues.length) turnIssues.push(`${angle}: ${shotIssues.join('; ')}`);
+                const file = `player-${angle}-${vp.label}-${vp.width}x${vp.height}${dtag}.png`;
+                await writeFile(path.join(passDir, file), png);
+                report.push({ file: path.join(path.basename(args.out), 'passport', file), ...stats, ok: shotIssues.length === 0, kind: 'ui-passport-turn' });
+                turnShots.push({ label: angle, b64: png.toString('base64') });
+              }
+              await ctx.close();
+              if (turnShots.length === 4 && turnShots[0].b64 === turnShots[3].b64) turnIssues.push('front and back turnarounds look identical');
+            } catch {
+              turnIssues.push('passport turnaround shots did not render');
+            }
+            if (turnShots.length === 4) {
+              try {
+                const sp = await browser.newPage();
+                const sheetB64 = await sp.evaluate(async ({ shots: list, w, h }) => {
+                  const cw = Math.round(Math.min(w, h) * 0.62), chh = Math.round(cw * 1.25), lw = 96, pad = 4;
+                  const c = document.createElement('canvas'); c.width = lw + list.length * (cw + pad); c.height = 20 + chh + pad;
+                  const g = c.getContext('2d'); g.fillStyle = '#1b1d22'; g.fillRect(0, 0, c.width, c.height);
+                  g.font = '13px sans-serif'; g.fillStyle = '#efe4c4';
+                  list.forEach((s, i) => g.fillText(s.label, lw + i * (cw + pad) + 4, 14));
+                  for (let i = 0; i < list.length; i++) {
+                    const img = new Image(); img.src = `data:image/png;base64,${list[i].b64}`; await img.decode();
+                    const sw = Math.min(w, cw / chh * h), sh = sw * chh / cw;
+                    g.drawImage(img, (w - sw) / 2, (h - sh) / 2, sw, sh, lw + i * (cw + pad), 20, cw, chh);
+                  }
+                  return c.toDataURL('image/png').split(',')[1];
+                }, { shots: turnShots, w: vp.width * args.scale, h: vp.height * args.scale });
+                await sp.close();
+                const sheetName = `turn-${vp.label}-${vp.width}x${vp.height}${dtag}.png`;
+                await writeFile(path.join(passDir, sheetName), Buffer.from(sheetB64, 'base64'));
+                report.push({ file: path.join(path.basename(args.out), 'passport', sheetName), sheet: true, ok: turnIssues.length === 0 });
+              } catch {
+                turnIssues.push('passport turnaround sheet did not compose');
+              }
+            }
+            if (turnIssues.length) problems.push(`passport turnaround ${vp.label} dread${dread}: ${turnIssues.join('; ')}`);
+          }
+        }
+      }
+    }
   }
   // ---------------------------------------------------------------- character close-up pass
   if (args.chars && isGamePage) {

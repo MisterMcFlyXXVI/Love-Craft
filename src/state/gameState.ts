@@ -11,6 +11,7 @@ import { SEA_SHORE_DEFS } from '../data/contentFauna';
 import { getTideLevel, shoreWashupKeep, tideIn, weatherAt } from '../data/weather';
 import { defaultClock, gameNowMs, minuteOf, normalizeClock, stampClock } from './clock';
 import { defaultTutorial, normalizeTutorial } from '../data/tutorial';
+import { defaultPassport, normalizePassport, refreshPassportUnlocks } from '../data/passport';
 import {
   ChoreType,
   NpcRuntime,
@@ -412,6 +413,7 @@ export function createInitialState(): SaveState {
     unlocks: { ...defaultUnlocks(false), groves: true },
     clock: defaultClock(1),
     tutorial: defaultTutorial(),
+    passport: defaultPassport(),
   };
 }
 
@@ -646,7 +648,11 @@ export function loadState(): SaveState {
       clock: normalizeClock(parsed.clock, typeof parsed.day === 'number' ? parsed.day : 1),
       // Pass 20: arrival intro + shoreline guide. Existing v13 saves have no tutorial block and stay hidden/completed.
       tutorial: normalizeTutorial(parsed.tutorial),
+      // Pass 21: Arrival Passport look. Existing v13 saves have no passport block and keep the legacy player head.
+      passport: normalizePassport(parsed.passport),
     };
+    // Pass 21: re-earn any unlockable Passport packs this save has already qualified for (Devotion, tithes, milestones).
+    refreshPassportUnlocks(loaded.passport, loaded, loaded.devotion);
     // v11 -> v12: the wild orchard groves are planted once, and a player left standing in what is now sea is moved to dry land
     // v11 -> v12: a gated v11 game keeps the villagers and shops it already met (their plots count as restored)
     if ((parsed.version ?? 1) === 11 && !loaded.unlocks.legacy) clearNearest(loaded, loaded.manorTier >= 1 || loaded.devotion >= 30 || loaded.bridgeUnlocked ? 20 : 12);

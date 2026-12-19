@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FrontierLayer } from './frontier';
 import { ATELIER_POS, atelierBuilt, homeTile, npcHome, npcUnlocked, reliquaryStage, TENT_SPOT } from '../data/unlocks';
-import { buildHead, headLookFor, setExpr, type Expr } from './charHeads';
+import { buildHead, disposeHead, headLookFor, setExpr, type Expr, type HeadLook } from './charHeads';
 import { buildAtelier, buildFieldPost } from './campModels';
 import { ITEMS, NPCS } from '../data/catalog';
 import {
@@ -208,6 +208,9 @@ export class World3D {
   private npcActors = new Map<string, Actor>();
   private player!: Actor;
   private playerLimbs!: Limbs;
+  private playerHead: THREE.Group | null = null;
+  /** Passport hair style currently on the player; the Groundskeeper's peaked cap only shows with the default 'cap' look. */
+  private passportHair: string = 'cap';
   private lantern!: THREE.Group;
   private toolRod = new THREE.Group();
   private toolNet = new THREE.Group();
@@ -558,7 +561,8 @@ export class World3D {
     const body = new THREE.Group();
     const rb = rigBody(this.inst('villager'));
     this.playerLimbs = rb.limbs;
-    body.add(rb.root, buildHead(headLookFor('player')));
+    this.playerHead = buildHead(headLookFor('player'));
+    body.add(rb.root, this.playerHead);
     // Groundskeeper's weathered teal cloak + hood
     // Character pass: a back cloak that hangs from the shoulders (arms stay free), the hood bunched at the nape, a knitted scarf
     // with a tail, and a peaked cap on the shared hat mount (lifted and tipped back, so the brows and eyes stay clear)
@@ -606,6 +610,19 @@ export class World3D {
     shadow.position.y = 0.014;
     this.scene.add(shadow);
     this.player = { group, body: visual, shadow, x: 0, z: 0, heading: Math.PI / 2, seed: 0 };
+  }
+
+  /** Pass 21: rebuild the player's head from the saved Arrival Passport look. The Groundskeeper's peaked cap is part of the
+   *  default 'cap' style, so every other passport hair style (bob, bun, tuft, long, shorn, wave, hood, crest) hides it unless a worn hat replaces it. */
+  setPlayerLook(look: HeadLook): void {
+    const prev = this.playerHead;
+    const parent = prev?.parent ?? this.player?.body;
+    if (!parent) return;
+    if (prev) { parent.remove(prev); disposeHead(prev); }
+    this.playerHead = buildHead(look);
+    parent.add(this.playerHead);
+    this.passportHair = look.hairStyle;
+    this.defHat.visible = this.passportHair === 'cap';
   }
 
   // ---------------------------------------------------------------- per-frame
@@ -1336,7 +1353,7 @@ export class World3D {
         const sl = g.getObjectByName(`sleeve${side}`);
         if (sl) { sl.removeFromParent(); toLimb(this.playerLimbs, side === 'N' ? 'armN' : 'armP', sl); this.wearSleeves.push(sl); }
       }
-      this.defCloak.visible = !c; this.defHat.visible = !h;
+      this.defCloak.visible = !c; this.defHat.visible = !h && this.passportHair === 'cap';
     }
     for (const r of this.rugs) {
       const wp = r.getWorldPosition(this.tmpV);

@@ -16,11 +16,16 @@ const RX = 0.4, RY = 0.335, RZ = 0.37;
 
 export type EyeStyle = 'round' | 'sleepy' | 'beady' | 'goggle' | 'slit' | 'wide';
 export type MouthStyle = 'smile' | 'flat' | 'cat' | 'none';
+export type NoseStyle = 'button' | 'soft' | 'freckle';
+export type SigilStyle = 'none' | 'wave' | 'eye' | 'star' | 'rune';
 export type Ears = 'round' | 'fin' | 'long' | 'pointed' | 'none';
-export type HairStyle = 'cap' | 'bob' | 'bun' | 'tuft' | 'long' | 'bald';
+/** Pass 21 adds the Passport styles: 'wave' (tide-wave hair, devotion), 'hood' (cloth hood, tithe), 'crest' (fin crest, visitors). */
+export type HairStyle = 'cap' | 'bob' | 'bun' | 'tuft' | 'long' | 'bald' | 'wave' | 'hood' | 'crest';
 export interface HeadLook {
   skin: string; hair: string; eyes: EyeStyle; mouth: MouthStyle; ears: Ears; hairStyle: HairStyle;
   /** iris colour */ iris?: string; blush?: string;
+  /** Pass 21 passport features: nose preset, forehead face-paint sigil and its colour. */
+  nose?: NoseStyle; sigil?: SigilStyle; sigilColor?: string;
   snout?: boolean; antennae?: boolean; fins?: boolean;
 }
 export type Expr = 'neutral' | 'blink' | 'happy' | 'worried';
@@ -94,11 +99,15 @@ export function headShell(o: ShellOpts): THREE.BufferGeometry {
   return g;
 }
 function hairCap(style: HairStyle): THREE.BufferGeometry {
+  const longHair = style === 'long' || style === 'wave';
   return headShell({
-    front: style === 'bob' ? 0.98 : style === 'long' ? 0.95 : 0.9,
-    side: style === 'bob' || style === 'long' ? 2.05 : 1.72,
-    back: style === 'long' ? 2.6 : style === 'bob' ? 2.35 : 2.2,
-    puff: style === 'bob' ? 1.075 : 1.065, wave: 0.02, scallop: 0.07, droop: style === 'long' ? 0.25 : 0,
+    front: style === 'bob' ? 0.98 : style === 'long' || style === 'wave' ? 0.95 : style === 'hood' ? 0.84 : style === 'crest' ? 0.7 : 0.9,
+    side: style === 'bob' || longHair ? 2.05 : style === 'hood' ? 2.3 : style === 'crest' ? 1.35 : 1.72,
+    back: style === 'long' || style === 'wave' ? 2.6 : style === 'bob' ? 2.35 : style === 'hood' ? 2.85 : style === 'crest' ? 1.7 : 2.2,
+    puff: style === 'bob' ? 1.075 : style === 'hood' ? 1.14 : style === 'wave' ? 1.08 : 1.065,
+    wave: style === 'wave' ? 0.05 : style === 'hood' ? 0 : 0.02,
+    scallop: style === 'hood' || style === 'crest' ? 0 : 0.07,
+    droop: style === 'long' ? 0.25 : style === 'wave' ? 0.2 : style === 'hood' ? 0.34 : 0,
   });
 }
 /** A cloth shell for wearables, in body space (seated on HEAD_C): an outer skin plus a darker lining so open hoods never show a see-through back face. */
@@ -116,7 +125,7 @@ export function capMesh(o: ShellOpts, hex: string, lining?: string): THREE.Group
 // ---------------------------------------------------------------- face atlas
 const atlasCache = new Map<string, HTMLCanvasElement>();
 function faceAtlas(look: HeadLook): HTMLCanvasElement {
-  const key = `${look.eyes}|${look.mouth}|${look.hair}|${look.iris ?? ''}|${look.blush ?? ''}|${look.snout ? 1 : 0}`;
+  const key = `${look.eyes}|${look.mouth}|${look.hair}|${look.iris ?? ''}|${look.blush ?? ''}|${look.snout ? 1 : 0}|${look.nose ?? ''}|${look.sigil ?? ''}|${look.sigilColor ?? ''}`;
   const hit = atlasCache.get(key);
   if (hit) return hit;
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -133,6 +142,37 @@ function faceAtlas(look: HeadLook): HTMLCanvasElement {
     const ox = cx0 * 64, oy = cy0 * 64;
     // blush first (under the eyes)
     for (const s of [-1, 1]) oval(ox + 32 + s * 19, oy + 38, 5, 2, blush);
+    // Pass 21: nose preset (above the mouth, below the eyes) + freckles when chosen
+    const nose = look.nose ?? 'button';
+    if (nose === 'button') px(ox + 31, oy + 35, 2, 2, shadeHex(look.skin, 0.72));
+    else if (nose === 'soft') {
+      px(ox + 32, oy + 33, 1, 3, shadeHex(look.skin, 0.72));
+      px(ox + 30, oy + 36, 2, 1, shadeHex(look.skin, 0.72)); px(ox + 33, oy + 36, 2, 1, shadeHex(look.skin, 0.72));
+    } else {
+      px(ox + 31, oy + 35, 2, 2, shadeHex(look.skin, 0.72));
+      const fk = shadeHex(blush, 0.62);
+      for (const s of [-1, 1]) {
+        px(ox + 32 + s * 15, oy + 36, 1, 1, fk); px(ox + 32 + s * 19, oy + 37, 1, 1, fk); px(ox + 32 + s * 23, oy + 36, 1, 1, fk);
+        px(ox + 32 + s * 17, oy + 34, 1, 1, fk);
+      }
+    }
+    // Pass 21: forehead face paint (drawn above the brows, below the hairline)
+    const sig = look.sigil && look.sigil !== 'none' ? look.sigil : '';
+    if (sig) {
+      const sc = look.sigilColor ?? '#7fb6c9', cx = ox + 32, fy = oy + 8;
+      if (sig === 'wave') {
+        for (const row of [0, 4]) for (let x = -13; x <= 13; x++) px(cx + x, fy + row + (Math.floor((x + 13) / 4) % 2 ? 1 : 0), 1, 2, sc);
+      } else if (sig === 'eye') {
+        oval(cx, fy + 3, 6, 3, sc); oval(cx, fy + 3, 2, 2, ink);
+        px(cx - 7, fy + 1, 1, 1, sc); px(cx + 5, fy + 1, 1, 1, sc);
+      } else if (sig === 'star') {
+        px(cx, fy, 1, 7, sc); px(cx - 3, fy + 3, 7, 1, sc);
+        for (const [dx, dy] of [[-1, 1], [1, 1], [-1, 5], [1, 5]]) px(cx + dx, fy + dy, 1, 1, sc);
+      } else if (sig === 'rune') {
+        for (const dx of [-8, 0, 8]) px(cx + dx, fy, 1, 6, sc);
+        px(cx - 8, fy + 3, 17, 1, sc); px(cx - 8, fy + 6, 1, 1, sc); px(cx + 8, fy + 6, 1, 1, sc);
+      }
+    }
     for (const s of [-1, 1]) {
       const ex0 = ox + 32 + s * 12, ey0 = oy + 27;
       if (ex === 'blink') { px(ex0 - 5, ey0 + 1, 10, 2, ink); px(ex0 - 6 + (s < 0 ? 0 : 10), ey0, 2, 2, ink); }
@@ -212,6 +252,15 @@ export function buildHead(look: HeadLook): THREE.Group {
   if (look.hairStyle !== 'bald') head.add(part(hairCap(look.hairStyle), look.hair, [0, 0, 0], [0, 0, 0], [1, 1, 1], 'hair'));
   if (look.hairStyle === 'bun') head.add(part(sphere(0.12), look.hair, [0, 0.3, -0.24]));
   if (look.hairStyle === 'tuft') head.add(part(new THREE.ConeGeometry(0.07, 0.16, 7), look.hair, [0.03, 0.39, 0.05], [0.25, 0, -0.35]));
+  if (look.hairStyle === 'crest') {
+    // fin crest: a row of swept fins from brow to nape (never modelled on the face; the face stays painted)
+    const crest: Array<[number, number, number]> = [[0.2, 0.36, 0.45], [0.07, 0.4, 0.15], [-0.06, 0.42, -0.12], [-0.18, 0.4, -0.38], [-0.28, 0.34, -0.62]];
+    for (const [z, y, rx] of crest) head.add(part(new THREE.ConeGeometry(0.055, 0.17, 6), look.hair, [0, y, z], [rx, 0, 0], [0.55, 1, 1], 'crest'));
+  }
+  if (look.hairStyle === 'hood') {
+    // cloth hood: a darker drawstring knot under the chin
+    for (const s of [-1, 1]) head.add(part(sphere(0.035, 8, 6), shadeHex(look.hair, 0.72), [s * 0.11, -0.31, 0.2], [0, 0, 0], [1, 1.4, 0.8], 'hood-cord'));
+  }
   // ears seated on the skull sides
   for (const s of [-1, 1]) {
     if (look.ears === 'round') head.add(part(sphere(0.07, 10, 8), shadeHex(look.skin, 0.95), [s * 0.395, -0.03, 0], [0, 0, 0], [0.55, 1, 0.8]));
@@ -230,7 +279,19 @@ export function buildHead(look: HeadLook): THREE.Group {
   return head;
 }
 
-// ---------------------------------------------------------------- the cast
+/** Free the per-head GPU buffers when a head is rebuilt (the face shell geometry is shared and stays alive; materials are shared too except the face). */
+export function disposeHead(head: THREE.Object3D): void {
+  head.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (m.name !== 'face') m.geometry?.dispose();
+    if (m.name === 'face') {
+      const mat = m.material as THREE.MeshLambertMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+    }
+  });
+}
 const KIN_SKIN = { deep: '#b4dccf', cephalopod: '#dcc0ea', carapace: '#ecd09a', dream: '#f3e4d0', human: '#f6cfa8' } as const;
 /** Player + per-villager looks: smooth ACNH proportions with a Drowned Hollow twist (kin skin, fins, mantles, antennae, odd eyes). */
 const LOOKS: Record<string, Partial<HeadLook>> = {
@@ -274,9 +335,10 @@ export function facePortrait(cv: HTMLCanvasElement, look: HeadLook, expr: Expr, 
   // shoulders
   ell(cx, h * 1.02, w * 0.36, h * 0.2, '#3a3440');
   ell(cx, h * 0.84, w * 0.07, h * 0.06, shadeHex(look.skin, 0.85));
-  // long / bob hair behind the head
-  if (look.hairStyle === 'long') ell(cx, cy + ry * 0.35, rx * 1.12, ry * 1.05, shadeHex(look.hair, 0.85));
+  // long / wave / hood hair behind the head
+  if (look.hairStyle === 'long' || look.hairStyle === 'wave') ell(cx, cy + ry * 0.35, rx * 1.12, ry * 1.05, shadeHex(look.hair, 0.85));
   if (look.hairStyle === 'bob') ell(cx, cy + ry * 0.12, rx * 1.1, ry * 0.95, shadeHex(look.hair, 0.88));
+  if (look.hairStyle === 'hood') ell(cx, cy + ry * 0.14, rx * 1.32, ry * 1.2, shadeHex(look.hair, 0.88));
   for (const s of [-1, 1]) {
     const ex = cx + s * rx * 0.98, ear = shadeHex(look.skin, 0.93);
     if (look.ears === 'round') ell(ex, cy + ry * 0.05, rx * 0.12, ry * 0.2, ear);
@@ -297,6 +359,13 @@ export function facePortrait(cv: HTMLCanvasElement, look: HeadLook, expr: Expr, 
     g.restore();
     if (look.hairStyle === 'bun') ell(cx, cy - ry * 1.02, rx * 0.3, ry * 0.26, look.hair);
     if (look.hairStyle === 'tuft') { g.fillStyle = look.hair; g.beginPath(); g.moveTo(cx - rx * 0.1, cy - ry); g.lineTo(cx + rx * 0.2, cy - ry * 1.35); g.lineTo(cx + rx * 0.15, cy - ry * 0.92); g.fill(); }
+    if (look.hairStyle === 'crest') {
+      g.fillStyle = look.hair;
+      for (const dx of [-0.3, 0, 0.3]) { g.beginPath(); g.moveTo(cx + dx * rx - rx * 0.13, cy - ry * 0.9); g.lineTo(cx + dx * rx, cy - ry * 1.42); g.lineTo(cx + dx * rx + rx * 0.13, cy - ry * 0.9); g.fill(); }
+    }
+    if (look.hairStyle === 'hood') { // the hood rim sits lower on the brow than a hairline
+      g.fillStyle = shadeHex(look.hair, 0.82); g.beginPath(); g.ellipse(cx, cy - ry * 0.32, rx * 0.98, ry * 0.92, 0, Math.PI * 0.08, Math.PI * 0.92); g.fill();
+    }
   }
   if (look.snout) { ell(cx, cy + ry * 0.4, rx * 0.36, ry * 0.25, shadeHex(look.skin, 1.12)); ell(cx, cy + ry * 0.26, rx * 0.11, ry * 0.07, '#3a2a2e'); }
   // the painted face: the atlas cell spans 0.62 head units over a 0.8-unit-wide skull
