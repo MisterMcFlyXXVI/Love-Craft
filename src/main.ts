@@ -52,6 +52,7 @@ import {
   RELIQUARY_DOOR,
   removeItem,
   SANCTUM_DOOR,
+  SANCTUM_MIRROR_POS,
   SANCTUM_REST_POS,
   SAVE_BACKUP_KEY,
   SAVE_KEY,
@@ -63,7 +64,7 @@ import {
 import { FishSim, SimEnv, SimEvent } from './state/fishSim';
 import { dateLabel, freezeClock, gameNowMs, resumeClock, ResumeReport, setClockTo, stepClock } from './state/clock';
 import { fishingMood, fmtDuration, forceTide, tideEffect, tideInfo, tideName, tideRemark, tideTable, TideInfo, WeatherInfo, weatherAt, weatherDrift, weatherName, weatherOutlook, weatherRemark, wxDebug } from './data/weather';
-import { RoomId, CatchResult, ChoreType, LurkerEntity, NpcDef, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, TideLevel, ToolId, TutorialSave, WeatherKind, WorldPickup } from './types';
+import { RoomId, CatchResult, ChoreType, LurkerEntity, NpcDef, PassportSave, PlacedProp, RecipeCategory, RecipeDef, SaveState, Season, TideLevel, ToolId, TutorialSave, WeatherKind, WorldPickup } from './types';
 import { GuideTab, guideCounts, isKnown, renderFieldGuide } from './ui/fieldGuide';
 import { renderExhibits } from './ui/exhibits';
 import { EXHIBITS, EXHIBIT_BY_ID, exhibitOf, ExhibitId } from './data/museum';
@@ -80,6 +81,9 @@ import { donationBanner, gatherMote, loadBait, malakorReply, nearMote, openInspe
 import { ARRIVAL_PLAQUES } from './data/arrivalIntro';
 import { defaultTutorial, dismissTutorial, legacyTutorial, restartTutorial, tutorialNoteCatch, tutorialNoteCraft, tutorialNoteExchange, tutorialNotePickup, tutorialNoteSatchel, tutorialNoteToolUse, tutorialView } from './data/tutorial';
 import { renderTutorialPlaque } from './ui/tutorialPlaque';
+import { ALL_PACK_IDS, BLUSHES, cleanName, defaultPassport, EYE_COLORS, EYE_SHAPES, HAIR_COLORS, HAIR_STYLES, legacyPassport, MAX_NAME, monthDays, MONTHS, MOUTHS, NOSES, PACK_LABEL, PASSPORT_PACKS, playerHeadLook, refreshPassportUnlocks, SIGIL_COLORS, SIGILS, SKINS, stagedPassport, tideSign, type PassportChoice } from './data/passport';
+import { createPassportPreview, type PassportPreview } from './render3d/passportPreview';
+import { facePortrait } from './render3d/charHeads';
 
 const root = document.getElementById('app')!;
 
@@ -218,6 +222,57 @@ root.innerHTML = `
       </div>
     </div>
 
+    <div class="passport-layer" id="passport-layer" role="dialog" aria-modal="true" aria-labelledby="pp-title" aria-hidden="true">
+      <div class="passport-plaque">
+        <svg class="intro-flourish tl" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+        <svg class="intro-flourish tr" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+        <svg class="intro-flourish bl" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+        <svg class="intro-flourish br" viewBox="0 0 56 56" aria-hidden="true"><path d="M53 5C34 4 20 11 14 23c-5 10-1 20 8 23 8 2 15-3 15-10 0-6-5-10-11-9-4 1-6 4-6 7"/><path d="M5 5c9 1 15 6 17 15"/><circle cx="45" cy="12" r="3.1" class="barnacle"/><circle cx="51" cy="20" r="1.9" class="barnacle"/><circle cx="39" cy="8" r="1.5" class="barnacle"/></svg>
+        <div class="passport-inner">
+          <div class="pp-head">
+            <div class="pp-heading">
+              <div class="pp-kicker" id="pp-kicker">The Shore · New Arrival</div>
+              <h2 class="pp-title" id="pp-title">Arrival Passport</h2>
+            </div>
+            <div class="pp-tools">
+              <button type="button" class="eldritch-btn pp-turn" id="pp-turn-l" aria-label="Turn left" title="Turn left">⟲</button>
+              <button type="button" class="eldritch-btn pp-turn" id="pp-turn-r" aria-label="Turn right" title="Turn right">⟳</button>
+            </div>
+          </div>
+          <div class="pp-body">
+            <div class="pp-stage" id="pp-stage">
+              <canvas id="pp-canvas" class="pp-canvas" width="300" height="200" aria-label="Live character preview"></canvas>
+              <canvas id="pp-fallback" class="pp-fallback" width="128" height="128" style="display:none;"></canvas>
+              <div class="pp-stage-name" id="pp-stage-name">Groundskeeper</div>
+              <div class="pp-stage-omen" id="pp-stage-omen"></div>
+            </div>
+            <div class="pp-form" id="pp-form">
+              <section class="pp-sec">
+                <div class="pp-sec-h">Identity</div>
+                <div class="pp-row">
+                  <label class="pp-field pp-name-field"><span>Name</span><input id="pp-name" class="pp-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" value="Groundskeeper"></label>
+                  <label class="pp-field"><span>Birth month</span><select id="pp-month" class="pp-select"></select></label>
+                  <label class="pp-field"><span>Day</span><select id="pp-day" class="pp-select"></select></label>
+                </div>
+                <div class="pp-sign" id="pp-sign"></div>
+              </section>
+              <section class="pp-sec"><div class="pp-sec-h">Brine Tone</div><div class="pp-chips" id="pp-skin"></div></section>
+              <section class="pp-sec"><div class="pp-sec-h">Hair, Hood or Crest</div><div class="pp-chips" id="pp-hair-style"></div><div class="pp-chips" id="pp-hair-color"></div></section>
+              <section class="pp-sec"><div class="pp-sec-h">Eyes</div><div class="pp-chips" id="pp-eye-shape"></div><div class="pp-chips" id="pp-eye-color"></div></section>
+              <section class="pp-sec"><div class="pp-sec-h">Nose &amp; Mouth</div><div class="pp-chips" id="pp-nose"></div><div class="pp-chips" id="pp-mouth"></div></section>
+              <section class="pp-sec"><div class="pp-sec-h">Cheek Blush &amp; Sigil Paint</div><div class="pp-chips" id="pp-blush"></div><div class="pp-chips" id="pp-sigil"></div><div class="pp-chips" id="pp-sigil-color"></div></section>
+              <section class="pp-sec"><div class="pp-sec-h">Unlockable Passport Packs</div><ul class="pp-packs" id="pp-packs"></ul></section>
+            </div>
+          </div>
+          <div class="pp-actions">
+            <span class="pp-hint" id="pp-hint"></span>
+            <button type="button" class="eldritch-btn" id="pp-cancel">Cancel</button>
+            <button type="button" class="eldritch-btn primary" id="pp-done">Step Ashore</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="hud-bottom" id="hud-bottom" style="display:none;">
       <button class="tool-btn active" data-tool="hand">1 Hand</button>
       <button class="tool-btn" data-tool="net">2 Net</button>
@@ -244,6 +299,7 @@ let world: World3D | null = null;
 World3D.create(scene3d, labelLayer).then(
   (w) => {
     world = w;
+    applyPassportLook();
   },
   (err) => {
     console.error('3D world failed to start', err);
@@ -276,6 +332,13 @@ let activeModal: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 'shop' |
 let introActive = false;
 let introIndex = 0;
 let introReplay = false;
+// Pass 21: Arrival Passport overlay + live turnaround preview
+let passportActive = false;
+let passportMode: 'arrival' | 'mirror' = 'arrival';
+let passportDraft: PassportSave | null = null;
+let passportPreview: PassportPreview | null = null;
+let ppCanvasEl: HTMLCanvasElement | null = null;
+let ppOpenToken = 0;
 let giftTarget = '';
 let lastVisitors = '__init';
 let lastPerf = false;
@@ -337,6 +400,20 @@ const introBackBtn = document.getElementById('intro-back') as HTMLButtonElement;
 const introSkipBtn = document.getElementById('intro-skip') as HTMLButtonElement;
 const introNextBtn = document.getElementById('intro-next') as HTMLButtonElement;
 const questPlaqueEl = document.getElementById('quest-plaque')!;
+const ppLayerEl = document.getElementById('passport-layer')!;
+const ppKickerEl = document.getElementById('pp-kicker')!;
+const ppTitleEl = document.getElementById('pp-title')!;
+const ppStageNameEl = document.getElementById('pp-stage-name')!;
+const ppStageOmenEl = document.getElementById('pp-stage-omen')!;
+const ppSignEl = document.getElementById('pp-sign')!;
+const ppPacksEl = document.getElementById('pp-packs')!;
+const ppHintEl = document.getElementById('pp-hint')!;
+const ppNameEl = document.getElementById('pp-name') as HTMLInputElement;
+const ppMonthEl = document.getElementById('pp-month') as HTMLSelectElement;
+const ppDayEl = document.getElementById('pp-day') as HTMLSelectElement;
+const ppDoneBtn = document.getElementById('pp-done') as HTMLButtonElement;
+const ppCancelBtn = document.getElementById('pp-cancel') as HTMLButtonElement;
+const ppFallbackEl = document.getElementById('pp-fallback') as HTMLCanvasElement;
 
 try {
   if (!saveWasReset && localStorage.getItem(SAVE_KEY)) {
@@ -445,7 +522,9 @@ function finishArrivalIntro(): void {
   if (!introReplay) {
     state.tutorial.introSeen = true;
     saveState(state);
-    showToast('Welcome to Drowned Hollow, Groundskeeper.');
+    // Pass 21: the Arrival Passport creator opens right after the intro plaques on a new game.
+    if (!state.passport.creatorSeen) openPassport('arrival');
+    else showToast(`Welcome to Drowned Hollow, ${state.passport.name}.`);
   }
   updateTutorialHud();
   checkTouchMode();
@@ -481,13 +560,194 @@ function tutorialNote(mut: (t: TutorialSave) => boolean): void {
   updateTutorialHud();
 }
 function updateTutorialHud(): void {
-  if (!started || introActive || activeModal || activeDialogueNpcId || (fishing.active && fishing.phase === 'result')) {
+  if (!started || introActive || passportActive || activeModal || activeDialogueNpcId || (fishing.active && fishing.phase === 'result')) {
     if (questPlaqueEl.style.display !== 'none') questPlaqueEl.style.display = 'none';
     questPlaqueEl.dataset.sig = '';
     return;
   }
   renderTutorialPlaque(questPlaqueEl, state);
 }
+
+// ---- Pass 21: ACNH-style Arrival Passport creator + Sanctum Mirror ------------------------------
+const PASSPORT_GROUPS: Array<{ key: keyof PassportSave; el: string; options: readonly PassportChoice[] }> = [
+  { key: 'skin', el: 'pp-skin', options: SKINS },
+  { key: 'hairStyle', el: 'pp-hair-style', options: HAIR_STYLES },
+  { key: 'hairColor', el: 'pp-hair-color', options: HAIR_COLORS },
+  { key: 'eyeShape', el: 'pp-eye-shape', options: EYE_SHAPES },
+  { key: 'eyeColor', el: 'pp-eye-color', options: EYE_COLORS },
+  { key: 'nose', el: 'pp-nose', options: NOSES },
+  { key: 'mouth', el: 'pp-mouth', options: MOUTHS },
+  { key: 'blush', el: 'pp-blush', options: BLUSHES },
+  { key: 'sigil', el: 'pp-sigil', options: SIGILS },
+  { key: 'sigilColor', el: 'pp-sigil-color', options: SIGIL_COLORS },
+];
+/** The Main Hall mirror fixture or a placed Standing Mirror (furniture shape 'mirror'). */
+function isMirrorProp(p: PlacedProp): boolean {
+  return ITEMS[p.itemId]?.furn?.shape === 'mirror';
+}
+function nearSanctumMirror(): boolean {
+  return state.location === 'sanctum' && Math.hypot(state.playerX - (SANCTUM_MIRROR_POS.tx + 0.5), state.playerY - (SANCTUM_MIRROR_POS.ty + 0.5)) < 1.9;
+}
+/** Push the saved Passport look onto the 3D player (no-op until the world has loaded; it applies on create too). */
+function applyPassportLook(): void {
+  world?.setPlayerLook(playerHeadLook(state.passport));
+}
+/** 2D face-atlas portrait used only when a WebGL preview context cannot be created. */
+function drawPassportFallback(): void {
+  if (!passportDraft) return;
+  if (ppCanvasEl) ppCanvasEl.style.display = 'none';
+  ppFallbackEl.style.display = 'block';
+  facePortrait(ppFallbackEl, playerHeadLook(passportDraft), 'neutral', state.dread / 100);
+}
+function syncPassportPreview(): void {
+  if (!passportDraft) return;
+  const look = playerHeadLook(passportDraft);
+  if (passportPreview) passportPreview.setLook(look);
+  else if (ppFallbackEl.style.display !== 'none') drawPassportFallback();
+}
+/** Redraw the chips, tide-sign, stage captions and pack list from the current draft. Never rebuilds the name input. */
+function renderPassport(): void {
+  const d = passportDraft;
+  if (!d) return;
+  const month = Math.max(1, Math.min(12, Math.floor(d.month) || 1));
+  const days = monthDays(month);
+  if (ppDayEl.dataset.month !== String(month)) {
+    ppDayEl.innerHTML = Array.from({ length: days }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+    ppDayEl.dataset.month = String(month);
+  }
+  ppMonthEl.value = String(month);
+  ppDayEl.value = String(Math.min(days, d.day));
+  if (document.activeElement !== ppNameEl) ppNameEl.value = d.name;
+  for (const g of PASSPORT_GROUPS) {
+    const host = document.getElementById(g.el)!;
+    const cur = String(d[g.key]);
+    host.innerHTML = g.options.map((o) => {
+      const locked = !d.packs.includes(o.pack);
+      const on = o.id === cur;
+      const sw = o.hex ? `<i class="pp-swatch" style="background:${o.hex}"></i>` : '';
+      const tip = locked ? `Locked - ${PASSPORT_PACKS.find((p) => p.id === o.pack)?.how ?? o.pack}` : o.label;
+      return `<button type="button" class="pp-chip${on ? ' on' : ''}${locked ? ' locked' : ''}" data-group="${g.key}" data-id="${o.id}" aria-pressed="${on ? 'true' : 'false'}"${locked ? ' disabled' : ''} title="${tip}">${sw}${o.label}</button>`;
+    }).join('');
+  }
+  const sign = tideSign(month, d.day);
+  ppSignEl.innerHTML = `<b>${sign.name}</b><span>${sign.omen}</span>`;
+  ppStageNameEl.textContent = d.name || 'Groundskeeper';
+  ppStageOmenEl.textContent = `${sign.name} · ${sign.omen}`;
+  ppHintEl.textContent = `${d.name || 'Groundskeeper'} · ${sign.name} · ${MONTHS[month - 1]} ${d.day}`;
+  ppPacksEl.innerHTML = PASSPORT_PACKS.map((p) => {
+    const has = d.packs.includes(p.id);
+    return `<li class="pp-pack${has ? ' on' : ''}"><b>${p.label}${has ? ' ✓' : ''}</b> <span>${has ? p.reward : `Locked - ${p.how}`}</span></li>`;
+  }).join('');
+}
+/** A fresh canvas for each open (the previous WebGL context is released on close). */
+function freshPassportCanvas(): HTMLCanvasElement {
+  const cur = document.getElementById('pp-canvas') as HTMLCanvasElement;
+  const fresh = cur.cloneNode(false) as HTMLCanvasElement;
+  cur.replaceWith(fresh);
+  return fresh;
+}
+function openPassport(mode: 'arrival' | 'mirror'): void {
+  if (passportActive || introActive) return;
+  const fresh = refreshPassportUnlocks(state.passport, state, state.devotion);
+  if (fresh.length && started) showToast(`Passport packs unlocked: ${fresh.map((id) => PACK_LABEL[id] ?? id).join(', ')}.`);
+  passportMode = mode;
+  passportActive = true;
+  passportDraft = { ...state.passport, packs: [...state.passport.packs] };
+  ppTitleEl.textContent = mode === 'arrival' ? 'Arrival Passport' : 'Sanctum Mirror';
+  ppKickerEl.textContent = mode === 'arrival' ? 'The Shore · New Arrival' : 'The Sanctum · A Quiet Look';
+  ppDoneBtn.textContent = mode === 'arrival' ? 'Step Ashore' : 'Keep This Face';
+  ppCancelBtn.textContent = mode === 'arrival' ? 'Use the Shore Defaults' : 'Cancel';
+  ppMonthEl.innerHTML = MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
+  ppDayEl.dataset.month = '';
+  ppNameEl.value = passportDraft.name;
+  renderPassport();
+  ppLayerEl.classList.add('show');
+  ppLayerEl.setAttribute('aria-hidden', 'false');
+  const token = ++ppOpenToken;
+  ppCanvasEl = freshPassportCanvas();
+  ppCanvasEl.style.display = '';
+  ppFallbackEl.style.display = 'none';
+  passportPreview = null;
+  void createPassportPreview(ppCanvasEl, playerHeadLook(passportDraft)).then((pv) => {
+    if (token !== ppOpenToken || !passportActive || !passportDraft) { pv?.dispose(); return; }
+    if (!pv) { drawPassportFallback(); return; }
+    passportPreview = pv;
+    pv.setLook(playerHeadLook(passportDraft));
+  });
+  checkTouchMode();
+  updateTutorialHud();
+}
+/** Close the creator. `apply` keeps the edits; Cancel keeps the old look, while an arrival Skip applies the shore defaults. */
+function closePassport(apply: boolean): void {
+  if (!passportActive) return;
+  const mode = passportMode;
+  const draft = passportDraft;
+  passportActive = false;
+  passportDraft = null;
+  ppOpenToken++;
+  ppLayerEl.classList.remove('show');
+  ppLayerEl.setAttribute('aria-hidden', 'true');
+  passportPreview?.dispose();
+  passportPreview = null;
+  ppCanvasEl = null;
+  if (mode === 'arrival') {
+    state.passport = apply && draft ? { ...draft, name: cleanName(draft.name), creatorSeen: true } : { ...defaultPassport(), creatorSeen: true };
+    refreshPassportUnlocks(state.passport, state, state.devotion);
+    applyPassportLook();
+    saveState(state);
+    showToast(`Welcome to Drowned Hollow, ${state.passport.name}.`);
+  } else if (apply && draft) {
+    state.passport = { ...draft, name: cleanName(draft.name), creatorSeen: true };
+    refreshPassportUnlocks(state.passport, state, state.devotion);
+    applyPassportLook();
+    saveState(state);
+    showToast('Your look is set. The mirror will remember it.');
+  }
+  checkTouchMode();
+  updateTutorialHud();
+}
+ppLayerEl.addEventListener('click', (e) => {
+  const target = e.target as HTMLElement | null;
+  const chip = target?.closest('.pp-chip') as HTMLButtonElement | null;
+  if (!chip || chip.disabled || !passportDraft) return;
+  const group = chip.dataset.group as keyof PassportSave | undefined;
+  const id = chip.dataset.id;
+  const def = PASSPORT_GROUPS.find((g) => g.key === group);
+  if (!def || id === undefined || !def.options.some((o) => o.id === id && passportDraft!.packs.includes(o.pack))) return;
+  (passportDraft as unknown as Record<string, string>)[group as string] = id;
+  renderPassport();
+  syncPassportPreview();
+});
+ppNameEl.addEventListener('input', () => {
+  if (!passportDraft) return;
+  const raw = ppNameEl.value.replace(/[<>]/g, '');
+  if (raw !== ppNameEl.value) ppNameEl.value = raw;
+  if (raw.length > MAX_NAME) ppNameEl.value = raw.slice(0, MAX_NAME);
+  passportDraft.name = ppNameEl.value.slice(0, MAX_NAME);
+  ppStageNameEl.textContent = passportDraft.name || 'Groundskeeper';
+  ppHintEl.textContent = `${passportDraft.name || 'Groundskeeper'} · ${tideSign(passportDraft.month, passportDraft.day).name} · ${MONTHS[passportDraft.month - 1]} ${passportDraft.day}`;
+});
+ppNameEl.addEventListener('change', () => {
+  if (!passportDraft) return;
+  passportDraft.name = cleanName(ppNameEl.value);
+  ppNameEl.value = passportDraft.name;
+  renderPassport();
+});
+ppMonthEl.addEventListener('change', () => {
+  if (!passportDraft) return;
+  passportDraft.month = Math.max(1, Math.min(12, Number(ppMonthEl.value) || 1));
+  passportDraft.day = Math.min(passportDraft.day, monthDays(passportDraft.month));
+  renderPassport();
+});
+ppDayEl.addEventListener('change', () => {
+  if (!passportDraft) return;
+  passportDraft.day = Math.max(1, Math.min(monthDays(passportDraft.month), Number(ppDayEl.value) || 1));
+  renderPassport();
+});
+document.getElementById('pp-turn-l')!.addEventListener('click', () => passportPreview?.spin(-Math.PI / 4));
+document.getElementById('pp-turn-r')!.addEventListener('click', () => passportPreview?.spin(Math.PI / 4));
+ppDoneBtn.addEventListener('click', () => closePassport(true));
+ppCancelBtn.addEventListener('click', () => closePassport(false));
 
 // ---- real-time clock, tide & weather ---------------------------------------
 let tideCache: { key: number; info: TideInfo } | null = null;
@@ -518,7 +778,7 @@ function updateBarks(dt: number): void {
   barkScan -= dt;
   if (barkScan > 0) return;
   barkScan = 1.2;
-  if (state.location !== 'peninsula' || activeModal || activeDialogueNpcId || introActive || Object.keys(barks).length) return;
+  if (state.location !== 'peninsula' || activeModal || activeDialogueNpcId || introActive || passportActive || Object.keys(barks).length) return;
   for (const def of liveNpcs()) {
     if (npcHome(state, def) !== 'peninsula') continue;
     const a = npcSpot(def);
@@ -600,6 +860,7 @@ function beginGame(reset: boolean, opts: { skipIntro?: boolean } = {}): void {
   sim.cancel();
   sim.shadows = [];
   lastSeason = getSeason(state);
+  applyPassportLook();
   refreshRodButton();
   refreshToolButtons();
   started = true;
@@ -609,8 +870,10 @@ function beginGame(reset: boolean, opts: { skipIntro?: boolean } = {}): void {
   checkTouchMode();
   if (!opts.skipIntro && !state.tutorial.introSeen) {
     showArrivalIntro(0, false); // new games, or a Continue after quitting mid-intro (progress is kept)
+  } else if (!opts.skipIntro && !state.passport.creatorSeen) {
+    openPassport('arrival'); // quit during the passport: Continue opens it again, progress kept
   } else {
-    showToast('Welcome to Drowned Hollow, Groundskeeper.');
+    showToast(`Welcome to Drowned Hollow, ${state.passport.name}.`);
   }
   if (resumeRep) welcomeBack(resumeRep);
   world?.snapWeather();
@@ -622,7 +885,7 @@ btnContinue.addEventListener('click', () => beginGame(false));
 
 function checkTouchMode(): void {
   const isNarrow = window.innerWidth <= 760 || 'ontouchstart' in window;
-  touchControlsEl.classList.toggle('enabled', started && isNarrow && !introActive);
+  touchControlsEl.classList.toggle('enabled', started && isNarrow && !introActive && !passportActive);
 }
 window.addEventListener('resize', checkTouchMode);
 
@@ -640,6 +903,10 @@ window.addEventListener('keydown', (e) => {
     if (k === 'escape') { e.preventDefault(); finishArrivalIntro(); }
     else if (k === 'arrowleft') { e.preventDefault(); stepArrivalIntro(-1); }
     else if (k === 'enter' || k === ' ') { e.preventDefault(); stepArrivalIntro(1); }
+    return;
+  }
+  if (passportActive) {
+    if (k === 'escape') { e.preventDefault(); closePassport(false); }
     return;
   }
 
@@ -703,7 +970,7 @@ window.addEventListener('mousemove', (e) => updateAimFromClient(e.clientX, e.cli
 scene3d.addEventListener('click', (e) => handleCanvasClick(e.clientX, e.clientY));
 
 function handleCanvasClick(cx: number, cy: number): void {
-  if (!started || activeModal || activeDialogueNpcId || introActive) return;
+  if (!started || activeModal || activeDialogueNpcId || introActive || passportActive) return;
   soundEngine.unlock();
   updateAimFromClient(cx, cy);
   if (placementItemId) {
@@ -924,7 +1191,7 @@ function placePropAt(tx: number, ty: number): void {
 }
 
 function performContextAction(): void {
-  if (introActive) return;
+  if (introActive || passportActive) return;
   if (trav) return;
   if (seatedOn) { standUp(); return; }
   if (placementItemId) {
@@ -964,6 +1231,9 @@ function performContextAction(): void {
   if (state.location === 'sanctum') {
     const sp = spotNear();
     if (sp) { useRoomSpot(sp); return; }
+    if (nearSanctumMirror()) { openPassport('mirror'); return; }
+    const mirrorProp = nearbyProp();
+    if (mirrorProp && isMirrorProp(mirrorProp)) { openPassport('mirror'); return; }
     const ld = lockedDoorNear();
     if (ld) { showToast(`The door to the ${ROOM_BY_ID[ld.to].name} is barred. Ask Broker Obediah Marsh to raise your Sanctum to the ${MANOR_FOR_TIER[ROOM_BY_ID[ld.to].tier]}.`); soundEngine.playSfx('scare'); return; }
   }
@@ -1391,7 +1661,7 @@ function gatherPrompt(): string {
   return '';
 }
 function checkDiscovery(): void {
-  if (state.location !== 'peninsula' || introActive) return;
+  if (state.location !== 'peninsula' || introActive || passportActive) return;
   const sec = sectorAt(state.playerX, state.playerY);
   if (!sec || state.discovered.includes(sec.id)) return;
   state.discovered.push(sec.id);
@@ -2130,7 +2400,7 @@ function closeDialogue(): void {
 }
 
 function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 'shop'): void {
-  if (introActive) return;
+  if (introActive || passportActive) return;
   activeModal = kind;
   if (kind === 'inventory') tutorialNote((t) => tutorialNoteSatchel(t));
   const panel = modalBackdrop.querySelector('.modal-panel') as HTMLElement | null;
@@ -2619,6 +2889,8 @@ function updateHud(): void {
     }
   } else if (state.location === 'sanctum' && spotNear()) {
     prompt = spotNear()!.prompt;
+  } else if (nearSanctumMirror()) {
+    prompt = 'E: Look in the Sanctum Mirror (Passport)';
   } else if (state.location === 'sanctum' && lockedDoorNear()) {
     prompt = `Locked: needs the ${MANOR_FOR_TIER[ROOM_BY_ID[lockedDoorNear()!.to].tier]} (E)`;
   } else if (Math.hypot(state.playerX - (INTERIOR_EXIT_POS.tx + 0.5), state.playerY - (INTERIOR_EXIT_POS.ty + 0.5)) < 1.6) {
@@ -2634,7 +2906,7 @@ function updateHud(): void {
   if (seatedOn) prompt = 'Sitting: Sanity returns, Dread eases. E / move to stand';
   else if (!prompt && near && state.activeTool === 'hand') {
     const tsp = treeSpeciesOf(near.itemId);
-    prompt = tsp ? (treeReady(near, state.day) ? `E: Pick ${tsp.fruitName}s (Ripe!)` : `${tsp.name}: ${treeDaysLeft(near, state.day)} day(s) to go (X: Uproot)`) : near.itemId === 'gramophone' ? 'E: Play the Gramophone (X: Stash)' : ITEMS[near.itemId]?.prop?.seat ? `E: Sit on ${ITEMS[near.itemId].name} (X: Stash)` : `E: Stash ${ITEMS[near.itemId]?.name ?? 'prop'} (X)`;
+    prompt = tsp ? (treeReady(near, state.day) ? `E: Pick ${tsp.fruitName}s (Ripe!)` : `${tsp.name}: ${treeDaysLeft(near, state.day)} day(s) to go (X: Uproot)`) : near.itemId === 'gramophone' ? 'E: Play the Gramophone (X: Stash)' : isMirrorProp(near) ? `E: Look in the ${ITEMS[near.itemId]?.name ?? 'Mirror'} (Passport) (X: Stash)` : ITEMS[near.itemId]?.prop?.seat ? `E: Sit on ${ITEMS[near.itemId].name} (X: Stash)` : `E: Stash ${ITEMS[near.itemId]?.name ?? 'prop'} (X)`;
   }
   if (!prompt && !seatedOn && !placementItemId && !fishing.active && !activeModal && !activeDialogueNpcId) prompt = gatherPrompt();
   stashBtn.style.display = near && !seatedOn ? 'inline-block' : 'none';
@@ -2779,7 +3051,7 @@ function tick(now: number): void {
     if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
     if (keys.has('d') || keys.has('arrowright')) mx += 1;
 
-    const wantsMove = !trav && !activeModal && !activeDialogueNpcId && !fishing.active && !introActive && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
+    const wantsMove = !trav && !activeModal && !activeDialogueNpcId && !fishing.active && !introActive && !passportActive && (Math.abs(mx) > 0.05 || Math.abs(my) > 0.05);
     if (seatedOn && wantsMove) standUp();
     const moving = wantsMove && !seatedOn;
     if (!activeModal && !activeDialogueNpcId) updatePropEffects(dt);
@@ -2939,6 +3211,7 @@ requestAnimationFrame(tick);
   if (q.has('autostart')) {
     beginGame(true, { skipIntro: true });
     state.tutorial = legacyTutorial(); // autostart is a free-roam debug launch; &tutorial=N and &intro=N stage the onboarding UI
+    state.passport = legacyPassport(); // ...and the legacy player look; &plook / &packs / &passport stage the Passport creator
     const num = (k: string): number | null => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : null);
     const dread = num('dread'), minute = num('minute'), px = num('x'), py = num('y');
     if (dread !== null) state.dread = Math.max(0, Math.min(100, dread));
@@ -3102,6 +3375,18 @@ requestAnimationFrame(tick);
         };
       }
       updateTutorialHud();
+    }
+    // Pass 21 debug hooks: &plook=wave|hood|crest stages a full custom look; &packs=all unlocks every pack;
+    // &passport=1 opens the creator (arrival mode); &passport=mirror stands the player at the Sanctum mirror so E reopens it.
+    if (q.has('plook')) { state.passport = stagedPassport(String(q.get('plook'))); applyPassportLook(); }
+    if (q.get('packs') === 'all') state.passport.packs = [...ALL_PACK_IDS];
+    if (q.get('passport') === 'mirror') {
+      state.location = 'sanctum';
+      state.playerX = SANCTUM_MIRROR_POS.tx + 0.5;
+      state.playerY = SANCTUM_MIRROR_POS.ty + 1.2;
+      enterRoom('hall', true);
+    } else if (q.has('passport') && q.get('passport') !== '0') {
+      window.setTimeout(() => openPassport('arrival'), 450);
     }
   }
 }
