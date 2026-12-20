@@ -270,9 +270,10 @@ export function isTileWalkable(
   if (loc === 'reliquary') {
     if (tx < 1 || tx >= INTERIOR_W - 1 || ty < 2 || ty >= INTERIOR_H) return false;
     if (ty === INTERIOR_H - 1 && tx !== INTERIOR_EXIT_POS.tx) return false;
-    // Museum display zones: the two grand tanks and the pedestal row (the critter cases hang on the wall)
+    // Museum display zones: the coastal tank (west), abyssal tank (east), pelagic tank (centre) and the relic pedestal row
     if (tx >= 1 && tx <= 3 && ty >= 3 && ty <= 7) return false;
     if (tx >= 10 && tx <= 12 && ty >= 3 && ty <= 7) return false;
+    if (tx >= 5 && tx <= 8 && ty >= 5 && ty <= 7) return false;
     if (tx >= 5 && tx <= 8 && ty === 3) return false;
     return true;
   }

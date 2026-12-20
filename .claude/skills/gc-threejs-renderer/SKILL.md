@@ -48,11 +48,11 @@ Draw 64x64 or 128x128 canvases (or PNGs) and wrap with `gcTexture()`: `NearestFi
 ## Dread mapping (0-100 -> `uDread` 0-1)
 | Dread | Look |
 |---|---|
-| 0-25 | Pure cozy diorama. Curve `~0.0016`, saturated palette, no wobble. |
-| 25-60 | Curvature tightens, faint wobble, colours drift toward ochre, fog turns sallow. |
-| 60-85 | Strongly warped horizon, bone-washed palette, eyes begin opening on tree bark and rooftops (small emissive sprite/mesh overlays toggled by Dread), choppier oil-slick water. |
-| 85-100 | Maximum warp, near-monochrome ochre/bone, many eyes, darker choppy oil-slick water (no mirror reflections). |
-`gcShader.ts` already implements curvature, wobble, `uChop`/`uOil` water and the ochre -> bone shift. Eyes are a separate system keyed off `gcUniforms.uDread`.
+| 0-25 | Pure cozy diorama. Saturated palette, no wobble, no colour grade (identity). |
+| 25-60 | Curvature tightens, faint wobble. Hue-shift begins: bruised teal-indigo fog and shadows, overcast slate mids, tarnished copper highlights and warm copper lantern pools. Saturation is retained. |
+| 60-85 | Strongly warped horizon, bioluminescent chartreuse mids, deep violet-slate shadows, lantern-lit crimson highlights; eyes begin opening on tree bark and rooftops, choppier oil-slick water. |
+| 85-100 | Maximum warp, chartreuse/violet/crimson grade at full weight, many eyes, darker choppy oil-slick water (no mirror reflections). Still no grayscale wash-out. |
+`gcShader.ts` `FRAG_SHIFT` implements the Pass A hue-shifting grade (ramp + added albedo chroma; cache key `gc-rolling-log-v8`). `src/data/dreadLook.ts` holds the shared palette (`DREAD_LOOK`, `dreadLookAt`, `dreadGradeRgb` CPU twin) used by fog/sun/hemi lights, ocean tint, glints, lantern pools, wings and UI vignette. **Never** pull all colour toward a flat ochre/bone grey. Eyes are a separate system keyed off `gcUniforms.uDread`.
 
 ## Don'ts
 No 2D sprites/billboards for characters or props (particles and eye overlays excepted). No smooth-shaded high-poly meshes. No `antialias` reliance for crispness. No per-frame allocations in the render loop. Do not import `three` from the legacy 2D renderer files (`src/render/*`) until the 3D scene replaces them.

@@ -116,6 +116,9 @@ export class AmbientLife {
   private v = new THREE.Vector3();
   private s = new THREE.Vector3();
   private c = new THREE.Color();
+  private c2 = new THREE.Color();
+  private cHigh = new THREE.Color('#c8ff7a');
+  private cViolet = new THREE.Color('#c77af2');
   /** Debug snapshot (read by the verify tooling through window.__GC_LIFE__). */
   stats: { want: Record<string, number>; live: Record<string, number> } = { want: {}, live: {} };
 
@@ -261,11 +264,24 @@ export class AmbientLife {
       wing(ag, w, 0.2 + 0.8 * Math.abs(Math.sin(tt * 19 + i)), 2.2);
     });
     for (const im of [this.wingL, this.wingR, this.body]) { im.count = wi; im.instanceMatrix.needsUpdate = true; }
-    // instance slots are packed (only live agents get one), so re-tint the live slots each frame (cheap: <= 28 writes)
+    // instance slots are packed (only live agents get one), so re-tint the live slots each frame (cheap: <= 28 writes).
+    // Pass A: at rising Dread the wings keep their hue and glow toward chartreuse/violet instead of going grey.
     {
+      const dzT = env.dread;
+      const high = this.cHigh, violet = this.cViolet;
       let j = 0;
-      this.agents.fly.forEach((ag, i) => { if (ag.a && ag.vis > 0.02) { const col = FLY_COL[i % FLY_COL.length]; this.wingL.setColorAt(j, this.c.set(col)); this.wingR.setColorAt(j, this.c.set(col).multiplyScalar(0.9)); j++; } });
-      this.agents.moth.forEach((ag, i) => { if (ag.a && ag.vis > 0.02) { const col = MOTH_COL[i % MOTH_COL.length]; this.wingL.setColorAt(j, this.c.set(col)); this.wingR.setColorAt(j, this.c.set(col).multiplyScalar(0.9)); j++; } });
+      this.agents.fly.forEach((ag, i) => {
+        if (ag.a && ag.vis > 0.02) {
+          this.c.set(FLY_COL[i % FLY_COL.length]).lerp(dzT > 0.4 ? violet : high, dzT * 0.35);
+          this.wingL.setColorAt(j, this.c); this.wingR.setColorAt(j, this.c2.copy(this.c).multiplyScalar(0.9)); j++;
+        }
+      });
+      this.agents.moth.forEach((ag, i) => {
+        if (ag.a && ag.vis > 0.02) {
+          this.c.set(MOTH_COL[i % MOTH_COL.length]).lerp(high, dzT * 0.55);
+          this.wingL.setColorAt(j, this.c); this.wingR.setColorAt(j, this.c2.copy(this.c).multiplyScalar(0.9)); j++;
+        }
+      });
       for (const im of [this.wingL, this.wingR]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
 

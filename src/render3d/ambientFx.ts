@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PENINSULA_GRID, PENINSULA_H, PENINSULA_W } from '../state/gameState';
+import { dreadLookAt } from '../data/dreadLook';
 import { applyGcShader } from './gcShader';
 import { gcTexture } from './gcMaterial';
 
@@ -73,13 +74,15 @@ export class AmbientFx {
     for (let i = 0; i < N_GLINT; i++) this.gseed[i] = Math.random() * 100;
   }
 
-  /** `sun` 0..1: daylight strength after weather (0 at night / overcast). `wind` drifts the clouds. */
-  update(t: number, px: number, pz: number, sun: number, wind: number, visible: boolean): void {
+  /** `sun` 0..1: daylight strength after weather (0 at night / overcast). `wind` drifts the clouds. `dread` tints the glints. */
+  update(t: number, px: number, pz: number, sun: number, wind: number, visible: boolean, dread = 0): void {
     this.group.visible = visible && sun > 0.02;
     if (!this.group.visible) return;
     this.cloud.position.set(px, 0.032, pz);
     this.cloudTex.offset.set(px / CLOUD_L + 0.5 * (CLOUD_W / CLOUD_L) + t * (0.0035 + wind * 0.004), -pz / CLOUD_L + 0.5 * (CLOUD_H / CLOUD_L) + t * 0.0012);
     this.cloudMat.opacity = 0.2 * sun;
+    // Pass A: glints follow the Dread hue ramp (warm gold -> tarnished copper -> chartreuse), never a grey wash
+    const gl = dreadLookAt(dread).glints;
 
     // glints: respawn any that drifted off water or out of range onto a water tile near the player, twinkle by brightness
     for (let i = 0; i < N_GLINT; i++) {
@@ -92,7 +95,7 @@ export class AmbientFx {
       }
       this.gpos[i * 3] = x; this.gpos[i * 3 + 1] = 0.02; this.gpos[i * 3 + 2] = z;
       const tw = Math.max(0, Math.sin(t * 2.6 + this.gseed[i] * 3.1)) ** 3 * sun;
-      this.gcol[i * 3] = 1.0 * tw; this.gcol[i * 3 + 1] = 0.97 * tw; this.gcol[i * 3 + 2] = 0.82 * tw;
+      this.gcol[i * 3] = gl[0] * tw; this.gcol[i * 3 + 1] = gl[1] * tw; this.gcol[i * 3 + 2] = gl[2] * tw;
     }
     (this.glints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (this.glints.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;

@@ -1,9 +1,9 @@
-/* Pass 13: ACNH-creepy UI. Weathered bone + wet slate, stitched edges, rounded tactile cards; Dread bleaches the accents (--dread 0..1). */
+/* Pass 13: ACNH-creepy UI. Weathered bone + wet slate, stitched edges, rounded tactile cards; Dread hue-shifts the accents (--dread 0..1): warm brass -> chartreuse/crimson, never grey. */
 :root {
   --paper: #e4d9bb; --paper-2: #cfc29d; --ink: #2a2218;
   --slate: #1c2327; --slate-2: #141a1d; --stitch: #b89a4a; --verd: #6f9a8c;
 }
-.game-shell { --dread: 0; --acc: color-mix(in srgb, #c2a24e calc((1 - var(--dread)) * 100%), #8a9560); }
+.game-shell { --dread: 0; --acc: color-mix(in srgb, #c2a24e calc((1 - var(--dread)) * 100%), #8fd88a); }
 
 /* ---- Clean world: single proximity cue, speech bubbles, no standing nameplates ---- */
 .gc-label.cue {
@@ -158,9 +158,9 @@ body.no-hud .game-shell > *:not(.viewport-canvas) { display: none !important; }
    Fraunces for titles, name ribbons, catch names and carved labels; Nunito for body, dialogue and numbers.
    ============================================================================================================ */
 .game-shell {
-  --astro-tint: color-mix(in srgb, #d9b45f calc((1 - var(--dread)) * 100%), #8ba17e);
-  --wheel-bone: color-mix(in srgb, #e7ddc2 calc((1 - var(--dread)) * 100%), #c2c4a5);
-  --wax-red: color-mix(in srgb, #9b3b2e calc((1 - var(--dread)) * 100%), #59655a);
+  --astro-tint: color-mix(in srgb, #d9b45f calc((1 - var(--dread)) * 100%), #9be08a);
+  --wheel-bone: color-mix(in srgb, #e7ddc2 calc((1 - var(--dread)) * 100%), #c6e6c4);
+  --wax-red: color-mix(in srgb, #9b3b2e calc((1 - var(--dread)) * 100%), #e05646);
 }
 button, input, textarea, select { font-family: var(--font-body); }
 .title-card h1, .modal-header h2, .dialogue-speaker, .ledger-h, .exhibit-h, .catch-name, .room-banner b,
@@ -289,7 +289,7 @@ button.eldritch-btn { font-family: var(--font-body); font-weight: 800; letter-sp
 .tool-wheel .hub-read i, .tool-wheel .hub-read small { font-family: var(--font-body); font-weight: 700; }
 .tool-wheel .wedge text { font-family: var(--font-body); font-weight: 800; }
 .tool-wheel .wedge > path {
-  fill: color-mix(in srgb, #243035 calc(100% - var(--dread) * 16%), #5c5033);
+  fill: color-mix(in srgb, #243035 calc(100% - var(--dread) * 16%), #3a4a78);
 }
 
 /* ---- Backpack: open fisherman's satchel of stitched pouches + floating inspection tag ---- */

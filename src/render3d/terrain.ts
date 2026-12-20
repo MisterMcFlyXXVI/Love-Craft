@@ -13,7 +13,9 @@ import {
   cornerCuts,
 } from '../state/gameState';
 import { LANDMARKS, RAMPS, rampAt, rampHeight, TERRACE_H } from '../data/worldMap';
+import { dreadLookAt } from '../data/dreadLook';
 import { applyGcShader } from './gcShader';
+const tc = new THREE.Color();
 import { cliffTexture, cobbleTexture, flagstoneTexture, foamTexture, grassTexture, plankTexture, sandTexture, tuftMaskTexture, waterTexture } from './pixelTextures';
 
 /** World-aligned UVs: one 64px texture spans 2x2 tiles => 32 texels per tile. */
@@ -544,7 +546,11 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
       foamTex.offset.set(Math.sin(t * 0.9) * 0.04, Math.cos(t * 0.7) * 0.04);
       oceanMat.color.set('#cfe4ee');
       if (waterTint) oceanMat.color.lerp(waterTint, 0.8);
-      oceanMat.color.lerp(new THREE.Color('#bda96a'), Math.min(1, dread01));
+      // Pass A Dread guardrail: hue-shift the sea (bruised teal -> violet-slate), never grey it out
+      if (dread01 > 0) {
+        const dw = dreadLookAt(dread01).water;
+        oceanMat.color.lerp(tc.setRGB(dw[0], dw[1], dw[2]), Math.min(0.82, dread01 * 0.82));
+      }
       if (blood01 > 0) oceanMat.color.lerp(new THREE.Color('#a8403a'), blood01 * 0.7);
     },
   };

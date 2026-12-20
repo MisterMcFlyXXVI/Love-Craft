@@ -44,6 +44,8 @@ import { villagerOuting, walkRoute } from '../state/outings';
 import { rigBody, toLimb, pose, smoothNormals, strideCadence, skidPose, type Limbs, type Pose } from './charRig';
 import { heightSway } from './sway';
 import { applyGcShader, gcUniforms, projectBent, setGcLook } from './gcShader';
+import { dreadLookAt, type DreadLook } from '../data/dreadLook';
+const dc = new THREE.Color();
 import { loadModel, MODEL_NAMES, ModelName } from './models';
 import * as P from './propModels';
 import { Kit, Tone } from './proceduralModels';
@@ -705,9 +707,11 @@ export class World3D {
     const wxKind = peninsulaOn ? weatherAt(state.day, state.minuteOfDay, season, dread).kind : 'clear';
     const wxTarget = peninsulaOn ? weatherLookAt(state.day, state.minuteOfDay, season, dread) : undefined;
     const wl = this.weatherFx.update(dt, wxKind, d01, peninsulaOn, wxTarget);
+    const dl = dreadLookAt(d01);
     const fogCol = new THREE.Color(sky.fog);
     if (peninsulaOn) fogCol.lerp(sl.fogTint, sl.fogMix * (0.35 + daylight * 0.65));
-    const sallow = fogCol.lerp(new THREE.Color('#8a8460'), Math.min(0.55, d01 * 0.6));
+    // Pass A Dread guardrail: fog frames the world in bruised teal-indigo -> deep violet-slate (never sallow grey)
+    const sallow = fogCol.lerp(dc.setRGB(dl.fog[0], dl.fog[1], dl.fog[2]), Math.min(0.88, d01 * 0.88));
     if (peninsulaOn && wl.grey > 0.01) {
       // overcast: pull the sky toward a darker grey of the same brightness; a Storm Tide at high Dread bleeds red
       const lum = sallow.r * 0.3 + sallow.g * 0.55 + sallow.b * 0.15;
@@ -729,6 +733,12 @@ export class World3D {
     if (peninsulaOn) this.hemi.color.lerp(sl.hemiTint, sl.hemiMix * daylight);
     this.hemi.groundColor.set(sky.hemiGround);
     this.hemi.intensity = sky.hemiI * (peninsulaOn ? 0.55 + Math.min(1, wl.lightMul) * 0.45 : 1) * (1 + rc.flash * 0.8);
+    // Dread hue escalation: tarnished copper sun, bruised teal hemi at mid Dread -> chartreuse/violet light at high Dread
+    if (d01 > 0.01) {
+      this.sun.color.lerp(dc.setRGB(dl.sun[0], dl.sun[1], dl.sun[2]), d01 * 0.55);
+      this.hemi.color.lerp(dc.setRGB(dl.hemiSky[0], dl.hemiSky[1], dl.hemiSky[2]), d01 * 0.5);
+      this.hemi.groundColor.lerp(dc.setRGB(dl.hemiGround[0], dl.hemiGround[1], dl.hemiGround[2]), d01 * 0.55);
+    }
     if (loc === 'sanctum') {
       if (this.planTier !== state.manorTier) { this.planTier = state.manorTier; this.plan.setTier(state.manorTier); }
       this.curRoom = roomNear(state.playerX, state.playerY, this.curRoom);
@@ -879,7 +889,7 @@ export class World3D {
     this.seasonFx.update(t, dt, state.playerX, state.playerY, night, peninsulaOn);
     this.terrain.update(t, tideHeightAt(state.day, state.minuteOfDay), d01, sl.water, wl.rain, wl.chop, wl.blood, wl.lightMul);
     this.weatherFx.updateRain(dt, state.playerX, state.playerY, t);
-    this.ambientFx.update(t, state.playerX, state.playerY, peninsulaOn ? Math.max(0, 1 - night * 1.4) * Math.max(0, 1 - wl.grey * 1.5) * (1 - d01 * 0.4) : 0, wl.wind, peninsulaOn);
+    this.ambientFx.update(t, state.playerX, state.playerY, peninsulaOn ? Math.max(0, 1 - night * 1.4) * Math.max(0, 1 - wl.grey * 1.5) * (1 - d01 * 0.4) : 0, wl.wind, peninsulaOn, d01);
     this.life.update({ t, dt, px: state.playerX, pz: state.playerY, night, season, rain: wl.rain, grey: wl.grey, wind: wl.wind, dread: d01, visible: peninsulaOn && !charCam() });
     this.terrain.setUnlocks(state.bridgeUnlocked);
     this.beam.rotation.y = t * 0.6;
@@ -889,9 +899,9 @@ export class World3D {
     this.syncPlaced(rc);
     this.syncProjects(state);
     this.updateRoster(rc, loc, t);
-    if (loc === 'reliquary') { this.museum.sync(state); this.museum.update(t); }
+    if (loc === 'reliquary') { this.museum.sync(state); this.museum.update(t, { night, dread: d01 }); }
     if (loc === 'grotto') { this.grotto.syncNodes(state); this.grotto.update(t, d01); }
-    this.updatePoolLights(loc, t, night, state);
+    this.updatePoolLights(loc, t, night, state, d01, dl);
     this.updateMirror(rc, d01);
     this.updatePickups(rc, loc, t, dt);
     if (loc === 'peninsula') this.syncUnlocks(rc.state);
@@ -1073,7 +1083,7 @@ export class World3D {
     for (const d of this.poolDecals) if (d.loc === 'reliquary') (d.mesh.material as THREE.MeshBasicMaterial).color.set('#d9c58a').lerp(new THREE.Color('#9fd05a'), k);
   }
 
-  private updatePoolLights(loc: Loc, t: number, night: number, state: SaveState): void {
+  private updatePoolLights(loc: Loc, t: number, night: number, state: SaveState, d01: number, dl: DreadLook): void {
     // flicker the decals; hand the two nearest lantern/hearth sources to the pooled point lights
     for (const d of this.poolDecals) {
       d.mesh.visible = d.loc === loc;
@@ -1089,6 +1099,8 @@ export class World3D {
       if (!s || s.d > 11) { pl.intensity = 0; return; }
       pl.position.set(s.l.x, 1.5, s.l.z);
       pl.color.set(s.l.color ?? '#ffb866');
+      // lantern pools stay crisp and warm at mid Dread, then shift to lantern-lit crimson at high Dread
+      if (d01 > 0.01) pl.color.lerp(dc.setRGB(dl.lantern[0], dl.lantern[1], dl.lantern[2]), d01 * 0.7);
       const fl = s.l.flick ?? 0.08;
       pl.intensity = (4 + night * 14) * s.l.i * (0.9 + Math.sin(t * 10 + s.l.seed) * fl + Math.sin(t * 23 + s.l.seed * 2) * fl * 0.6);
     });

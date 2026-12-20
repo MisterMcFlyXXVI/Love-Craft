@@ -141,6 +141,7 @@ root.innerHTML = `
 
     <aside class="quest-plaque" id="quest-plaque" aria-live="polite" aria-label="First-Tide guide" style="display:none;"></aside>
     <div class="grotto-vignette" id="grotto-vignette"></div>
+    <div class="dread-vignette" id="dread-vignette" aria-hidden="true"></div>
     <div class="toast-banner" id="toast-banner"></div>
     <div class="save-warning" id="save-warning" role="alert" style="display:none;"></div>
     <div class="room-banner" id="room-banner"></div>
@@ -2910,7 +2911,7 @@ function renderMuseum(): void {
 
   const donatable = Object.keys(state.inventory).filter((id) => ITEMS[id]?.museumWing && !state.donations.includes(id));
   const section = document.createElement('div');
-  section.innerHTML = `<p style="margin-top:0;font-size:0.82rem;">Donate newly discovered fish, coastal insects, and sunken relics to Curator Armitage. Each goes on display in its own exhibit with a plaque (see the Exhibits tab). The horrors in the tanks multiply faster than the ordinary fish.</p>`;
+  section.innerHTML = `<p style="margin-top:0;font-size:0.82rem;">Donate newly discovered fish, sea creatures, critters and sunken relics to Curator Armitage. Each wing holds a fixed number on display; donations past its cap stay preserved as &ldquo;In storage&rdquo; (see the Exhibits tab for wing counts). The horrors in the tanks multiply faster than the ordinary fish.</p>`;
   const donate = (id: string, quiet = false): void => {
     if (!removeItem(state, id, 1)) return;
     state.donations.push(id);
@@ -2954,7 +2955,8 @@ function renderMuseum(): void {
       const rec = state.records[id];
       const card = document.createElement('div');
       card.className = `card-tile${def.rarity === 'eldritch' ? ' horror' : ''}`;
-      card.innerHTML = `<div><strong>${def.name}</strong><div class="g-desc">${def.rarity === 'eldritch' ? 'Eldritch' : def.rarity === 'uncommon' ? 'Uncommon' : 'Common'}${rec ? ` · best ${rec.best.toFixed(1)} cm` : ''}</div><div class="g-desc">Display: ${ex.name}</div></div>`;
+      const already = state.donations.filter((id2) => exhibitOf(id2) === ex.id).length;
+      card.innerHTML = `<div><strong>${def.name}</strong><div class="g-desc">${def.rarity === 'eldritch' ? 'Eldritch' : def.rarity === 'uncommon' ? 'Uncommon' : 'Common'}${rec ? ` · best ${rec.best.toFixed(1)} cm` : ''}</div><div class="g-desc">${ex.name}: ${already >= ex.cap ? 'In storage (wing full)' : 'On display'}</div></div>`;
       const b = document.createElement('button');
       b.className = 'eldritch-btn primary';
       b.textContent = 'Donate to Reliquary';
@@ -3056,6 +3058,8 @@ function updateHud(): void {
   if (walletEl) walletEl.title = `Devotion ${dev} · Teeth ${fmtT(state.teeth)} · Pearls ${fmtT(state.pearls)}`;
 
   document.getElementById('grotto-vignette')!.style.opacity = state.location === 'grotto' ? String(0.55 + Math.min(0.4, state.dread / 180)) : '0';
+  // Pass A: Dread colour vignette (hue-shifted edges instead of a grey wash), strongest outdoors
+  { const dv = document.getElementById('dread-vignette'); if (dv) dv.style.opacity = String(Math.max(0, state.dread / 100 - 0.06) * 0.62 * (state.location === 'peninsula' ? 1 : 0.55)); }
 
   // Context prompt
   let prompt = '';
@@ -3626,7 +3630,7 @@ requestAnimationFrame(tick);
     const guide = q.get('guide');
     if (guide === 'fish' || guide === 'bugs' || guide === 'sea') { museumTab = guide; openModal('museum'); }
     if (guide === 'relics') { museumTab = 'relics'; openModal('museum'); }
-    if (q.has('exhibit')) { museumTab = 'exhibits'; museumFocus = (['coastal', 'abyss', 'gallery'].includes(String(q.get('exhibit'))) ? q.get('exhibit') : null) as ExhibitId | null; openModal('museum'); }
+    if (q.has('exhibit')) { museumTab = 'exhibits'; museumFocus = (['coastal', 'abyss', 'pelagic', 'atrium', 'gallery'].includes(String(q.get('exhibit'))) ? q.get('exhibit') : null) as ExhibitId | null; openModal('museum'); }
     if (q.has('intro')) {
       // &intro=1..4 opens the overlay at that plaque (1 = Washed Ashore).
       const n = Math.max(0, Math.min(ARRIVAL_PLAQUES.length - 1, (Number(q.get('intro')) || 1) - 1));

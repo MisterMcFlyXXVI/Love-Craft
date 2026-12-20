@@ -4,7 +4,8 @@ import * as THREE from 'three';
  * Shared uniforms for the GC look. Mutate `.value` every frame - never rebuild materials.
  *   uCurve  : cylinder "rolling log" curvature (view-space drop per depth^2). Animal-Crossing-ish ~0.004.
  *   uCenter : view depth that stays flat (the crest of the log). The camera rig sets it to the player's depth.
- *   uDread  : 0..1 (gameState.dread / 100). Drives curvature warp, wobble and the ochre/bone colour shift.
+ *   uDread  : 0..1 (gameState.dread / 100). Drives curvature warp, wobble and the Pass A hue-shifted colour grade
+ *             (bruised teal/copper at mid Dread, chartreuse/violet/crimson at high Dread). Never a grayscale wash-out.
  *   uTime   : seconds.
  *   uOil    : 0..1 strength of the oil-slick iridescence on materials flagged `gcOil`.
  */
@@ -117,15 +118,28 @@ const SEASON_ROOF = /* glsl */ `
 `;
 const SEASON_CODE: Record<string, string> = { grass: SEASON_GRASS, pave: SEASON_PAVE, foliage: SEASON_FOLIAGE, roof: SEASON_ROOF };
 
-// Fragment side: runs AFTER map + vertex colour are multiplied in, so it shifts textured terrain too.
-// Pull toward sickly ochre, then toward bone at high Dread.
+// Pass A Dread colour guardrail. Runs AFTER map + vertex colour are multiplied in, so it grades textured terrain too.
+// Hue-shift, never grayscale: the luminance ramp turns bruise (teal-indigo shadow -> slate -> tarnished copper) at
+// mid Dread and chartreuse/violet/crimson at high Dread, while the albedo's own chroma is ADDED BACK and lifted,
+// so saturated colours stay saturated. CPU twin + tests: src/data/dreadLook.ts (`dreadGradeRgb`).
 const FRAG_SHIFT = /* glsl */ `
 {
-  float gcL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-  vec3 gcOchre = vec3(1.00, 0.82, 0.42) * gcL * 1.12;
-  vec3 gcBone  = vec3(0.94, 0.89, 0.74) * (0.30 + 0.70 * gcL);
-  vec3 gcSick  = mix(gcOchre, gcBone, smoothstep(0.55, 1.0, uDread));
-  diffuseColor.rgb = mix(diffuseColor.rgb, gcSick, clamp(uDread * 0.85, 0.0, 0.85));
+  if (uDread > 0.0) {
+    float gcL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+    vec3 gcChroma = diffuseColor.rgb - gcL;
+    // bruise ramp: teal-indigo shadow -> overcast slate -> tarnished copper highlights
+    float gcS1 = smoothstep(0.0, 1.0, gcL) * 0.45;
+    vec3 gcMid = mix(vec3(0.10, 0.16, 0.26), vec3(0.40, 0.46, 0.42), gcS1);
+    gcMid = mix(gcMid, vec3(0.86, 0.56, 0.36), smoothstep(0.45, 1.0, gcL));
+    // deep ramp: violet-slate shadow -> bioluminescent chartreuse -> lantern-lit crimson highlights
+    vec3 gcDeep = mix(vec3(0.13, 0.08, 0.30), vec3(0.36, 0.58, 0.42), smoothstep(0.0, 0.5, gcL));
+    gcDeep = mix(gcDeep, vec3(0.94, 0.40, 0.31), smoothstep(0.62, 1.0, gcL));
+    vec3 gcRamp = mix(gcMid, gcDeep, smoothstep(0.5, 1.0, uDread));
+    float gcGain = 0.45 + gcL * 0.85;
+    float gcKeep = mix(0.95, 1.15, smoothstep(0.4, 1.0, uDread));
+    vec3 gcOut = max(gcRamp * gcGain + gcChroma * gcKeep, vec3(0.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, gcOut, clamp(uDread * 0.82, 0.0, 0.82));
+  }
 }
 `;
 
@@ -213,7 +227,7 @@ export function applyGcShader<T extends THREE.Material>(material: T, opts: GcSha
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SIGHT}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${opts.oil ? OIL : ''}\n${opts.season ? SEASON_CODE[opts.season] : ''}\n${FRAG_SHIFT}`);
   };
-  material.customProgramCacheKey = () => `gc-rolling-log-v7-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
+  material.customProgramCacheKey = () => `gc-rolling-log-v8-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
   return material;
 }
 
