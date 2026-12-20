@@ -169,26 +169,26 @@ export interface Milestone { id: string; label: string; done: boolean; hint: str
 export function malakorPlan(s: SaveState): Milestone[] {
   const toolsAll = toolTier(s, 'net') >= 2 && toolTier(s, 'shovel') >= 2 && toolTier(s, 'axe') >= 2;
   return [
-    { id: 'm1', label: 'Sanctum: Salt-Timber Cottage', done: s.manorTier >= 1, hint: `${fmtT(COSTS.cottage)} Teeth. A modest upgrade. A very, very modest one.` },
-    { id: 'm2', label: 'Sanctum: Gothic Manor', done: s.manorTier >= 2, hint: `${fmtT(COSTS.manor)} Teeth. Think of the ceilings.` },
-    { id: 'm3', label: 'Broken Bridge to Area 2 repaired', done: s.bridgeUnlocked, hint: '2 Pearls. The cheapest bridge in the county!' },
-    { id: 'm4', label: 'Portable Ladder built', done: (s.inventory.ladder ?? 0) > 0, hint: 'Hardwood from Area 4. The cliffs are, regrettably, free.' },
-    { id: 'm5', label: 'Causeway Lamps lit', done: projectDone(s, 'causeway_lamps'), hint: 'Ledger project. Light is an investment.' },
-    { id: 'm6', label: "Tidewatcher's Obelisk raised", done: projectDone(s, 'tidewatch_obelisk'), hint: 'Ledger project. Prestige, long-term.' },
-    { id: 'm7', label: 'Tier-III Net, Shovel and Axe', done: toolsAll, hint: 'Whisper Net, Grave-Iron, Void-Edge. Tools are capital.' },
-    { id: 'm8', label: 'Abyssal Grotto unsealed', done: projectDone(s, 'abyssal_seal'), hint: 'The unsealing. Our largest undertaking!' },
-    { id: 'm9', label: 'Reliquary: 25 specimens', done: s.donations.length >= 25, hint: 'Armitage will thank you. I will invoice the gratitude.' },
+    { id: 'm1', label: 'Sanctum: Salt-Timber Cottage', done: s.manorTier >= 1, hint: `${fmtT(COSTS.cottage)} Teeth. Opens Study & Kitchen.` },
+    { id: 'm2', label: 'Sanctum: Gothic Manor', done: s.manorTier >= 2, hint: `${fmtT(COSTS.manor)} Teeth. Opens the Cellar & Bedchamber.` },
+    { id: 'm3', label: 'Broken Bridge to Area 2 repaired', done: s.bridgeUnlocked, hint: '2 Pearls.' },
+    { id: 'm4', label: 'Portable Ladder built', done: (s.inventory.ladder ?? 0) > 0, hint: 'Hardwood + Whalebone at the Workbench.' },
+    { id: 'm5', label: 'Causeway Lamps lit', done: projectDone(s, 'causeway_lamps'), hint: 'Ledger project.' },
+    { id: 'm6', label: "Tidewatcher's Obelisk raised", done: projectDone(s, 'tidewatch_obelisk'), hint: 'Ledger project.' },
+    { id: 'm7', label: 'Tier-III Net, Shovel and Axe', done: toolsAll, hint: 'Whisper Net, Grave-Iron, Void-Edge.' },
+    { id: 'm8', label: 'Abyssal Grotto unsealed', done: projectDone(s, 'abyssal_seal'), hint: 'Ledger project.' },
+    { id: 'm9', label: 'Reliquary: 25 specimens', done: s.donations.length >= 25, hint: 'Donate at the Reliquary (M).' },
   ];
 }
 export function malakorNag(s: SaveState): string {
   const next = malakorPlan(s).find((m) => !m.done);
-  return next ? `Next on our shared plan: ${next.label}. ${next.hint}` : 'Every milestone on the plan is complete. I am almost sad. I will draw up a new plan by morning.';
+  return next ? `Next: ${next.label} (${next.hint})` : 'Every milestone is done. I am almost sad. I will draft a new plan by morning.';
 }
 export function malakorGreeting(s: SaveState): string {
   const done = malakorPlan(s).filter((m) => m.done).length;
-  const base = s.dread < 35 ? 'Wonderful to see you, Groundskeeper! Truly. The books are sparkling, and so are you.' : s.dread < 70 ? 'Ah, Groundskeeper! Fog is only investment weather. I took the liberty of drafting some small, entirely optional improvements.' : 'Groundskeeper! Marvellous! Do not mind the shadows on the ledger. They are in the estimate. They have always been in the estimate.';
-  const grotto = projectDone(s, 'abyssal_seal') ? (s.grottoVisits > 0 ? ' I hear you have been down in the Grotto. Splendid! Do please bill for the nightmares; they are deductible.' : ' The Grotto is open, you know. The lease merely suggests you not die in it. Politely.') : '';
-  return `${base}${grotto} (${done}/${malakorPlan(s).length} milestones.) ${malakorNag(s)}`;
+  const base = s.dread < 35 ? 'Good day, Groundskeeper. The ledger is tidy, and so is the shore.' : s.dread < 70 ? 'Ah, Groundskeeper. Fog is good weather for improvements.' : 'Groundskeeper. Do not mind the shadows on the ledger. They are in the estimate.';
+  const grotto = projectDone(s, 'abyssal_seal') ? (s.grottoVisits > 0 ? ' Back from the Grotto? Bill me for the nightmares.' : ' The Grotto is open.') : '';
+  return `${base}${grotto} Plan: ${done}/${malakorPlan(s).length}. ${malakorNag(s)}`;
 }
 export const TITHE_INSTALMENT = { teeth: COSTS.tithe, devotion: 5, sanity: 4 };
 export const MALAKOR_BUY_REPLIES = [

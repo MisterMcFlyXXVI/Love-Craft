@@ -2,7 +2,7 @@ import { fmtT, STORAGE_CAP } from '../data/economy';
 import { ITEMS } from '../data/catalog';
 import { soundEngine } from '../audio/soundEngine';
 import { addItem, removeItem, saveState } from '../state/gameState';
-import { tutorialNoteExchange } from '../data/tutorial';
+import { tutorialNoteEarned } from '../data/tutorial';
 import type { SaveState } from '../types';
 import type { Ui } from './rosterUi';
 import { itemIconSvg } from './itemIcon';
@@ -81,10 +81,10 @@ const bump = (root: HTMLElement, st: SaveState): void => {
 // ---------------------------------------------------------------- Sell counter
 export function renderSellCounter(root: HTMLElement, st: SaveState, ui: Ui): void {
   const head = document.createElement('p'); head.className = 'dim shop-note';
-  head.textContent = 'Wilbur: Sell Items! Whate: ...anything you carry! Wilbur: At fair prices. Whate: Fair to us.';
+  head.textContent = 'Wilbur: Sell items! Whate: ...anything you carry. Wilbur: Fair prices. Whate: Fair to us.';
   root.appendChild(head);
   const readout = document.createElement('div'); readout.className = 'sell-readout'; root.appendChild(readout);
-  const paintReadout = (): void => { readout.textContent = lastSale || 'Pick something to sell. Tools, worn clothes and art pieces are not for sale.'; readout.classList.toggle('on', !!lastSale); };
+  const paintReadout = (): void => { readout.textContent = lastSale || 'Pick something to sell. Tools, worn clothes and art are not for sale.'; readout.classList.toggle('on', !!lastSale); };
   paintReadout();
 
   chips<SellGroup>(root, '', [['all', 'All'], ['forage', 'Forage & Materials'], ['fish', 'Fish'], ['critters', 'Critters'], ['fruit', 'Fruit'], ['other', 'Other']], sellGroupSel, (v) => { sellGroupSel = v; ui.rerender(); });
@@ -96,7 +96,7 @@ export function renderSellCounter(root: HTMLElement, st: SaveState, ui: Ui): voi
     const q = Math.min(qty, st.inventory[id] ?? 0); if (q <= 0 || !removeItem(st, id, q)) return 0;
     const t = unitPrice(id) * q, pl = ITEMS[id].valuePearls * q;
     st.teeth += t; st.pearls += pl; st.unlocks.sold += t;
-    tutorialNoteExchange(st.tutorial);
+    tutorialNoteEarned(st.tutorial);
     return t;
   };
   const paint = (): void => {

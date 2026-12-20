@@ -96,6 +96,8 @@ export interface RenderContext {
   toolTiers?: { net: number; shovel: number; axe: number };
   /** Pass 9: idle one-liners floating over villagers (npc id -> text). */
   barks?: Record<string, string>;
+  /** Pass 22 First-Tide meet cue: world point the camera eases toward while approaching. */
+  cue?: { x: number; z: number } | null;
 }
 
 type Loc = 'peninsula' | 'sanctum' | 'reliquary' | 'grotto';
@@ -836,6 +838,12 @@ export class World3D {
     if (loc !== 'sanctum') {
       want.z -= this.vw < this.vh ? 0.45 : 1.05;
       if (camSprint > 0.001) { const lead = 0.62 * camSprint; want.x += Math.cos(rc.playerFacing) * lead; want.z += Math.sin(rc.playerFacing) * lead; }
+    }
+    // Pass 22: the First-Tide meet cue gently pulls the camera toward Obediah's post as you approach.
+    if (rc.cue && loc === 'peninsula') {
+      const cdx = rc.cue.x - state.playerX, cdz = rc.cue.z - state.playerY;
+      const cd = Math.hypot(cdx, cdz);
+      if (cd > 0.6) { const pull = THREE.MathUtils.clamp(1 - cd / 12, 0, 1) * 0.95; want.x += (cdx / cd) * pull; want.z += (cdz / cd) * pull; }
     }
     if (loc === 'sanctum') {
       // each room is framed on its own: the camera favours the room's centre and only drifts toward the player

@@ -1,6 +1,6 @@
 /** Pass 13: ACNH-style popup radial tool wheel. A small round chip shows the active tool; Q / Tab / tapping it pops the wheel. */
 export interface WheelItem { id: string; label: string; tier?: string; key?: string; passive?: boolean; note?: string }
-export interface WheelApi { items(): WheelItem[]; active(): string; select(id: string): void }
+export interface WheelApi { items(): WheelItem[]; active(): string; select(id: string): void; onOpen?(): void }
 
 const ICON: Record<string, string> = {
   hand: 'M8 13V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v7c0 4-2 7-6 7s-5-3-6-5l-1-2a1.5 1.5 0 012-1.5L8 14',
@@ -81,6 +81,7 @@ export function createToolWheel(host: HTMLElement, chipHost: HTMLElement, api: W
   function openWheel(): void {
     if (open) return;
     open = true; hi = Math.max(0, api.items().findIndex((i) => i.id === api.active()));
+    api.onOpen?.();
     layer.style.display = 'flex'; render();
     requestAnimationFrame(() => requestAnimationFrame(() => layer.querySelector('.tool-wheel')?.classList.add('open')));
   }

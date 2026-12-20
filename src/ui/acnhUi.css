@@ -654,10 +654,7 @@ button.eldritch-btn { font-family: var(--font-body); font-weight: 800; letter-sp
   .intro-body { font-size: 0.72rem; line-height: 1.34; max-width: 56ch; }
   .intro-actions .eldritch-btn { padding: 3px 10px; font-size: 0.7rem; }
   .intro-dots { margin-top: 0; }
-  .quest-plaque { top: 132px; left: 4px; width: min(46vw, 214px); }
-  .quest-plaque[data-step="3"] { width: calc(100vw - 8px); }
-  .quest-plaque[data-step="3"] .quest-horizon-item { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
-  .quest-plaque[data-step="3"] .quest-horizon-item b { white-space: nowrap; }
+  .quest-plaque { top: 132px; left: 4px; width: min(48vw, 220px); }
   .quest-plaque-inner { padding: 6px 7px 7px 10px; max-height: calc(100dvh - 196px); overflow-y: auto; overscroll-behavior: contain; }
   .quest-kicker, .quest-step { font-size: 0.64rem; letter-spacing: 0.05em; }
   .quest-skip { padding: 0 6px; font-size: 0.64rem; }
@@ -666,6 +663,44 @@ button.eldritch-btn { font-family: var(--font-body); font-weight: 800; letter-sp
   .quest-check { font-size: 0.64rem; }
   .quest-horizon-item b { font-size: 0.66rem; }
   .quest-horizon-item span { font-size: 0.64rem; line-height: 1.22; }
+}
+
+/* ============================================================================================================
+   Pass 22: First-Tide onboarding + paginated, tiered dialogue.
+   The speech region has a fixed clamped height so typewriter text and page turns never push the choices.
+   ============================================================================================================ */
+.dialogue-top { min-width: 0; }
+.dialogue-speech { position: relative; min-width: 0; }
+.dialogue-body { justify-content: flex-start; gap: 6px; }
+.dialogue-text {
+  height: 8.8em; min-height: 8.8em; max-height: 8.8em; overflow-y: auto; overscroll-behavior: contain;
+  padding-right: 22px; scrollbar-width: thin;
+}
+.dlg-more {
+  position: absolute; right: 0; bottom: 0; display: inline-grid; place-items: center;
+  width: 22px; height: 22px; padding: 0; border-radius: 50%; cursor: pointer;
+  border: 1.5px solid var(--acc); background: linear-gradient(180deg, #2c363b, #181e21); color: #ffe9a8;
+  font-family: var(--font-body); font-size: 0.78rem; font-weight: 800; line-height: 1;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); animation: dlg-bob 1.1s ease-in-out infinite;
+}
+.dlg-more:hover, .dlg-more:focus-visible { border-color: #ffd877; color: #fff3cf; outline: none; }
+@keyframes dlg-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(2px); } }
+.dialogue-choices { max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; }
+.quest-cue {
+  display: flex; align-items: center; gap: 5px; margin-top: 4px; padding: 2px 0 0;
+  font-family: var(--font-body); font-weight: 800; font-size: 0.68rem; line-height: 1.2; color: #ffe9a8;
+}
+.quest-cue-arrow {
+  display: inline-grid; place-items: center; flex: none; width: 17px; height: 17px; border-radius: 50%;
+  border: 1.2px solid #8a7346; background: linear-gradient(180deg, #2c363b, #181e21); color: #ffd877;
+  font-size: 0.58rem; line-height: 1; transition: transform 0.25s ease;
+}
+@media (max-height: 400px) and (orientation: landscape) {
+  .dialogue-text { height: 5.5em; min-height: 5.5em; max-height: 5.5em; padding-right: 20px; }
+  .dlg-more { width: 20px; height: 20px; font-size: 0.72rem; }
+  .dialogue-choices { max-height: 52vh; }
+  .quest-cue { font-size: 0.64rem; gap: 4px; }
+  .quest-cue-arrow { width: 15px; height: 15px; font-size: 0.52rem; }
 }
 
 /* ============================================================================================================

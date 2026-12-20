@@ -1,70 +1,75 @@
-import { COSTS, fmtT } from './economy';
 import type { SaveState, TutorialSave } from '../types';
 
 /**
- * Arrival Intro & Guided Tutorial pass: a light, skippable onboarding questline persisted in the v13 save.
- * The intro is shown once on a new game; the four-step Shoreline Guide tracks the first fetch, first tool craft/dig-or-chop,
- * first catch + exchange (tithe / sale / donation), then points at the next horizons without locking free exploration.
- * No save version bump: existing v13 saves have no `tutorial` block and normalize to the hidden, completed state.
+ * First-Tide onboarding arc (Pass 22): a short, skippable four-beat questline that starts after the
+ * Arrival Passport creator. It is tracked in the existing v13 `tutorial` save block, so no save
+ * version bump is needed; missing blocks and pre-First-Tide (Pass 20) blocks normalize to the hidden,
+ * completed legacy state so old v13 saves and their raw backups stay untouched.
  */
-export const FETCH_GOAL = 3;
-export const STARTER_WASHUPS: readonly string[] = ['driftwood', 'sea_glass', 'whalebone'];
-export const STARTER_TOOLS: readonly string[] = ['driftwood_shovel', 'driftwood_axe'];
+export const FIRST_TIDE_ARC = 'first-tide';
+export const FIRST_TIDE_STEPS = 4;
+export const FORAGE_GOAL = 2;
 
 export const defaultTutorial = (): TutorialSave => ({
+  arc: FIRST_TIDE_ARC,
   introSeen: false,
   skipped: false,
   step: 0,
-  fetched: 0,
-  satchel: false,
-  crafted: false,
-  toolUsed: false,
+  met: false,
+  gear: false,
+  foraged: 0,
+  earned: false,
+  wheel: false,
   caught: false,
-  exchanged: false,
 });
 
-/** Existing v13 saves (and debug staging) start with the intro seen and the guide dismissed. */
+/** Existing v13 saves, completed saves and debug staging: intro seen and the guide hidden. */
 export const legacyTutorial = (): TutorialSave => ({
+  arc: FIRST_TIDE_ARC,
   introSeen: true,
   skipped: true,
-  step: 3,
-  fetched: FETCH_GOAL,
-  satchel: true,
-  crafted: true,
-  toolUsed: true,
+  step: FIRST_TIDE_STEPS,
+  met: true,
+  gear: true,
+  foraged: FORAGE_GOAL,
+  earned: true,
+  wheel: true,
   caught: true,
-  exchanged: true,
 });
 
-/** Sanitize the `tutorial` save block. Missing or malformed data falls back to the hidden legacy state. */
+/** Sanitize the `tutorial` save block. Missing, malformed or old Shoreline Guide blocks become the hidden legacy state. */
 export function normalizeTutorial(raw: unknown): TutorialSave {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return legacyTutorial();
   const r = raw as Partial<TutorialSave>;
+  if (r.arc !== FIRST_TIDE_ARC) return legacyTutorial();
   const int = (v: unknown, lo: number, hi: number, d: number): number =>
     typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : d;
   return {
+    arc: FIRST_TIDE_ARC,
     introSeen: typeof r.introSeen === 'boolean' ? r.introSeen : true,
     skipped: typeof r.skipped === 'boolean' ? r.skipped : false,
-    step: int(r.step, 0, 3, 0),
-    fetched: int(r.fetched, 0, FETCH_GOAL, 0),
-    satchel: r.satchel === true,
-    crafted: r.crafted === true,
-    toolUsed: r.toolUsed === true,
+    step: int(r.step, 0, FIRST_TIDE_STEPS, 0),
+    met: r.met === true,
+    gear: r.gear === true,
+    foraged: int(r.foraged, 0, FORAGE_GOAL, 0),
+    earned: r.earned === true,
+    wheel: r.wheel === true,
     caught: r.caught === true,
-    exchanged: r.exchanged === true,
   };
 }
 
-export const tutorialVisible = (t: Pick<TutorialSave, 'introSeen' | 'skipped'>): boolean => t.introSeen && !t.skipped;
+export const tutorialVisible = (t: Pick<TutorialSave, 'introSeen' | 'skipped' | 'step'>): boolean =>
+  t.introSeen && !t.skipped && t.step < FIRST_TIDE_STEPS;
 
-/** Advance through any steps whose conditions are already met. Returns true when the step moved. */
+/** Advance through any beats whose conditions are already met. Returns true when the step moved. */
 export function settleTutorial(t: TutorialSave): boolean {
   let moved = false;
-  while (t.step <= 2) {
+  while (t.step < FIRST_TIDE_STEPS) {
     const ready =
-      t.step === 0 ? t.fetched >= FETCH_GOAL && t.satchel :
-      t.step === 1 ? t.crafted && t.toolUsed :
-      t.caught && t.exchanged;
+      t.step === 0 ? t.met :
+      t.step === 1 ? t.gear :
+      t.step === 2 ? t.foraged >= FORAGE_GOAL && t.earned :
+      t.wheel && t.caught;
     if (!ready) break;
     t.step += 1;
     moved = true;
@@ -72,82 +77,88 @@ export function settleTutorial(t: TutorialSave): boolean {
   return moved;
 }
 
-const open = (t: TutorialSave): boolean => t.introSeen && !t.skipped;
+const open = (t: TutorialSave): boolean => t.introSeen && !t.skipped && t.step < FIRST_TIDE_STEPS;
 
-/** Hand-picked shore wash-up of driftwood / sea glass / whalebone. */
-export function tutorialNotePickup(t: TutorialSave, itemId: string): boolean {
-  if (!open(t) || t.step !== 0 || t.fetched >= FETCH_GOAL || !STARTER_WASHUPS.includes(itemId)) return false;
-  t.fetched += 1;
+/** Talked to Obediah Marsh at his post. */
+export function tutorialNoteMeetObediah(t: TutorialSave): boolean {
+  if (!open(t) || t.met) return false;
+  t.met = true;
   settleTutorial(t);
   return true;
 }
 
-/** Opened the Satchel (inventory modal). */
-export function tutorialNoteSatchel(t: TutorialSave): boolean {
-  if (!open(t) || t.step !== 0 || t.satchel) return false;
-  t.satchel = true;
+/** Placed or stowed starter gear, or opened the Sanctum Storage chest (E / ACT flow). */
+export function tutorialNoteGear(t: TutorialSave): boolean {
+  if (!open(t) || t.gear) return false;
+  t.gear = true;
   settleTutorial(t);
   return true;
 }
 
-/** Crafted the starter Driftwood Spade or Driftwood Hatchet (zero-Devotion recipes) at the Workbench. */
-export function tutorialNoteCraft(t: TutorialSave, resultId: string): boolean {
-  if (!open(t) || t.step > 1 || t.crafted || !STARTER_TOOLS.includes(resultId)) return false;
-  t.crafted = true;
+/** Picked or harvested forage / fruit (n units). */
+export function tutorialNoteForage(t: TutorialSave, n = 1): boolean {
+  if (!open(t) || t.foraged >= FORAGE_GOAL) return false;
+  t.foraged = Math.min(FORAGE_GOAL, t.foraged + Math.max(1, Math.floor(n)));
   settleTutorial(t);
   return true;
 }
 
-/** Performed a dig or chop action (a completed dig node, or a felled pine). */
-export function tutorialNoteToolUse(t: TutorialSave, kind: 'dig' | 'chop'): boolean {
-  if (!open(t) || t.step > 1 || t.toolUsed) return false;
-  if (kind !== 'dig' && kind !== 'chop') return false;
-  t.toolUsed = true;
+/** Earned the first Teeth from a sale or tithe. Donations pay Pearls, not Teeth, so they do not count here. */
+export function tutorialNoteEarned(t: TutorialSave): boolean {
+  if (!open(t) || t.earned) return false;
+  t.earned = true;
+  settleTutorial(t);
+  return true;
+}
+
+/** Opened the radial tool wheel (Q / Tab / tool chip). */
+export function tutorialNoteWheel(t: TutorialSave): boolean {
+  if (!open(t) || t.wheel) return false;
+  t.wheel = true;
   settleTutorial(t);
   return true;
 }
 
 /** Landed a catch with the rod or net. */
 export function tutorialNoteCatch(t: TutorialSave): boolean {
-  if (!open(t) || t.step > 2 || t.caught) return false;
+  if (!open(t) || t.caught) return false;
   t.caught = true;
   settleTutorial(t);
   return true;
 }
 
-/** Earned Teeth/Pearls from a tithe or sale, or donated to the Reliquary. */
-export function tutorialNoteExchange(t: TutorialSave): boolean {
-  if (!open(t) || t.step > 2 || t.exchanged) return false;
-  t.exchanged = true;
-  settleTutorial(t);
-  return true;
-}
-
-/** Skip / Dismiss the guide. The intro hook stays in the Ledger. */
+/** Skip / Dismiss the guide. The intro stays replayable from the Ledger. */
 export function dismissTutorial(t: TutorialSave): void {
   t.skipped = true;
 }
 
-/** Put the guide back to step one (the Ledger action for a dismissed guide). */
+/** Restart the First-Tide arc from beat one (Ledger action). */
 export function restartTutorial(t: TutorialSave): void {
+  t.arc = FIRST_TIDE_ARC;
   t.introSeen = true;
   t.skipped = false;
   t.step = 0;
-  t.fetched = 0;
-  t.satchel = false;
-  t.crafted = false;
-  t.toolUsed = false;
+  t.met = false;
+  t.gear = false;
+  t.foraged = 0;
+  t.earned = false;
+  t.wheel = false;
   t.caught = false;
-  t.exchanged = false;
+}
+
+/** Obediah Marsh's opening speech while First-Tide is active (paginated by the dialogue box). Null once hidden or done. */
+export function firstTideObediahGreeting(st: Pick<SaveState, 'tutorial'>): string | null {
+  const t = st.tutorial;
+  if (!tutorialVisible(t)) return null;
+  if (t.step === 0) return 'Ah, Groundskeeper! Obediah Marsh, broker of leases. Welcome to Drowned Hollow. Your lease is brief. Mostly blank. Settle in, gather a little, and show me a catch.';
+  if (t.step === 1) return 'Now make the place yours. Place your Sunken Lantern or a sapling from the Satchel (I), or tidy up at the Storage chest in your Sanctum.';
+  if (t.step === 2) return 'Good. Pick or harvest two things, then sell them at Wilbur & Whate or tithe them from your Satchel. Every first Teeth counts.';
+  return 'One thing left: open the tool wheel (Q), take Rod or Net, and land a catch. Curator Armitage will want to see it at the Reliquary.';
 }
 
 export interface TutorialCheck {
   label: string;
   done: boolean;
-}
-export interface TutorialHorizon {
-  title: string;
-  text: string;
 }
 export interface TutorialView {
   step: number;
@@ -156,61 +167,50 @@ export interface TutorialView {
   title: string;
   goal: string;
   checks: TutorialCheck[];
-  horizon: TutorialHorizon[];
   actionLabel: string;
 }
 
-/** Everything the HUD plume needs for the current step, or null when the guide is hidden. */
+/** Compact HUD / Ledger view for the active First-Tide beat, or null when hidden, skipped or complete. */
 export function tutorialView(st: Pick<SaveState, 'tutorial'>): TutorialView | null {
   const t = st.tutorial;
   if (!tutorialVisible(t)) return null;
-  const base = { step: Math.min(3, t.step), total: 4, kicker: 'Shoreline Guide', horizon: [] as TutorialHorizon[] };
+  const base = { step: t.step, total: FIRST_TIDE_STEPS, kicker: 'First-Tide', actionLabel: 'Skip' };
   if (t.step === 0) {
     return {
       ...base,
-      title: 'Shore Fetch',
-      goal: 'Gather driftwood, sea glass or whalebone from tide-line wash-ups with Hand, then open your Satchel (I).',
-      checks: [
-        { label: `Wash-ups gathered ${Math.min(FETCH_GOAL, t.fetched)}/${FETCH_GOAL}`, done: t.fetched >= FETCH_GOAL },
-        { label: 'Satchel opened', done: t.satchel },
-      ],
-      actionLabel: 'Skip',
+      title: 'Meet Obediah Marsh',
+      goal: 'Talk to Obediah Marsh at the plaza overlook (E / ACT). Follow the camera.',
+      checks: [{ label: 'Met Obediah Marsh', done: t.met }],
     };
   }
   if (t.step === 1) {
     return {
       ...base,
-      title: 'First Tool Craft',
-      goal: 'Craft a Driftwood Spade or Hatchet at the Workbench (C) — no Devotion needed — then dig a mound or chop a pine.',
-      checks: [
-        { label: 'Starter tool crafted', done: t.crafted },
-        { label: 'One dig or chop done', done: t.toolUsed },
-      ],
-      actionLabel: 'Skip',
+      title: 'Storage & Starter Gear',
+      goal: 'Place your Sunken Lantern or a sapling from the Satchel (I), or open the Storage chest in your Sanctum.',
+      checks: [{ label: 'Gear placed, stowed or stored', done: t.gear }],
     };
   }
   if (t.step === 2) {
     return {
       ...base,
-      title: 'First Catch & Exchange',
-      goal: 'Land a catch with Rod I or Net I, then tithe from the Satchel, sell at Wilbur & Whate, or donate to the Reliquary.',
+      title: 'Gather & Sell',
+      goal: 'Pick up or harvest 2 forage or fruit, then sell them or tithe from the Satchel for your first Teeth.',
       checks: [
-        { label: 'Catch landed', done: t.caught },
-        { label: 'Tithe, sale or donation', done: t.exchanged },
+        { label: `Forage or fruit ${Math.min(FORAGE_GOAL, t.foraged)}/${FORAGE_GOAL}`, done: t.foraged >= FORAGE_GOAL },
+        { label: 'First Teeth earned', done: t.earned },
       ],
-      actionLabel: 'Skip',
     };
   }
   return {
     ...base,
-    title: 'Next Horizons',
-    goal: 'The shore is yours. Follow these threads at your own pace.',
-    checks: [],
-    horizon: [
-      { title: 'Broken Bridge → Area 2', text: 'Repair it for 2 Pearls through Broker Obediah Marsh, then cross.' },
-      { title: 'First Manor milestone', text: `Salt-Timber Cottage: ${fmtT(COSTS.cottage)} Teeth to Obediah opens Study & Kitchen.` },
-      { title: 'Daily errands', text: 'Village Ledger (L): requests, visitors, projects and tide.' },
+    title: 'First Specimen',
+    goal: 'Open the tool wheel (Q), equip Rod or Net, and land a catch. Curator Armitage awaits at the Reliquary.',
+    checks: [
+      { label: 'Tool wheel opened', done: t.wheel },
+      { label: 'Catch landed', done: t.caught },
     ],
-    actionLabel: 'Dismiss',
   };
 }
+
+export const FIRST_TIDE_DONE_TOAST = 'First-Tide complete. Curator Armitage will want to see that catch at the Reliquary.';

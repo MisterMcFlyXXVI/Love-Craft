@@ -71,16 +71,17 @@ import { renderExhibits } from './ui/exhibits';
 import { EXHIBITS, EXHIBIT_BY_ID, exhibitOf, ExhibitId } from './data/museum';
 import { PortraitOverlay } from './ui/portraitCanvas';
 import { itemIconSvg } from './ui/itemIcon';
-import { celestialNight, LESSONS, malakorGreeting, performanceOn, syncWisp, trackOn, FINISH_BY_ID, TRACKS, LESSONS_NAMES } from './data/roster';
+import { celestialNight, LESSONS, malakorGreeting, malakorNag, performanceOn, syncWisp, TITHE_INSTALMENT, trackOn, FINISH_BY_ID, TRACKS, LESSONS_NAMES } from './data/roster';
 import { PIECE_BY_ID, pieceItemId } from './data/rosterItems';
 import { SEA_ALL_IDS } from './data/contentFauna';
 import { barkFor } from './data/banter';
 import { COSTS, fmtT } from './data/economy';
 import { isTreeProp, MAX_TREES, treeCount, treeDaysLeft, treeReady, treeSpeciesOf, treeYield, treeYoung } from './data/orchard';
 import { ARCHIVE_LINES, CELLAR_LINES, doorAt, doorOpen, DOORS, MANOR_FOR_TIER, ROOM_BY_ID, ROOM_SPOTS, roomNear, RoomSpot, roomUnlocked, ROOMS, setFinish } from './data/sanctumRooms';
-import { donationBanner, gatherMote, loadBait, malakorReply, nearMote, openInspectOwned, renderLedgerRoster, renderShop, rosterChoices, setPipTab, setShop, tickPerformance, toggleWear, Ui, visitorGreeting, curatorLineNow, setCuratorLine, forgeryCount } from './ui/rosterUi';
+import { currentShop, donationBanner, gatherMote, loadBait, malakorReply, nearMote, openInspectOwned, renderLedgerRoster, renderShop, rosterChoices, setPipTab, setShop, tickPerformance, toggleWear, Ui, visitorGreeting, curatorLineNow, setCuratorLine, forgeryCount } from './ui/rosterUi';
 import { ARRIVAL_PLAQUES } from './data/arrivalIntro';
-import { defaultTutorial, dismissTutorial, legacyTutorial, restartTutorial, tutorialNoteCatch, tutorialNoteCraft, tutorialNoteExchange, tutorialNotePickup, tutorialNoteSatchel, tutorialNoteToolUse, tutorialView } from './data/tutorial';
+import { defaultTutorial, dismissTutorial, FIRST_TIDE_DONE_TOAST, FIRST_TIDE_STEPS, firstTideObediahGreeting, FORAGE_GOAL, legacyTutorial, restartTutorial, tutorialNoteCatch, tutorialNoteEarned, tutorialNoteForage, tutorialNoteGear, tutorialNoteMeetObediah, tutorialNoteWheel, tutorialView } from './data/tutorial';
+import { paginateSpeech } from './data/dialogue';
 import { renderTutorialPlaque } from './ui/tutorialPlaque';
 import { ALL_PACK_IDS, BLUSHES, cleanName, defaultPassport, EYE_COLORS, EYE_SHAPES, HAIR_COLORS, HAIR_STYLES, legacyPassport, MAX_NAME, monthDays, MONTHS, MOUTHS, NOSES, PACK_LABEL, PASSPORT_PACKS, playerHeadLook, refreshPassportUnlocks, SIGIL_COLORS, SIGILS, SKINS, stagedPassport, tideSign, type PassportChoice } from './data/passport';
 import { createPassportPreview, type PassportPreview } from './render3d/passportPreview';
@@ -138,7 +139,7 @@ root.innerHTML = `
       </div>
     </div>
 
-    <aside class="quest-plaque" id="quest-plaque" aria-live="polite" aria-label="Shoreline guide" style="display:none;"></aside>
+    <aside class="quest-plaque" id="quest-plaque" aria-live="polite" aria-label="First-Tide guide" style="display:none;"></aside>
     <div class="grotto-vignette" id="grotto-vignette"></div>
     <div class="toast-banner" id="toast-banner"></div>
     <div class="save-warning" id="save-warning" role="alert" style="display:none;"></div>
@@ -168,9 +169,12 @@ root.innerHTML = `
         <div class="dialogue-plaque-inner">
           <canvas class="portrait-frame" id="portrait-canvas" width="128" height="128"></canvas>
           <div class="dialogue-body">
-            <div>
+            <div class="dialogue-top">
               <div class="dialogue-speaker" id="dlg-speaker"></div>
-              <div class="dialogue-text" id="dlg-text"></div>
+              <div class="dialogue-speech">
+                <div class="dialogue-text" id="dlg-text"></div>
+                <button type="button" class="dlg-more" id="dlg-more" aria-label="Continue speech" style="display:none;">▾</button>
+              </div>
             </div>
             <div class="dialogue-choices" id="dlg-choices"></div>
           </div>
@@ -402,8 +406,11 @@ let whisperTimer = 12;
 // Active Dialogue state
 let activeDialogueNpcId: string | null = null;
 let dlgFullText = '';
+let dlgPages: string[] = [''];
+let dlgPage = 0;
 let dlgShownChars = 0;
 let dlgCharTimer = 0;
+let malakorMenu: 'root' | 'upgrades' | 'blueprints' = 'root';
 let satchelSelectedId: string | null = null;
 
 // UI element handles
@@ -416,6 +423,8 @@ const saveWarningEl = document.getElementById('save-warning')!;
 const contextPromptEl = document.getElementById('context-prompt')!;
 const fishingHudEl = document.getElementById('fishing-hud')!;
 const dialogueBoxEl = document.getElementById('dialogue-box')!;
+const dlgTextEl = document.getElementById('dlg-text')!;
+const dlgMoreBtn = document.getElementById('dlg-more') as HTMLButtonElement;
 const portraitCanvas = document.getElementById('portrait-canvas') as HTMLCanvasElement;
 const modalBackdrop = document.getElementById('modal-backdrop')!;
 const modalTitle = document.getElementById('modal-title')!;
@@ -528,7 +537,7 @@ setSaveWriteErrorHandler((message) => {
 if (saveWriteError) showSaveWarning(saveWriteError);
 showSaveResetNotice();
 
-// ---- Pass 20: diegetic Arrival Intro + Shoreline Guide --------------------------------------------
+// ---- Pass 20/22: diegetic Arrival Intro + First-Tide guide ------------------------------------------
 function paintArrivalIntro(): void {
   const p = ARRIVAL_PLAQUES[introIndex] ?? ARRIVAL_PLAQUES[0];
   introKickerEl.textContent = p.kicker;
@@ -560,7 +569,7 @@ function finishArrivalIntro(): void {
     saveState(state);
     // Pass 21: the Arrival Passport creator opens right after the intro plaques on a new game.
     if (!state.passport.creatorSeen) openPassport('arrival');
-    else showToast(`Welcome to Drowned Hollow, ${state.passport.name}.`);
+    else showToast(`Welcome ashore, ${state.passport.name}.`);
   }
   updateTutorialHud();
   checkTouchMode();
@@ -582,18 +591,39 @@ questPlaqueEl.addEventListener('click', (e) => {
   dismissTutorial(state.tutorial);
   saveState(state);
   updateTutorialHud();
-  showToast('Shoreline guide dismissed. Replay the intro any time from the Ledger (L).');
+  showToast('First-Tide skipped. Restart it any time from the Ledger (L).');
 });
-/** Record an onboarding milestone, save it, and announce the new step once. */
+/** Record a First-Tide milestone, save it, and announce the new beat once. */
 function tutorialNote(mut: (t: TutorialSave) => boolean): void {
   const before = state.tutorial.step;
   if (!mut(state.tutorial)) return;
   saveState(state);
-  if (state.tutorial.step !== before && state.tutorial.step <= 3) {
-    const v = tutorialView(state);
-    if (v) showToast(`Shoreline Errands: ${v.title}.`);
+  if (state.tutorial.step !== before) {
+    if (state.tutorial.step >= FIRST_TIDE_STEPS) {
+      showToast(FIRST_TIDE_DONE_TOAST);
+      if (started) soundEngine.playSfx('fanfare');
+    } else {
+      const v = tutorialView(state);
+      if (v) showToast(`First-Tide: ${v.title}.`);
+    }
   }
   updateTutorialHud();
+}
+/** Direction (screen-clockwise degrees from up) and distance to Obediah's live post for the meet cue. */
+function firstTideCuePoint(): { x: number; z: number } | null {
+  if (!started || state.location !== 'peninsula') return null;
+  const v = tutorialView(state);
+  if (!v || v.step !== 0) return null;
+  const def = findNpc('malakor');
+  if (!def) return null;
+  const sp = npcSpot(def);
+  return { x: sp.x, z: sp.z };
+}
+function firstTideCue(): { deg: number; dist: number; label: string } | null {
+  const pt = firstTideCuePoint();
+  if (!pt) return null;
+  const dx = pt.x - state.playerX, dz = pt.z - state.playerY;
+  return { deg: Math.round((Math.atan2(dx, -dz) * 180) / Math.PI), dist: Math.hypot(dx, dz), label: 'Obediah Marsh' };
 }
 function updateTutorialHud(): void {
   if (!started || introActive || passportActive || activeModal || activeDialogueNpcId || (fishing.active && fishing.phase === 'result')) {
@@ -601,7 +631,7 @@ function updateTutorialHud(): void {
     questPlaqueEl.dataset.sig = '';
     return;
   }
-  renderTutorialPlaque(questPlaqueEl, state);
+  renderTutorialPlaque(questPlaqueEl, state, firstTideCue());
 }
 
 // ---- Pass 21: ACNH-style Arrival Passport creator + Sanctum Mirror ------------------------------
@@ -732,7 +762,7 @@ function closePassport(apply: boolean): void {
     refreshPassportUnlocks(state.passport, state, state.devotion);
     applyPassportLook();
     saveState(state);
-    showToast(`Welcome to Drowned Hollow, ${state.passport.name}.`);
+    showToast(`Welcome ashore, ${state.passport.name}. First-Tide: meet Obediah Marsh at the plaza overlook.`);
   } else if (apply && draft) {
     state.passport = { ...draft, name: cleanName(draft.name), creatorSeen: true };
     refreshPassportUnlocks(state.passport, state, state.devotion);
@@ -911,7 +941,7 @@ function beginGame(reset: boolean, opts: { skipIntro?: boolean } = {}): void {
   } else if (!opts.skipIntro && !state.passport.creatorSeen) {
     openPassport('arrival'); // quit during the passport: Continue opens it again, progress kept
   } else {
-    showToast(`Welcome to Drowned Hollow, ${state.passport.name}.`);
+    showToast(`Welcome ashore, ${state.passport.name}.`);
   }
   if (resumeRep) welcomeBack(resumeRep);
   world?.snapWeather();
@@ -959,10 +989,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (activeModal || activeDialogueNpcId) {
-    if ((k === 'e' || k === ' ') && activeDialogueNpcId && dlgShownChars < dlgFullText.length) {
-      dlgShownChars = dlgFullText.length;
-      renderDialogueText();
-    }
+    if ((k === 'e' || k === ' ') && activeDialogueNpcId) { e.preventDefault(); advanceDialogue(); }
     return;
   }
 
@@ -1108,7 +1135,7 @@ document.getElementById('btn-mute')!.addEventListener('click', () => {
 });
 document.getElementById('btn-season')!.addEventListener('click', () => advanceSeason());
 document.getElementById('btn-save')!.addEventListener('click', () => {
-  if (saveState(state)) showToast('Vigil saved to localStorage.');
+  if (saveState(state)) showToast('Saved.');
 });
 document.getElementById('btn-modal-close')!.addEventListener('click', closeModal);
 document.getElementById('btn-rotate-prop')!.addEventListener('click', () => {
@@ -1158,7 +1185,8 @@ function initToolWheel(): void {
   toolWheel = createToolWheel(host, hudBottom, {
     items: wheelItems,
     active: () => state.activeTool,
-    select: (id) => { if (id === 'pole' || id === 'ladder') showToast(id === 'pole' ? 'Vaulting Pole (carried): walk to a river crossing marked by teal pennants, face the water and press E / ACT.' : 'Portable Ladder (carried): face a cliff with brass brackets and press E / ACT to climb.'); else selectTool(id as ToolId); },
+    select: (id) => { if (id === 'pole' || id === 'ladder') showToast(id === 'pole' ? 'Vaulting Pole: face a teal-pennant crossing and press E / ACT.' : 'Portable Ladder: face brass brackets and press E / ACT to climb.'); else selectTool(id as ToolId); },
+    onOpen: () => tutorialNote((t) => tutorialNoteWheel(t)),
   });
 }
 
@@ -1246,6 +1274,7 @@ function placePropAt(tx: number, ty: number): void {
     cancelPlacement();
   }
   saveState(state);
+  tutorialNote((t) => tutorialNoteGear(t));
 }
 
 function performContextAction(): void {
@@ -1436,7 +1465,7 @@ function performContextAction(): void {
       state.dread = Math.min(100, state.dread + 8);
       state.sanity = Math.max(0, state.sanity - 5);
     }
-    tutorialNote((t) => tutorialNotePickup(t, picked.itemId));
+    tutorialNote((t) => tutorialNoteForage(t, 1));
     saveState(state);
     return;
   }
@@ -1579,7 +1608,6 @@ function useNode(n: WorldNode): void {
     soundEngine.playSfx('pickup');
     loot([...tally.entries()], 'Dug up');
     if ((n.depth ?? 0) === 2) { state.dread = Math.min(100, state.dread + 2); state.sanity = Math.max(0, state.sanity - 1.5); }
-    tutorialNote((t) => tutorialNoteToolUse(t, 'dig'));
     return;
   }
   const need = AXE_SWINGS[tier];
@@ -1592,7 +1620,6 @@ function useNode(n: WorldNode): void {
   world?.burst(n.kind === 'tree' ? 'chip' : 'leaf', cx, gy + 0.5, cz, 18, 1.4);
   if (n.kind === 'tree') {
     loot(rollChop(tier, Math.random, n.hard), n.hard ? 'Hardwood!' : 'Timber!');
-    tutorialNote((t) => tutorialNoteToolUse(t, 'chop'));
     if (n.hard && !state.blueprints.includes('ladder')) {
       state.blueprints.push('ladder');
       showToast('Hardwood this strong could bear a ladder. Learned: Ladder Plans (4 Hardwood + 1 Whalebone at the Workbench).');
@@ -1757,8 +1784,9 @@ function harvestTree(pr: PlacedProp): void {
   addItem(state, sp.fruit, n);
   pr.harvestDay = state.day;
   soundEngine.playSfx('pickup');
-  showToast(`Picked ${n} ${sp.fruitName}${n > 1 ? 's' : ''} (${fmtT(ITEMS[sp.fruit].valueTeeth)}T each). Back in ${3} days.`);
+  showToast(`Picked ${n} ${sp.fruitName}${n > 1 ? 's' : ''} (${fmtT(ITEMS[sp.fruit].valueTeeth)}T each). Back in 3 days.`);
   saveState(state);
+  tutorialNote((t) => tutorialNoteForage(t, n));
 }
 
 /** Pick a placed prop (default: the nearby one) back up into the satchel. */
@@ -1774,6 +1802,7 @@ function stashProp(target?: PlacedProp | null): void {
   soundEngine.playSfx('place');
   showToast(`Stashed ${ITEMS[pr.itemId].name} back in your satchel.`);
   saveState(state);
+  tutorialNote((t) => tutorialNoteGear(t));
 }
 
 function sitOn(pr: PlacedProp): void {
@@ -1890,7 +1919,7 @@ function useRoomSpot(sp: RoomSpot): void {
   const pick = <T,>(a: T[]): T => a[(state.day + state.sanctum.visited.length) % a.length];
   soundEngine.unlock();
   if (sp.id === 'bed') { restInSanctum(); return; }
-  if (sp.id === 'chest') { setShop('storage'); openModal('shop'); return; }
+  if (sp.id === 'chest') { setShop('storage'); openModal('shop'); tutorialNote((t) => tutorialNoteGear(t)); return; }
   if (sp.id === 'lectern') {
     if (done) { showToast('The page you read today has already closed itself.'); return; }
     state.sanctum.daily.study = state.day;
@@ -2059,7 +2088,8 @@ function openDialogue(npcId: string, override?: string): void {
   activeDialogueNpcId = npcId;
   const prof = PROFILES[npcId];
 
-  if (override) dlgFullText = override;
+  let speech = override ?? '';
+  if (override) speech = override;
   else if (!prof) {
     const vd = VISITOR_BY_ID[npcId];
     const greet = visitorGreeting(npcId, state);
@@ -2067,28 +2097,33 @@ function openDialogue(npcId: string, override?: string): void {
       ? (progressOf(state, 'marrow').step < MARROW_STEPS.length ? `${MARROW_STEPS[progressOf(state, 'marrow').step].title}: ${MARROW_STEPS[progressOf(state, 'marrow').step].ask}` : def.wantText)
       : def.wantText);
     const react = vd ? visitorReaction(npcId, currentWeather().kind, currentTide().level) : null;
-    dlgFullText = base + (react ? ` ${react.line}` : '');
+    speech = base + (react ? ` ${react.line}` : '');
   } else {
     let t = greetingFor(state, npcId);
-    if (npcId === 'mordecai') t = `The Reliquary holds ${state.donations.length} preserved specimens. ${t}${forgeryCount(state) ? ' (I can smell varnish on you. Show me what Pickman sold you.)' : ''}`;
-    if (npcId === 'malakor') t = malakorGreeting(state);
-    if (npcId === 'vespera' && celestialNight(state.day, state.minuteOfDay) >= 0) t += ' The stars are aligned tonight. Ask, if you dare.';
+    if (npcId === 'mordecai') t = `The Reliquary holds ${state.donations.length}. ${t}${forgeryCount(state) ? ' (Show me any Pickman piece.)' : ''}`;
+    if (npcId === 'malakor') t = firstTideObediahGreeting(state) ?? malakorGreeting(state);
+    if (npcId === 'vespera' && celestialNight(state.day, state.minuteOfDay) >= 0) t += ' The stars are aligned tonight.';
     if (npcId === 'gideon' && performanceOn(state.minuteOfDay)) t = `Tonight's set is "${trackOn(state.day).name}"! ${t}`;
     {
-      // weather / tide small talk: stable for a given villager and weather block so it does not flicker between visits
+      // weather / tide small talk: stable for a villager and weather block; Obediah skips it to keep his speech sharp
+      if (npcId !== 'malakor') {
       const wxi = currentWeather();
       const pick = (npcId.length * 7 + state.day * 3 + Math.floor(state.minuteOfDay / 360)) % 3;
       if (pick === 0) t += ` "${weatherRemark(prof.archetype, wxi.kind)}"`;
       else if (pick === 1 && state.location === 'peninsula') t += ` ${tideRemark(currentTide().level)}`;
-    }
-    const er = errandFor(state, npcId, (id) => ITEMS[id].name);
+      const er = errandFor(state, npcId, (id) => ITEMS[id].name);
     if (!rt.fulfilledToday) t += ` ${def.wantText}`;
     if (er && state.errandDone[npcId] !== state.day) t += ` Request: ${er.text}`;
-    dlgFullText = t;
+      }
+    }
+    speech = t;
   }
 
-  dlgShownChars = 0;
-  dlgCharTimer = 0;
+  setDialogueSpeech(speech);
+  if (npcId === 'malakor') {
+    malakorMenu = 'root';
+    tutorialNote((t) => tutorialNoteMeetObediah(t));
+  }
   const meta = prof ? ` · ${ARCHETYPE_LABEL[prof.archetype].split(' / ')[0]} · ${MOOD_LABEL[moodOf(state, npcId)]}` : ` · ${(def as typeof VISITORS[number]).role}`;
   document.getElementById('dlg-speaker')!.innerHTML = `${def.name} — ${def.title}<span class="dlg-meta">${meta}</span>`;
   dialogueBoxEl.style.display = 'flex';
@@ -2249,11 +2284,20 @@ function renderLedger(): void {
     const c = card(body, done ? 'ready' : lock ? 'locked' : '');
     if (!done && !lock && st) btn(c, 'Contribute', () => contributeProject(pj.id), true, st.need.some(([it, q]) => (state.inventory[it] ?? 0) < q) || state.teeth < (st.teeth ?? 0));
   }
+  h('First-Tide');
+  {
+    const v = tutorialView(state);
+    const t = state.tutorial;
+    const status = v ? `Step ${v.step + 1}/${FIRST_TIDE_STEPS} · ${v.title}` : t.step >= FIRST_TIDE_STEPS ? 'Complete' : 'Skipped';
+    const copy = v ? v.goal : t.step >= FIRST_TIDE_STEPS ? 'You met Obediah, settled in, sold your first haul and landed a first specimen.' : 'Guide hidden. Restart the first beats any time.';
+    const fc = card(`<div><strong>First-Tide</strong> <span class="dim">— ${status}</span><div class="dim">${copy}</div></div>`);
+    if (v) btn(fc, 'Skip First-Tide', () => { dismissTutorial(state.tutorial); saveState(state); renderLedger(); updateTutorialHud(); }, false);
+    else btn(fc, 'Restart First-Tide', () => { restartTutorial(state.tutorial); saveState(state); renderLedger(); updateTutorialHud(); }, false);
+  }
   h('Groundskeeper\'s Journal');
   {
-    const jc = card(`<div><strong>Arrival at Drowned Hollow</strong><span class="dim"> — washed ashore with a lantern and a ledger.</span><div class="dim">Replay the opening plaques, or restart the shoreline guide if you dismissed it.</div></div>`);
+    const jc = card(`<div><strong>Arrival at Drowned Hollow</strong><span class="dim"> — a lantern, a ledger, a lease.</span></div>`);
     btn(jc, 'Replay Intro', () => { closeModal(); showArrivalIntro(0, true); }, false);
-    if (state.tutorial.skipped) btn(jc, 'Restart Shoreline Guide', () => { restartTutorial(state.tutorial); saveState(state); renderLedger(); updateTutorialHud(); }, false);
   }
   renderLedgerRoster(modalContent, state);
   modalContent.scrollTop = keep;
@@ -2327,8 +2371,45 @@ function twinVoice(text: string, idx: number): number {
 }
 
 function renderDialogueText(): void {
-  document.getElementById('dlg-text')!.textContent = dlgFullText.slice(0, dlgShownChars);
+  dlgTextEl.textContent = dlgFullText.slice(0, dlgShownChars);
+  const more = dlgPage < dlgPages.length - 1;
+  dlgMoreBtn.style.display = more ? 'inline-grid' : 'none';
+  if (!more) dlgTextEl.scrollTop = 0;
 }
+/** Load a fresh speech: paginate it and start the typewriter on page one. */
+function setDialogueSpeech(text: string): void {
+  dlgPages = paginateSpeech(text);
+  dlgPage = 0;
+  dlgFullText = dlgPages[0] ?? '';
+  dlgShownChars = 0;
+  dlgCharTimer = 0;
+  dlgTextEl.scrollTop = 0;
+  renderDialogueText();
+}
+/** E / Space / tap on the plaque: finish the typewriter, then turn to the next speech page. */
+function advanceDialogue(): void {
+  if (!activeDialogueNpcId) return;
+  if (dlgShownChars < dlgFullText.length) {
+    dlgShownChars = dlgFullText.length;
+    renderDialogueText();
+    return;
+  }
+  if (dlgPage < dlgPages.length - 1) {
+    dlgPage += 1;
+    dlgFullText = dlgPages[dlgPage] ?? '';
+    dlgShownChars = 0;
+    dlgCharTimer = 0;
+    dlgTextEl.scrollTop = 0;
+    renderDialogueText();
+  }
+}
+dlgMoreBtn.addEventListener('click', (e) => { e.stopPropagation(); advanceDialogue(); });
+dialogueBoxEl.addEventListener('click', (e) => {
+  if (!activeDialogueNpcId) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('button')) return;
+  advanceDialogue();
+});
 
 function renderDialogueChoices(npcId: string): void {
   const def = findNpc(npcId)!;
@@ -2336,15 +2417,20 @@ function renderDialogueChoices(npcId: string): void {
   const container = document.getElementById('dlg-choices')!;
   container.innerHTML = '';
 
-  const mkBtn = (label: string, onClick: () => void, primary = false) => {
+  const mkBtn = (label: string, onClick: () => void, primary = false, disabled = false) => {
     const b = document.createElement('button');
     b.className = `eldritch-btn${primary ? ' primary' : ''}`;
     b.textContent = label;
+    b.disabled = disabled;
     b.addEventListener('click', onClick);
     container.appendChild(b);
+    return b;
   };
 
   if (!rt) { visitorChoices(npcId, mkBtn); mkBtn('Leave', closeDialogue); return; }
+
+  // Pass 22: Obediah Marsh's tiered ACNH-style menu (root + submenus with ← Back).
+  if (npcId === 'malakor') { renderMalakorChoices(mkBtn); return; }
 
   {
     const er = errandFor(state, npcId, (id) => ITEMS[id].name);
@@ -2384,40 +2470,7 @@ function renderDialogueChoices(npcId: string): void {
     }, true);
   }
 
-  if (npcId === 'malakor') {
-    mkBtn('Open the Village Ledger', () => { closeDialogue(); openModal('ledger'); });
-    const manorCost = state.manorTier === 0 ? COSTS.cottage : state.manorTier === 1 ? COSTS.manor : 0;
-    if (state.manorTier < 2) {
-      mkBtn(`${state.manorTier === 0 ? 'Salt-Timber Cottage' : 'Gothic Manor'} (${fmtT(manorCost)} Teeth)`, () => {
-        if (state.teeth < manorCost) {
-          showToast(`Need ${fmtT(manorCost)} Teeth.`);
-          return;
-        }
-        state.teeth -= manorCost;
-        state.manorTier = (state.manorTier + 1) as 1 | 2;
-        state.devotion += 18;
-        flashIntensity = 0.7;
-        soundEngine.playSfx('sigil');
-        showToast(state.manorTier === 1 ? 'Sanctum upgraded to Salt-Timber Cottage!' : 'Sanctum expanded to Gothic Manor!');
-        saveState(state);
-        openDialogue(npcId, malakorReply(state));
-      }, true);
-    }
-    if (!state.bridgeUnlocked) {
-      mkBtn('Repair the Broken Bridge to Area 2 (2 Pearls)', () => {
-        if (state.pearls < 2) {
-          showToast('Need 2 Pearls.');
-          return;
-        }
-        state.pearls -= 2;
-        state.bridgeUnlocked = true;
-        soundEngine.playSfx('craft');
-        showToast('The Broken Bridge is repaired! Area 2 lies open across the river.');
-        saveState(state);
-        openDialogue(npcId, malakorReply(state));
-      });
-    }
-  } else if (npcId !== 'mordecai') {
+  if (npcId !== 'mordecai') {
     const chores: Array<[ChoreType, string]> = [
       ['forage', 'Assign: Forage'],
       ['fish', 'Assign: Fish'],
@@ -2434,7 +2487,7 @@ function renderDialogueChoices(npcId: string): void {
     }
   }
 
-  if (npcId === 'mordecai' || npcId === 'malakor' || npcId === 'vespera' || npcId === 'gideon') rosterChoices(npcId, mkBtn, rosterUi);
+  if (npcId === 'mordecai' || npcId === 'vespera' || npcId === 'gideon') rosterChoices(npcId, mkBtn, rosterUi);
   for (const bp of BLUEPRINTS.filter((b) => b.npc === npcId && !state.blueprints.includes(b.id))) {
     const cost = [bp.teeth ? `${fmtT(bp.teeth)} Teeth` : '', ...(bp.items ?? []).map(([id, q]) => `${q} ${ITEMS[id].name}`)].filter(Boolean).join(' + ');
     mkBtn(`Buy ${bp.name} (${cost})`, () => {
@@ -2454,21 +2507,90 @@ function renderDialogueChoices(npcId: string): void {
   mkBtn('Leave', closeDialogue);
 }
 
+/** Obediah's tiered choices: Talk / Ledger, Upgrades & Land, Blueprints, Give a Gift..., Leave (with ← Back). */
+function renderMalakorChoices(mkBtn: (label: string, onClick: () => void, primary?: boolean, disabled?: boolean) => HTMLButtonElement): void {
+  const go = (menu: 'root' | 'upgrades' | 'blueprints'): void => { malakorMenu = menu; renderDialogueChoices('malakor'); };
+  const back = (): void => { mkBtn('← Back', () => go('root'), false); };
+  if (malakorMenu === 'upgrades') {
+    const t = TITHE_INSTALMENT;
+    mkBtn(`Pay Tithe Instalment (${fmtT(t.teeth)} Teeth)`, () => {
+      if (state.teeth < t.teeth) { openDialogue('malakor', `Come back with ${fmtT(t.teeth)} Teeth. I can wait. I have the rest of your life.`); return; }
+      state.teeth -= t.teeth; state.devotion += t.devotion; state.sanity = Math.min(100, state.sanity + t.sanity); state.roster.instalments += 1;
+      soundEngine.playSfx('sigil'); saveState(state);
+      openDialogue('malakor', `Instalment ${state.roster.instalments} logged. Your debt is tidier. ${malakorNag(state)}`);
+    }, true);
+    if (state.manorTier < 2) {
+      const manorCost = state.manorTier === 0 ? COSTS.cottage : COSTS.manor;
+      mkBtn(`${state.manorTier === 0 ? 'Salt-Timber Cottage' : 'Gothic Manor'} (${fmtT(manorCost)} Teeth)`, () => {
+        if (state.teeth < manorCost) { showToast(`Need ${fmtT(manorCost)} Teeth.`); return; }
+        state.teeth -= manorCost;
+        state.manorTier = (state.manorTier + 1) as 1 | 2;
+        state.devotion += 18;
+        flashIntensity = 0.7;
+        soundEngine.playSfx('sigil');
+        showToast(state.manorTier === 1 ? 'Sanctum upgraded: Salt-Timber Cottage!' : 'Sanctum expanded: Gothic Manor!');
+        saveState(state);
+        openDialogue('malakor', malakorReply(state));
+      });
+    }
+    if (!state.bridgeUnlocked) {
+      mkBtn('Repair Broken Bridge (2 Pearls)', () => {
+        if (state.pearls < 2) { showToast('Need 2 Pearls.'); return; }
+        state.pearls -= 2;
+        state.bridgeUnlocked = true;
+        soundEngine.playSfx('craft');
+        showToast('Broken Bridge repaired. Area 2 is open.');
+        saveState(state);
+        openDialogue('malakor', malakorReply(state));
+      });
+    }
+    back();
+    return;
+  }
+  if (malakorMenu === 'blueprints') {
+    const bps = BLUEPRINTS.filter((b) => b.npc === 'malakor' && !state.blueprints.includes(b.id));
+    if (!bps.length) mkBtn('All my blueprints are learned.', () => {}, false, true);
+    for (const bp of bps) {
+      const cost = [bp.teeth ? `${fmtT(bp.teeth)} Teeth` : '', ...(bp.items ?? []).map(([id, q]) => `${q} ${ITEMS[id].name}`)].filter(Boolean).join(' + ');
+      mkBtn(`Buy ${bp.name} (${cost})`, () => {
+        if ((bp.manorReq ?? 0) > state.manorTier) { showToast(`Needs the ${MANOR_NAMES[bp.manorReq!]} first.`); return; }
+        if (bp.teeth && state.teeth < bp.teeth) { showToast(`Need ${fmtT(bp.teeth)} Teeth.`); return; }
+        if ((bp.items ?? []).some(([id, q]) => (state.inventory[id] ?? 0) < q)) { showToast(`Need ${cost}.`); return; }
+        if (bp.teeth) state.teeth -= bp.teeth;
+        for (const [id, q] of bp.items ?? []) removeItem(state, id, q);
+        state.blueprints.push(bp.id);
+        soundEngine.playSfx('craft');
+        showToast(`${bp.name} learned. Craft it at the Workbench.`);
+        saveState(state);
+        openDialogue('malakor', `${bp.name} is yours. Try not to lose it. ${malakorNag(state)}`);
+      }, true);
+    }
+    back();
+    return;
+  }
+  mkBtn('Talk / Ledger', () => { closeDialogue(); openModal('ledger'); }, true);
+  mkBtn('Upgrades & Land ▸', () => go('upgrades'));
+  mkBtn('Blueprints ▸', () => go('blueprints'));
+  mkBtn('Give a Gift...', () => { giftTarget = 'malakor'; closeDialogue(); openModal('gift'); }, false, state.giftDay.malakor === state.day);
+  mkBtn('Leave', closeDialogue);
+}
+
 function closeDialogue(): void {
   activeDialogueNpcId = null;
   dialogueBoxEl.style.display = 'none';
+  dlgMoreBtn.style.display = 'none';
+  malakorMenu = 'root';
 }
 
 function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 'shop'): void {
   if (introActive || passportActive) return;
   activeModal = kind;
-  if (kind === 'inventory') tutorialNote((t) => tutorialNoteSatchel(t));
   const panel = modalBackdrop.querySelector('.modal-panel') as HTMLElement | null;
   if (panel) { panel.dataset.modal = kind; panel.classList.remove('storage-panel'); }
   modalBackdrop.style.display = 'flex';
   modalContent.innerHTML = '';
   if (kind === 'ledger') { renderLedger(); return; }
-  if (kind === 'shop') { renderShop(modalContent, modalTitle, rosterUi); return; }
+  if (kind === 'shop') { if (currentShop() === 'storage') tutorialNote((t) => tutorialNoteGear(t)); renderShop(modalContent, modalTitle, rosterUi); return; }
   if (kind === 'gift') { renderGiftPicker(); return; }
 
   if (kind === 'inventory') {
@@ -2573,7 +2695,7 @@ function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 
             state.teeth += def.valueTeeth;
             state.pearls += def.valuePearls;
             soundEngine.playSfx('pickup');
-            tutorialNote((t) => tutorialNoteExchange(t));
+            tutorialNote((t) => tutorialNoteEarned(t));
             saveState(state);
             openModal('inventory');
           }
@@ -2747,7 +2869,6 @@ function craftCard(r: RecipeDef): HTMLDivElement {
       showToast(`Crafted ${r.name}!`);
       const crafted = ITEMS[r.resultId];
       if (crafted?.rodTier !== undefined && crafted.rodTier > state.rodTier) equipRod(crafted.rodTier);
-      tutorialNote((t) => tutorialNoteCraft(t, r.resultId));
       saveState(state);
       renderCraft();
     });
@@ -2795,7 +2916,6 @@ function renderMuseum(): void {
     state.donations.push(id);
     state.devotion += 10;
     state.pearls += 1;
-    tutorialNote((t) => tutorialNoteExchange(t));
     const ban = donationBanner(id);
     setCuratorLine(`${ban.rattled ? '😰' : '📚'} ${ban.line}`);
     if (!quiet) {
@@ -3324,6 +3444,7 @@ function tick(now: number): void {
       traverse: trav ? { kind: trav.plan.kind, p: Math.min(1, trav.t / trav.plan.dur), spot: trav.plan.spot } : null,
       toolTiers: ownedToolTiers(),
       barks,
+      cue: firstTideCuePoint(),
     };
     world.render(rc, vw, vh);
     if (started && (hazeTick += 1) % 6 === 0) { shellEl.style.setProperty('--sky', world.skyHex); shellEl.style.setProperty('--haze', String(world.skyHaze)); shellEl.style.setProperty('--dread', String(state.dread / 100)); }
@@ -3478,7 +3599,6 @@ requestAnimationFrame(tick);
     if (q.has('shop')) { const id = String(q.get('shop')); setShop(id, null); openModal('shop'); }
     if (q.has('inspect')) { const [pid, fk] = String(q.get('inspect')).split(':'); const iid = pieceItemId(pid, fk === 'fake'); if (ITEMS[iid]) { addItem(state, iid, 1); openInspectOwned(iid, rosterUi); openModal('shop'); } }
     if (q.has('ledger')) openModal('ledger');
-    if (q.has('talk')) { const id = String(q.get('talk')); const d = findNpc(id); if (d) { if (VISITOR_BY_ID[id]) { state.playerX = visitorSpotFor(VISITOR_BY_ID[id], state).x; state.playerY = visitorSpotFor(VISITOR_BY_ID[id], state).z + 1.2; } openDialogue(id); } }
     {
       // &trav=vault|ladder[&travp=0..1][&travat=N|crossingId][&travrev=1]: stage a traversal pose. Vault defaults to Area 4 -> Area 3
       // over the Main River; ladder N indexes LADDER_SPOTS (0 Mid-Ledge, 1 Area 5, 2 Summit, 3 Area 5 east, 4 the 2 ht Pond); travrev=1 goes the other way (down / back)
@@ -3519,12 +3639,21 @@ requestAnimationFrame(tick);
         const n = Math.max(0, Math.min(3, Number(tv) || 0));
         state.tutorial = {
           ...defaultTutorial(), introSeen: true, step: n,
-          fetched: n >= 1 ? 3 : 0, satchel: n >= 1,
-          crafted: n >= 2, toolUsed: n >= 2, caught: n >= 3, exchanged: n >= 3,
+          met: n >= 1, gear: n >= 2, foraged: n >= 3 ? FORAGE_GOAL : 0, earned: n >= 3,
         };
+      }
+      if (q.has('ftwheel')) {
+        // First-Tide First Specimen beat staged with the wheel opened and the catch still pending.
+        state.tutorial = { ...defaultTutorial(), introSeen: true, step: 3, met: true, gear: true, foraged: FORAGE_GOAL, earned: true, wheel: true, caught: false };
+      }
+      if (q.has('ftcatch')) {
+        // First-Tide catch/handoff beat: result card up, final beat cleared, completion toast on screen.
+        state.tutorial = { ...defaultTutorial(), introSeen: true, step: FIRST_TIDE_STEPS, met: true, gear: true, foraged: FORAGE_GOAL, earned: true, wheel: true, caught: true };
+        showToast(FIRST_TIDE_DONE_TOAST);
       }
       updateTutorialHud();
     }
+    if (q.has('talk')) { const id = String(q.get('talk')); const d = findNpc(id); if (d) { if (VISITOR_BY_ID[id]) { state.playerX = visitorSpotFor(VISITOR_BY_ID[id], state).x; state.playerY = visitorSpotFor(VISITOR_BY_ID[id], state).z + 1.2; } openDialogue(id); } }
     // Pass 21 debug hooks: &plook=wave|hood|crest stages a full custom look; &packs=all unlocks every pack;
     // &passport=1 opens the creator (arrival mode); &passport=mirror stands the player at the Sanctum mirror so E reopens it.
     if (q.has('plook')) { state.passport = stagedPassport(String(q.get('plook'))); applyPassportLook(); }

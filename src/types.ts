@@ -223,19 +223,26 @@ export interface FishingState {
 }
 
 export interface TutorialSave {
+  /** Which onboarding arc this block describes; older v13 blocks (no arc) normalize to the hidden legacy state. */
+  arc: 'first-tide';
   /** The Arrival Intro has been finished or skipped (legacy saves default to true). */
   introSeen: boolean;
-  /** The player dismissed the Shoreline Guide; it stays hidden until restarted from the Ledger. */
+  /** The player skipped the First-Tide guide; it stays hidden until restarted from the Ledger. */
   skipped: boolean;
-  /** 0 Shore Fetch, 1 First Tool Craft, 2 First Catch & Exchange, 3 Next Horizons (dismissible). */
+  /** 0 Meet Obediah, 1 Storage & Starter Gear, 2 Gather & Sell, 3 First Specimen, 4 complete. */
   step: number;
-  /** Tide-line wash-ups of starter materials gathered (driftwood, sea glass or whalebone), 0..3. */
-  fetched: number;
-  satchel: boolean;
-  crafted: boolean;
-  toolUsed: boolean;
+  /** Spoke to Obediah Marsh at his post. */
+  met: boolean;
+  /** Placed or stowed starter gear, or opened the Sanctum Storage chest. */
+  gear: boolean;
+  /** Forage or fruit picked/harvested, 0..2. */
+  foraged: number;
+  /** Earned the first Teeth from a sale or tithe. */
+  earned: boolean;
+  /** Opened the radial tool wheel. */
+  wheel: boolean;
+  /** Landed a first rod or net catch. */
   caught: boolean;
-  exchanged: boolean;
 }
 
 /** Pass 21: ACNH-style Arrival Passport. Save stays v13; a missing block normalizes to the hidden legacy look. */
@@ -318,7 +325,7 @@ export interface SaveState {
   unlocks: import('./data/unlocks').UnlockSave;
   /** v8: real-time clock anchor (see state/clock.ts). */
   clock: ClockSave;
-  /** Arrival Intro + guided Shoreline & Workbench onboarding questline (save stays v13; older v13 saves default to hidden). */
+  /** Pass 22 First-Tide onboarding arc after the Arrival Passport (save stays v13; older v13 saves default to hidden). */
   tutorial: TutorialSave;
   /** Pass 21: Arrival Passport identity, look and unlockable packs (save stays v13; older v13 saves default to the legacy look). */
   passport: PassportSave;

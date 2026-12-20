@@ -606,7 +606,7 @@ try {
       await captureShot(page, errors, `ui-catch-card-${vp.label}-${vp.width}x${vp.height}.png`, 'ui-catch-card', extraIssues);
       await ctx.close();
     }
-    // Pass 20 onboarding gate: Arrival Intro plaque, active Shoreline Guide step cue, and post-tutorial HUD clearance
+    // Pass 20/22 onboarding gate: Arrival Intro plaque, active First-Tide step cue, and post-tutorial HUD clearance
     // at both viewports across every Dread level (0, 50, 100).
     {
       const gateDreads = dreads.filter((d) => d !== null);
@@ -710,7 +710,7 @@ try {
             await ctx.close();
           }
 
-          // B. Active Shoreline Guide step cue: readable plaque clear of the HUD, controls and capture card; Skip hides it.
+          // B. Active First-Tide step cue: readable plaque clear of the HUD, controls and capture card; Skip hides it.
           {
             const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
             const page = await ctx.newPage();
@@ -739,16 +739,18 @@ try {
                   rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
                   titleFont: title ? getComputedStyle(title).fontFamily : '', goalFont: goal ? getComputedStyle(goal).fontFamily : '',
                   goalSize: goal ? parseFloat(getComputedStyle(goal).fontSize) : 0,
+                  cue: el.querySelector('.quest-cue')?.textContent?.trim() ?? '',
                 };
               });
               const pill = await rectOf(page, '.hud-top .hud-pill');
               const actions = await rectOf(page, '.hud-actions');
               const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom'), sprintBtn = await rectOf(page, '.touch-sprint-btn');
-              if (!/Shore Fetch/.test(info.title)) tutIssues.push(`tutorial title unexpected: ${JSON.stringify(info.title)}`);
+              if (!/Meet Obediah Marsh/.test(info.title)) tutIssues.push(`tutorial title unexpected: ${JSON.stringify(info.title)}`);
               if (!/1 \/ 4/.test(info.step)) tutIssues.push(`tutorial step counter unexpected: ${JSON.stringify(info.step)}`);
-              if (!/Shoreline Guide/.test(info.kicker)) tutIssues.push(`tutorial kicker unexpected: ${JSON.stringify(info.kicker)}`);
-              if (info.goal.length < 50) tutIssues.push('tutorial goal is missing');
-              if (info.checks !== 2 || !/0\/3/.test(info.checkText) || !/Satchel/.test(info.checkText)) tutIssues.push(`tutorial checks unexpected: ${info.checkText}`);
+              if (!/First-Tide/.test(info.kicker)) tutIssues.push(`tutorial kicker unexpected: ${JSON.stringify(info.kicker)}`);
+              if (info.goal.length < 40) tutIssues.push('tutorial goal is missing');
+              if (info.checks !== 1 || !/Met Obediah Marsh/.test(info.checkText)) tutIssues.push(`tutorial checks unexpected: ${info.checkText}`);
+              if (!/Obediah Marsh/.test(info.cue) || !/tiles/.test(info.cue)) tutIssues.push(`tutorial objective cue missing: ${JSON.stringify(info.cue)}`);
               if (!/Skip/i.test(info.skip) || !info.skipVisible) tutIssues.push('tutorial Skip button missing or hidden');
               if (!/Fraunces/.test(info.titleFont) || !/Nunito/.test(info.goalFont)) tutIssues.push(`tutorial fonts unexpected: ${info.titleFont} / ${info.goalFont}`);
               if (info.goalSize < 10.2) tutIssues.push(`tutorial goal text too small: ${info.goalSize}px`);
@@ -757,22 +759,28 @@ try {
               for (const [name, rect] of [['HUD pill', pill], ['HUD actions', actions], ['joystick', joy], ['ACT button', act], ['touch B', sprintBtn], ['tool dock', dock]]) {
                 if (overlap(info.rect, rect)) tutIssues.push(`tutorial plaque overlaps the ${name}`);
               }
-              // The Next Horizons state lists the bridge, manor milestone and daily errands; Dismiss remains available.
-              const horizon = await page.evaluate(() => {
+              // Beat four (First Specimen): two checks, the tool wheel and the catch, with the Armitage / Reliquary pointer.
+              const specimen = await page.evaluate(() => {
                 const st = window.__GC_STATE__;
-                Object.assign(st.tutorial, { skipped: false, introSeen: true, step: 3, fetched: 3, satchel: true, crafted: true, toolUsed: true, caught: true, exchanged: true });
+                Object.assign(st.tutorial, { skipped: false, introSeen: true, arc: 'first-tide', step: 3, met: true, gear: true, foraged: 2, earned: true, wheel: false, caught: false });
                 window.__GC_TUTORIAL_REFRESH__?.();
-                const items = [...document.querySelectorAll('#quest-plaque .quest-horizon-item')].map((n) => n.textContent ?? '');
+                const items = [...document.querySelectorAll('#quest-plaque .quest-check')].map((n) => n.textContent ?? '');
                 const skip = document.getElementById('quest-skip')?.textContent?.trim() ?? '';
                 const title = document.querySelector('#quest-plaque .quest-title')?.textContent?.trim() ?? '';
-                Object.assign(st.tutorial, { step: 0, fetched: 0, satchel: false, crafted: false, toolUsed: false, caught: false, exchanged: false });
+                const step = document.querySelector('#quest-plaque .quest-step')?.textContent?.trim() ?? '';
+                const goal = document.querySelector('#quest-plaque .quest-goal')?.textContent?.trim() ?? '';
+                const cue = document.querySelector('#quest-plaque .quest-cue')?.textContent?.trim() ?? '';
+                Object.assign(st.tutorial, { step: 0, met: false, gear: false, foraged: 0, earned: false, wheel: false, caught: false });
                 window.__GC_TUTORIAL_REFRESH__?.();
-                return { items, skip, title };
+                return { items, skip, title, step, goal, cue };
               });
-              const htext = horizon.items.join(' | ');
-              if (horizon.title !== 'Next Horizons' || horizon.items.length !== 3) tutIssues.push(`horizon view unexpected: ${JSON.stringify(horizon)}`);
-              if (!/Broken Bridge/.test(htext) || !/Area 2/.test(htext) || !/98,000 Teeth/.test(htext) || !/Village Ledger/.test(htext)) tutIssues.push(`horizon pointers missing: ${htext}`);
-              if (!/Dismiss/.test(horizon.skip)) tutIssues.push('horizon view has no Dismiss action');
+              const htext = specimen.items.join(' | ');
+              if (specimen.title !== 'First Specimen' || specimen.items.length !== 2) tutIssues.push(`specimen view unexpected: ${JSON.stringify(specimen)}`);
+              if (!/Tool wheel opened/.test(htext) || !/Catch landed/.test(htext)) tutIssues.push(`specimen checks missing: ${htext}`);
+              if (!/4 \/ 4/.test(specimen.step)) tutIssues.push(`specimen step counter unexpected: ${specimen.step}`);
+              if (!/tool wheel/i.test(specimen.goal) || !/Armitage|Reliquary/.test(specimen.goal)) tutIssues.push(`specimen goal pointer missing: ${specimen.goal}`);
+              if (specimen.cue) tutIssues.push('objective arrow should only appear on the meet beat');
+              if (!/Skip/.test(specimen.skip)) tutIssues.push('specimen view has no Skip action');
               // Skip hides the cue and persists the dismissed flag; restore for the clean screenshot.
               await page.locator('#quest-skip').click();
               await page.waitForTimeout(140);
@@ -870,6 +878,154 @@ try {
             await captureShot(page, errors, `ui-tutorial-done-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-tutorial-done', doneIssues);
             await ctx.close();
           }
+          // D. Pass 22: Obediah Marsh tiered menu, fixed speech height and paged typewriter (▾ advance).
+          {
+            const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+            const page = await ctx.newPage();
+            const errors = []; wireErrors(page, errors);
+            const menuIssues = [];
+            const readDialogue = () => page.evaluate(() => {
+              const box = document.getElementById('dialogue-box');
+              const inner = box.querySelector('.dialogue-plaque-inner');
+              const tx = document.getElementById('dlg-text');
+              const ch = document.getElementById('dlg-choices');
+              const more = document.getElementById('dlg-more');
+              const sp = document.getElementById('dlg-speaker');
+              const br = box.getBoundingClientRect(), tr = tx.getBoundingClientRect(), cr = ch.getBoundingClientRect(), mr = more.getBoundingClientRect();
+              return {
+                speaker: sp?.textContent?.trim() ?? '', text: tx.textContent ?? '',
+                choicesTop: cr.top, choicesH: cr.height, textH: tr.height, textW: tr.width,
+                moreDisplay: more ? getComputedStyle(more).display : 'missing',
+                moreText: more?.textContent?.trim() ?? '',
+                moreIn: mr.left >= -1 && mr.right <= innerWidth + 1 && mr.top >= -1 && mr.bottom <= innerHeight + 1,
+                buttons: [...ch.querySelectorAll('button')].map((b) => ({ label: b.textContent?.trim() ?? '', disabled: b.disabled })),
+                clip: br.left < -1 || br.right > innerWidth + 1 || br.top < -1 || br.bottom > innerHeight + 1,
+                overflowX: inner.scrollWidth > inner.clientWidth + 1 || tx.scrollWidth > tx.clientWidth + 1,
+                textSize: parseFloat(getComputedStyle(tx).fontSize),
+              };
+            });
+            try {
+              await page.goto(gameTarget({ ...baseQ, talk: 'malakor', tutorial: '0' }), { waitUntil: 'load' });
+              await page.locator('#dialogue-box').waitFor({ state: 'visible', timeout: 15000 });
+              const fonts = await uiFonts(page);
+              if (fonts.fraunces !== true || fonts.nunito !== true) menuIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+              await page.keyboard.press('e'); // finish page 1 typewriter
+              await page.waitForTimeout(200);
+              const p1 = await readDialogue();
+              const rootLabels = p1.buttons.map((b) => b.label);
+              if (!/Obediah/.test(p1.speaker)) menuIssues.push(`Obediah speaker missing: ${JSON.stringify(p1.speaker)}`);
+              if (JSON.stringify(rootLabels) !== JSON.stringify(['Talk / Ledger', 'Upgrades & Land ▸', 'Blueprints ▸', 'Give a Gift...', 'Leave'])) menuIssues.push(`Obediah root tiers unexpected: ${JSON.stringify(rootLabels)}`);
+              if (p1.text.length < 20 || p1.text.length > 138) menuIssues.push(`page 1 length out of range: ${p1.text.length}`);
+              if (p1.moreDisplay === 'none' || !/▾/.test(p1.moreText) || !p1.moreIn) menuIssues.push(`page 1 advance button missing: ${JSON.stringify({ display: p1.moreDisplay, text: p1.moreText, inView: p1.moreIn })}`);
+              if (p1.clip) menuIssues.push('Obediah dialogue clips outside the viewport');
+              if (p1.overflowX) menuIssues.push('Obediah dialogue overflows horizontally');
+              if (p1.textSize < 10.2) menuIssues.push(`Obediah speech text too small: ${p1.textSize}px`);
+
+              // Turn to page 2: the fixed speech region keeps the choice rows in the same place.
+              await page.keyboard.press('e');
+              await page.waitForTimeout(40);
+              await page.keyboard.press('e');
+              await page.waitForTimeout(220);
+              const p2 = await readDialogue();
+              if (!p2.text || p2.text === p1.text) menuIssues.push('▾ advance did not turn to a second page');
+              if (p2.moreDisplay !== 'none') menuIssues.push(`advance button should hide on the last page: ${p2.moreDisplay}`);
+              if (Math.abs(p2.choicesTop - p1.choicesTop) > 1) menuIssues.push(`choice rows moved between pages: ${p1.choicesTop} -> ${p2.choicesTop}`);
+              if (Math.abs(p2.textH - p1.textH) > 1) menuIssues.push(`speech region height changed between pages: ${p1.textH} -> ${p2.textH}`);
+              if (p2.clip || p2.overflowX) menuIssues.push('page 2 clips or overflows');
+
+              // Meeting Obediah completes beat one of First-Tide.
+              const met = await page.evaluate(() => ({ step: window.__GC_STATE__?.tutorial?.step, met: window.__GC_STATE__?.tutorial?.met }));
+              if (met.step !== 1 || met.met !== true) menuIssues.push(`meeting Obediah did not advance First-Tide: ${JSON.stringify(met)}`);
+
+              // Upgrades & Land sub-menu carries ← Back and the lease / land actions.
+              await page.locator('#dlg-choices button', { hasText: 'Upgrades & Land' }).click();
+              await page.waitForTimeout(80);
+              const upg = await readDialogue();
+              const upgLabels = upg.buttons.map((b) => b.label);
+              if (!upgLabels.includes('← Back')) menuIssues.push(`Upgrades sub-menu has no ← Back: ${JSON.stringify(upgLabels)}`);
+              if (!upgLabels.some((l) => /Pay Tithe Instalment/.test(l))) menuIssues.push(`Upgrades sub-menu missing tithe: ${JSON.stringify(upgLabels)}`);
+              if (!upgLabels.some((l) => /Salt-Timber Cottage|Gothic Manor|Repair Broken Bridge/.test(l))) menuIssues.push(`Upgrades sub-menu missing land actions: ${JSON.stringify(upgLabels)}`);
+              await page.locator('#dlg-choices button', { hasText: '← Back' }).click();
+              await page.waitForTimeout(80);
+              const rootAgain = await readDialogue();
+              if (rootAgain.buttons.length !== 5) menuIssues.push(`← Back did not restore root tiers: ${JSON.stringify(rootAgain.buttons.map((b) => b.label))}`);
+
+              // Blueprints sub-menu also carries ← Back (blueprint buys, or a disabled all-learned row).
+              await page.locator('#dlg-choices button', { hasText: 'Blueprints' }).click();
+              await page.waitForTimeout(80);
+              const bpMenu = await readDialogue();
+              const bpLabels = bpMenu.buttons.map((b) => b.label);
+              if (bpLabels[bpLabels.length - 1] !== '← Back') menuIssues.push(`Blueprints sub-menu does not end with ← Back: ${JSON.stringify(bpLabels)}`);
+              if (bpLabels.length < 2) menuIssues.push('Blueprints sub-menu is empty');
+              if (bpLabels.length > 2 && !bpLabels.some((l) => /^Buy /.test(l))) menuIssues.push(`Blueprints sub-menu rows unexpected: ${JSON.stringify(bpLabels)}`);
+              if (bpLabels.length === 2 && !bpMenu.buttons[0].disabled) menuIssues.push('all-learned blueprint row should be disabled');
+              await page.locator('#dlg-choices button', { hasText: '← Back' }).click();
+              await page.waitForTimeout(80);
+              if ((await readDialogue()).buttons.length !== 5) menuIssues.push('Blueprints ← Back did not restore root tiers');
+
+              // Clean stage: fresh Obediah page 1 with the ▾ advance button showing.
+              await page.goto(gameTarget({ ...baseQ, talk: 'malakor', tutorial: '0' }), { waitUntil: 'load' });
+              await page.locator('#dialogue-box').waitFor({ state: 'visible', timeout: 15000 });
+              await uiFonts(page);
+              await page.keyboard.press('e');
+              await page.waitForTimeout(200);
+            } catch {
+              menuIssues.push('Obediah tiered menu shot did not render');
+            }
+            await captureShot(page, errors, `ui-obediah-menu-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-obediah-menu', menuIssues);
+            await ctx.close();
+          }
+
+          // E. Pass 22: First-Tide First Specimen beat: wheel hook completes the wheel check, catch card + handoff toast close the arc.
+          {
+            const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+            const page = await ctx.newPage();
+            const errors = []; wireErrors(page, errors);
+            const catchIssues = [];
+            try {
+              await page.goto(gameTarget({ ...baseQ, tutorial: '3', wheel: '1' }), { waitUntil: 'load' });
+              await page.locator('.tool-wheel.open').waitFor({ state: 'visible', timeout: 12000 });
+              await page.waitForTimeout(180);
+              const wheel = await page.evaluate(() => ({
+                wheel: window.__GC_STATE__?.tutorial?.wheel, caught: window.__GC_STATE__?.tutorial?.caught,
+                step: window.__GC_STATE__?.tutorial?.step,
+                checks: [...document.querySelectorAll('#quest-plaque .quest-check')].map((n) => ({ text: n.textContent?.trim() ?? '', done: n.classList.contains('done') })),
+              }));
+              if (wheel.wheel !== true || wheel.step !== 3 || wheel.caught !== false) catchIssues.push(`opening the tool wheel did not finish the wheel check: ${JSON.stringify(wheel)}`);
+              if (!wheel.checks.some((c) => /Tool wheel opened/.test(c.text) && c.done)) catchIssues.push(`tool wheel check did not tick: ${JSON.stringify(wheel.checks)}`);
+              if (!wheel.checks.some((c) => /Catch landed/.test(c.text) && !c.done)) catchIssues.push(`catch check should stay open: ${JSON.stringify(wheel.checks)}`);
+            } catch { catchIssues.push('First-Tide wheel check did not render'); }
+
+            try {
+              await page.goto(gameTarget({ ...baseQ, tutorial: '3', ftwheel: '1', fishdemo: 'catch', ftcatch: '1' }), { waitUntil: 'load' });
+              await page.locator('#catch-card').waitFor({ state: 'visible', timeout: 12000 });
+              const fonts = await uiFonts(page);
+              if (fonts.fraunces !== true || fonts.nunito !== true) catchIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+              await page.waitForTimeout(200);
+              const card = await rectOf(page, '#catch-card');
+              const joy = await rectOf(page, '.joystick-base'), act = await rectOf(page, '.touch-action-btn'), dock = await rectOf(page, '.hud-bottom'), sprintBtn = await rectOf(page, '.touch-sprint-btn');
+              const info = await page.evaluate(() => ({
+                step: window.__GC_STATE__?.tutorial?.step, caught: window.__GC_STATE__?.tutorial?.caught,
+                toast: document.getElementById('toast-banner')?.textContent?.trim() ?? '',
+                toastVisible: document.getElementById('toast-banner')?.classList.contains('visible') ?? false,
+                questDisplay: document.getElementById('quest-plaque') ? getComputedStyle(document.getElementById('quest-plaque')).display : 'missing',
+                cardClip: (() => { const r = document.getElementById('catch-card')?.getBoundingClientRect(); return !r || r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1; })(),
+              }));
+              if (info.step !== 4 || info.caught !== true) catchIssues.push(`catch did not complete First-Tide: ${JSON.stringify(info)}`);
+              if (!/First-Tide complete/.test(info.toast) || !/Armitage|Reliquary/.test(info.toast) || !info.toastVisible) catchIssues.push(`handoff toast missing: ${JSON.stringify(info)}`);
+              if (info.questDisplay !== 'none') catchIssues.push('First-Tide plaque should hide behind the catch result');
+              if (info.cardClip) catchIssues.push('catch card clips outside the viewport');
+              if (!card) catchIssues.push('catch card missing');
+              else {
+                for (const [name, rect] of [['joystick', joy], ['ACT button', act], ['touch B', sprintBtn], ['tool dock', dock]]) {
+                  if (overlap(card, rect)) catchIssues.push(`catch card overlaps the ${name}`);
+                }
+              }
+            } catch { catchIssues.push('First-Tide catch/handoff shot did not render'); }
+            await captureShot(page, errors, `ui-firsttide-catch-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-firsttide-catch', catchIssues);
+            await ctx.close();
+          }
+
         }
       }
     }

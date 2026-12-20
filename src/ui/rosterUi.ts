@@ -10,7 +10,7 @@ import { BUG_DEFS, FISH_DEFS } from '../data/fishCatalog';
 import { trophyId } from '../data/craftCatalog';
 import {
   BUY_RATE, celestialNight, commissionPrice, critterBuyPrice, curatorReaction, draperStock, FINISH_BY_ID, genuineOf, isForged, LESSONS, malakorNag, malakorPlan, MALAKOR_BUY_REPLIES, MOTE_SPOTS, ownedMarks, pieceSvg, pipStock,
-  performanceOn, rareStock, SELENE_LORE, SELENE_UNLOCKS, ShopEntry, stitchStock, syncWisp, TITHE_INSTALMENT, tangentFor, Track, TRACKS, trackOn, wispNight, WISP_CHOICES, WISP_LINES, motesLeft,
+  performanceOn, rareStock, SELENE_LORE, SELENE_UNLOCKS, ShopEntry, stitchStock, syncWisp, tangentFor, Track, TRACKS, trackOn, wispNight, WISP_CHOICES, WISP_LINES, motesLeft,
 } from '../data/roster';
 import { GARMENTS, PIECE_BY_ID, parsePieceItem, pieceItemId } from '../data/rosterItems';
 import { renderSellCounter, renderStorage } from './storageUi';
@@ -53,21 +53,21 @@ export function visitorGreeting(npcId: string, st: SaveState): string | null {
   const dr = st.dread;
   switch (npcId) {
     case 'pip_pym': return dr < 40
-      ? "Wilbur: Welcome, welcome, Groundskeeper! Whate: ...to the Tide-Clerks' stall! Wilbur: Everything is priced fairly. Whate: Fairly... whatever the sea decides fair is."
-      : "Wilbur: Do not mind the damp. Whate: It is not damp. Wilbur: It is... breathing. Whate: Anyway! Today's wares are on the plank!";
+      ? "Wilbur: Welcome to the Tide-Clerks' stall! Whate: ...everything is fair. Wilbur: Fairly priced. Whate: Fairly... tidal."
+      : "Wilbur: Ignore the damp. Whate: It is not damp. Wilbur: It is... breathing. Whate: Wares are on the plank!";
     case 'maren_selene': {
       const r = st.roster.selene;
-      return `Asenath: Cloaks, slickers, hoods! Everything for the discerning haunted. ${r >= 6 ? 'Waite: ...Welcome back. I kept the good thread for you.' : r >= 3 ? 'Waite: ...hello.' : r >= 1 ? 'Waite glances up for half a second.' : 'Waite: ...'}`;
+      return `Asenath: Cloaks, slickers, hoods for the discerning haunted. ${r >= 6 ? 'Waite: ...Welcome back. I kept the good thread.' : r >= 3 ? 'Waite: ...hello.' : r >= 1 ? 'Waite glances up.' : 'Waite: ...'}`;
     }
     case 'salt_draper': return dr < 50
-      ? 'The Delapore unrolls a sample without a word. It is, honestly, lovely. "Rugs. Papers. Boards. Take your time. Everything I weave is a little bit awake."'
-      : 'The Delapore unrolls a sample. The pattern has an eye in it. "It was not there when I wove it. It likes you. Ask for the rest."';
-    case 'vex': return 'Tillinghast: LEGS! WINGS! CARAPACE! Bring me what you netted: I pay one and a half times what the sea thinks it is worth. And I make mounts. Jars. Little glass coffins for beautiful things.';
-    case 'orin': return 'Wilcox leans on his oar. "Fish, friend. Show me what the tide gave you. One and a half times the dock rate. And I can have the best of it mounted on a plank, if you want a keepsake."';
+      ? 'The Delapore unrolls a rug. "Rugs, papers, boards. Take your time. Everything I weave is a little awake."'
+      : 'The Delapore unrolls a rug. The pattern has an eye. "It likes you. Ask for the rest."';
+    case 'vex': return 'Tillinghast: LEGS! WINGS! CARAPACE! I pay 1.5x the sea\'s price for what you net, and I mount or jar the best.';
+    case 'orin': return 'Wilcox leans on his oar. "Show me your fish. 1.5x the dock rate, and I can mount the best of them."';
     case 'wisp': {
       const w = st.roster.wisp;
       const got = w.night === wispNight(st.day, st.minuteOfDay) ? w.got.length : 0;
-      return got >= MOTE_SPOTS.length ? 'The Wisp trembles. "All five. All five of us, together. Choose, Groundskeeper, and I will make it so."' : `${WISP_LINES[got % WISP_LINES.length]} (${got}/${MOTE_SPOTS.length} Soul-Motes gathered.)`;
+      return got >= MOTE_SPOTS.length ? 'The Wisp trembles. "All five of us, together. Choose, Groundskeeper."' : `${WISP_LINES[got % WISP_LINES.length]} (${got}/${MOTE_SPOTS.length} motes gathered.)`;
     }
     default: return null;
   }
@@ -95,7 +95,7 @@ export function rosterChoices(npcId: string, mk: MkBtn, ui: Ui): void {
       break;
     }
     case 'mordecai': mordecaiChoices(mk, ui); break;
-    case 'malakor': malakorChoices(mk, ui); break;
+    // Obediah Marsh's tiered menu (Talk / Ledger, Upgrades & Land, Blueprints, Give a Gift..., Leave) lives in main.ts.
     case 'vespera': vesperaChoices(mk, ui); break;
     case 'gideon': gideonChoices(mk, ui); break;
     default: break;
@@ -147,16 +147,6 @@ export function donationBanner(itemId: string): { line: string; rattled: boolean
 }
 
 // ---------------------------------------------------------------- Obediah Marsh
-function malakorChoices(mk: MkBtn, ui: Ui): void {
-  const st = ui.st();
-  mk('Review the Plan (milestone checklist)', () => ui.openLedger());
-  mk(`Pay a Tithe Instalment (${fmtT(TITHE_INSTALMENT.teeth)} Teeth)`, () => {
-    if (st.teeth < TITHE_INSTALMENT.teeth) { ui.say('malakor', `Oh, no trouble at all! Come back when you have ${fmtT(TITHE_INSTALMENT.teeth)} Teeth. I will wait. I am very, very patient. I have the rest of your life.`); return; }
-    st.teeth -= TITHE_INSTALMENT.teeth; st.devotion += TITHE_INSTALMENT.devotion; st.sanity = Math.min(100, st.sanity + TITHE_INSTALMENT.sanity); st.roster.instalments += 1;
-    saveState(st); sfx('sigil');
-    ui.say('malakor', `Wonderful! Instalment number ${st.roster.instalments} logged. Your Devotion is warmer, your debts are tidier, and I feel positively sunlit. ${malakorNag(st)}`);
-  });
-}
 export function malakorReply(st: SaveState): string {
   return `${MALAKOR_BUY_REPLIES[(st.roster.instalments + st.manorTier + st.pearls) % MALAKOR_BUY_REPLIES.length]} ${malakorNag(st)}`;
 }
@@ -319,7 +309,7 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
 
   switch (shopId) {
     case 'quillon': {
-      note("Armitage's catalogue is pinned to the stall: every genuine piece has three marks. Compare them against the piece under the loupe. Pickman swears everything is genuine. Pickman swears a lot.");
+      note('Genuine pieces have three marks. Check them under the loupe. Pickman swears they are all real.');
       for (const o of rareStock(st.day)) {
         const p = PIECE_BY_ID[o.pieceId];
         const c = card(`<div class="piece-row">${pieceSvg(o.pieceId, o.differs, 112)}<div><strong>${p.name}</strong><div class="dim">${p.blurb}</div><div>${fmtT(o.price)} Teeth</div></div></div>`);
@@ -348,14 +338,14 @@ export function renderShop(root: HTMLElement, titleEl: HTMLElement, ui: Ui): voi
       }
       root.appendChild(tabRow);
       if (pipTab === 'sell') { renderSellCounter(root, st, ui); break; }
-      note('Wilbur: Today\'s wares! Whate: ...are as follows! Wilbur: Limited stock. Whate: Extremely limited! Wilbur: And the plank is made of stock.');
+      note("Wilbur: Today's wares! Whate: ...limited stock! Wilbur: Very limited!");
       const full = pipFull(st);
-      if (!full) note(`A modest early stall: staples and saplings only. Sell ${fmtT(PIP_FULL_SOLD - st.unlocks.sold)} more Teeth of goods at the Sell counter (or raise the Sanctum to a Cottage) and the full shop opens.`);
+      if (!full) note(`Early stall: staples and saplings. Sell ${fmtT(PIP_FULL_SOLD - st.unlocks.sold)} more Teeth (or raise the Sanctum) to open the full shop.`);
       for (const e of full ? pipStock(st.day) : pipStock(st.day).filter((x) => !x.finishId && !x.itemId?.startsWith('furn_') && !x.itemId?.startsWith('wear_')).slice(0, 5)) entryCard(e, 'Wilbur: Sold! Whate: ...to the very fine person! Wilbur: Please come again. Whate: Not tomorrow. Wilbur: We are not here tomorrow.');
       break;
     }
     case 'gramophone': {
-      note(`The horn hums when you lean close. It plays any song you have learned from Lavinia's evening sets (${st.roster.tracks.length}/${TRACKS.length}).`);
+      note(`Plays songs learned from Lavinia's evening sets (${st.roster.tracks.length}/${TRACKS.length}).`);
       const known = TRACKS.filter((t) => st.roster.tracks.includes(t.id));
       const playing = gramoNow && soundEngine.tuneRemaining() > 0 ? TRACKS.find((t) => t.id === gramoNow) : undefined;
       if (!playing) gramoNow = null;
