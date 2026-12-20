@@ -103,6 +103,13 @@ export const CRAFT_ITEMS: Record<string, ItemDef> = {
     description: 'Glass slats and brass, with something pale and unidentified floating inside. Bottled without a label.',
     valueTeeth: 22, valuePearls: 0, color: '#9fd6d8',
   },
+  // Pass B: commemorative Drowned Lantern Festival keepsake (claimed once per festival night, and craftable while it runs).
+  festival_lantern: {
+    id: 'festival_lantern', name: 'Drowned Lantern Keepsake', category: 'crafted', rarity: 'uncommon', placeable: true, devotionBonus: 8,
+    description: 'A paper-and-driftwood tide lantern in amber and crimson, given out on Drowned Lantern Festival nights. Place it to keep a warm pool of festival light.',
+    prop: prop({ light: { i: 0.9, radius: 2.4, color: '#ffb25a', flicker: 0.1 } }),
+    valueTeeth: 160, valuePearls: 0, color: '#ffbe6a',
+  },
 };
 
 // ---------------------------------------------------------------- generated trophies / specimen jars
@@ -175,4 +182,6 @@ export const NEW_RECIPES: RecipeDef[] = [
   R('outdoor', 'craft_tide_gate', 'tide_gate', 'Weathered Tide-Gate', [['driftwood', 2], ['whalebone', 2], ['rusted_relic', 1]], 'A sanctuary arch with a tide-lantern at the apex.', 12, 1),
   R('sanctum', 'craft_bench', 'whalebone_bench', 'Driftwood & Whalebone Bench', [['driftwood', 2], ['whalebone', 1]], 'Sit (E) to recover Sanity and ease Dread. Works indoors and out.'),
   R('sanctum', 'craft_apothecary_jar', 'apothecary_jar', 'Apothecary Specimen Jar', [['sea_glass', 2], ['shell_chitin', 1], ['hagfish_slime', 1]], 'An empty-looking jar with a pale something in it.', 5),
+  // Pass B: festival-only recipe (locked outside the Drowned Lantern Festival by main.ts recipeStatus).
+  { ...R('outdoor', 'craft_festival_lantern', 'festival_lantern', 'Drowned Lantern Keepsake', [['driftwood', 1], ['sea_glass', 2], ['shell_chitin', 1]], 'A paper tide lantern for the Drowned Lantern Festival. Craftable only while the festival lanterns burn.', 0), event: 'drowned-lantern-festival' },
 ];

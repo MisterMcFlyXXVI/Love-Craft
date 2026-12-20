@@ -1448,6 +1448,74 @@ try {
         }
       }
     }
+    // Pass B Drowned Lantern Festival gate: dock strings, drifting tide-lanterns and the Reliquary-adjacent approach
+    // at every Dread x viewport, staged with the runtime-only debug override (&festival=1 at 20:00, frozen clock).
+    const festDreads = dreads.filter((d) => d !== null).length ? dreads.filter((d) => d !== null) : [0];
+    for (const dread of festDreads) {
+      for (const vp of VIEWPORTS) {
+        const dtag = `-dread${String(dread).padStart(3, '0')}`;
+        const spots = [
+          { name: 'dock', x: 17.5, y: 64.2, zoom: null },
+          { name: 'water', x: 17.5, y: 64.4, zoom: 6 },
+          { name: 'reliquary', x: 24.5, y: 50.2, zoom: null, unlock: 'all' },
+        ];
+        for (const spot of spots) {
+          const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+          const page = await ctx.newPage();
+          const errors = []; wireErrors(page, errors);
+          const fIssues = [];
+          try {
+            const params = { autostart: '1', minute: '1200', freeze: '1', dread: String(dread), festival: '1', tutorial: 'done', x: String(spot.x), y: String(spot.y) };
+            if (spot.zoom) params.zoom = String(spot.zoom);
+            if (spot.unlock) params.unlock = spot.unlock;
+            await page.goto(gameTarget(params), { waitUntil: 'load' });
+            await page.waitForFunction(() => !!window.__GC_READY__ && typeof window.__GC_FESTIVAL__ === 'function', null, { timeout: 60000 }).catch(() => { fIssues.push('festival page never became ready'); });
+            await page.waitForTimeout(1400);
+            const f = await page.evaluate(() => window.__GC_FESTIVAL__());
+            if (!f.active) fIssues.push(`festival not active under the debug hook: ${JSON.stringify(f)}`);
+            if (f.reason !== 'debug') fIssues.push(`debug hook did not report reason=debug: ${JSON.stringify(f)}`);
+            if (!(f.presence > 0.6)) fIssues.push(`lanterns not lit (presence ${Number(f.presence).toFixed(2)})`);
+            if (!(f.hanging > 40)) fIssues.push(`too few hanging lanterns (${f.hanging})`);
+            if (!(f.drifting >= 12)) fIssues.push(`too few drifting tide-lanterns (${f.drifting})`);
+            if (spot.name === 'dock') {
+              if (!/Drowned Lantern Festival/.test(f.toast)) fIssues.push(`festival entry toast missing: ${JSON.stringify(f.toast)}`);
+              if (f.claimed !== 0) fIssues.push(`debug festival must not claim the keepsake (claimed ${f.claimed})`);
+              const stored = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('drowned_hollow_save_v1') || 'null'); } catch { return null; } });
+              if (stored && (stored.version !== 13 || (stored.festival?.claimed?.length ?? 0) !== 0)) fIssues.push(`debug festival changed the save: ${JSON.stringify(stored?.festival)}`);
+            }
+            if (!spot.zoom) {
+              const fonts = await uiFonts(page);
+              if (fonts.fraunces !== true || fonts.nunito !== true) fIssues.push(`custom fonts not loaded: ${JSON.stringify(fonts)}`);
+            }
+            if (errors.length) fIssues.push(...errors.splice(0, 4));
+          } catch {
+            fIssues.push('festival checks did not complete');
+          }
+          await captureShot(page, errors, `ui-festival-${spot.name}-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, `ui-festival-${spot.name}`, fIssues);
+          await ctx.close();
+        }
+        if (dread === festDreads[0]) {
+          // Runtime-only override off switch: &festival=0 reports inactive and the lanterns stay dark.
+          const ectx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: args.scale, hasTouch: true });
+          const epage = await ectx.newPage();
+          const eerrors = []; wireErrors(epage, eerrors);
+          const eIssues = [];
+          try {
+            await epage.goto(gameTarget({ autostart: '1', minute: '1200', freeze: '1', dread: String(dread), festival: '0', tutorial: 'done' }), { waitUntil: 'load' });
+            await epage.waitForFunction(() => !!window.__GC_READY__ && typeof window.__GC_FESTIVAL__ === 'function', null, { timeout: 60000 }).catch(() => { eIssues.push('festival-off page never became ready'); });
+            await epage.waitForTimeout(1200);
+            const off = await epage.evaluate(() => window.__GC_FESTIVAL__());
+            if (off.active) eIssues.push(`festival=0 still reports active: ${JSON.stringify(off)}`);
+            if (off.presence > 0.1) eIssues.push(`lanterns stay lit under festival=0 (presence ${Number(off.presence).toFixed(2)})`);
+            if (eerrors.length) eIssues.push(...eerrors.splice(0, 4));
+          } catch {
+            eIssues.push('festival-off check did not complete');
+          }
+          await captureShot(epage, eerrors, `ui-festival-off-${vp.label}-${vp.width}x${vp.height}${dtag}.png`, 'ui-festival-off', eIssues);
+          await ectx.close();
+        }
+      }
+    }
   }
   // ---------------------------------------------------------------- character close-up pass
   if (args.chars && isGamePage) {

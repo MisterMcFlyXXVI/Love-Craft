@@ -12,6 +12,7 @@ import { getTideLevel, shoreWashupKeep, tideIn, weatherAt } from '../data/weathe
 import { defaultClock, gameNowMs, minuteOf, normalizeClock, stampClock } from './clock';
 import { defaultTutorial, normalizeTutorial } from '../data/tutorial';
 import { defaultPassport, normalizePassport, refreshPassportUnlocks } from '../data/passport';
+import { defaultFestival, normalizeFestival } from '../data/festival';
 import {
   ChoreType,
   NpcRuntime,
@@ -415,6 +416,7 @@ export function createInitialState(): SaveState {
     clock: defaultClock(1),
     tutorial: defaultTutorial(),
     passport: defaultPassport(),
+    festival: defaultFestival(),
   };
 }
 
@@ -651,6 +653,8 @@ export function loadState(): SaveState {
       tutorial: normalizeTutorial(parsed.tutorial),
       // Pass 21: Arrival Passport look. Existing v13 saves have no passport block and keep the legacy player head.
       passport: normalizePassport(parsed.passport),
+      // Pass B: Drowned Lantern Festival keepsake records (stays v13; older saves have no block and default to empty).
+      festival: normalizeFestival(parsed.festival),
     };
     // Pass 21: re-earn any unlockable Passport packs this save has already qualified for (Devotion, tithes, milestones).
     refreshPassportUnlocks(loaded.passport, loaded, loaded.devotion);

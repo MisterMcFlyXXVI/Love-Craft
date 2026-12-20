@@ -66,6 +66,15 @@ export function lanternPost(): THREE.Mesh {
   return k.build();
 }
 
+/** Pass B: the Drowned Lantern Keepsake - a short driftwood post with a paper tide lantern in amber and crimson. */
+export function festivalLantern(): THREE.Mesh {
+  const k = new Kit();
+  k.cyl(0.07, 0.95, [0, 0.47, 0], 'timberDark', 5).box([0.38, 0.05, 0.05], [0.15, 0.93, 0], 'timberDark');
+  k.box([0.21, 0.04, 0.21], [0.3, 0.88, 0], '#3a2a20').box([0.17, 0.24, 0.17], [0.3, 0.73, 0], '#ffbe6a').box([0.2, 0.05, 0.2], [0.3, 0.6, 0], '#ff6f57');
+  k.box([0.05, 0.05, 0.05], [0.3, 0.92, 0.12], 'brass');
+  return k.build();
+}
+
 export function obelisk(): THREE.Mesh {
   const k = new Kit();
   k.box([1.0, 0.3, 1.0], [0, 0.15, 0], '#3c4347').box([0.56, 1.5, 0.56], [0, 1.0, 0], '#2f363a', [0, 0.07, 0]);

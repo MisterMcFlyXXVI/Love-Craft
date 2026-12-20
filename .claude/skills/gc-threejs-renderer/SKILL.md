@@ -54,6 +54,8 @@ Draw 64x64 or 128x128 canvases (or PNGs) and wrap with `gcTexture()`: `NearestFi
 | 85-100 | Maximum warp, chartreuse/violet/crimson grade at full weight, many eyes, darker choppy oil-slick water (no mirror reflections). Still no grayscale wash-out. |
 `gcShader.ts` `FRAG_SHIFT` implements the Pass A hue-shifting grade (ramp + added albedo chroma; cache key `gc-rolling-log-v8`). `src/data/dreadLook.ts` holds the shared palette (`DREAD_LOOK`, `dreadLookAt`, `dreadGradeRgb` CPU twin) used by fog/sun/hemi lights, ocean tint, glints, lantern pools, wings and UI vignette. **Never** pull all colour toward a flat ochre/bone grey. Eyes are a separate system keyed off `gcUniforms.uDread`.
 
+Pass B festival lanterns (`render3d/festivalFx.ts`) pair warm amber and crimson paper with the same ramp: `festivalLanternTint(kind, dread01)` blends the base paper toward `dreadLookAt(dread01).lantern`, keeps saturation >= 0.5 at every Dread, and the strings use unlit `MeshBasicMaterial` paper plus additive pool/glow discs so festival light stays readable under the Dread 0/50/100 grade (never washed out, never grey). `presence` (0..1) fades the whole rig in/out; `World3D.festivalPresence` and `World3D.festivalStats` expose it. Keep new festival props built once at `buildWorld` (merged geometry, pooled lights in `lightSources` with seeds < 100) and only update materials/uniforms per frame.
+
 ## Don'ts
 No 2D sprites/billboards for characters or props (particles and eye overlays excepted). No smooth-shaded high-poly meshes. No `antialias` reliance for crispness. No per-frame allocations in the render loop. Do not import `three` from the legacy 2D renderer files (`src/render/*`) until the 3D scene replaces them.
 

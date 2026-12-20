@@ -60,6 +60,7 @@ import { WorldDecor } from './landmarks';
 import { BurstKind, TraverseFx } from './traverseFx';
 import { buildGrotto } from './grottoScene';
 import { MuseumExhibits } from './museumExhibits';
+import { FestivalFx } from './festivalFx';
 import { EXHIBITS } from '../data/museum';
 import { ALTAR_READ_R, GROTTO_ALTAR, GROTTO_EXIT, GROTTO_GLOWS, GROTTO_NODES, NODE_LABEL, nodeUpG } from '../data/grotto';
 import { animateRug, buildAccessory, buildTop, buildCloak, buildHat, buildRug, buildStall, buildWisp, MoteFx, SanctumFinishFx, WearDef } from './rosterFx';
@@ -100,6 +101,8 @@ export interface RenderContext {
   barks?: Record<string, string>;
   /** Pass 22 First-Tide meet cue: world point the camera eases toward while approaching. */
   cue?: { x: number; z: number } | null;
+  /** Pass B: the Drowned Lantern Festival is running (strings + drifting tide-lanterns lit). */
+  festival?: boolean;
 }
 
 type Loc = 'peninsula' | 'sanctum' | 'reliquary' | 'grotto';
@@ -186,6 +189,7 @@ export class World3D {
   readonly camera = new THREE.PerspectiveCamera(40, 1, 0.5, 220);
   private labels: LabelLayer;
   private fx = new DreadFx();
+  private festival = new FestivalFx();
   private models = {} as Record<ModelName, THREE.Object3D>;
   private modelSources = {} as Record<ModelName, string>;
   private terrain: PeninsulaTerrain;
@@ -337,6 +341,10 @@ export class World3D {
   private buildWorld(): void {
     const pen = this.roots.peninsula;
     pen.add(this.terrain.group);
+    // Pass B: festival lantern strings, pools and drifting tide-lanterns live on the peninsula; their pooled lights
+    // use static seeds (< 100) so placed-prop sync keeps them.
+    pen.add(this.festival.group);
+    this.lightSources.push(...this.festival.lights);
 
     // Buildings: Sanctum (Player Shack / Manor) and The Reliquary
     const sanctum = this.reskin(this.inst('cottage'), this.matRoof);
@@ -674,6 +682,9 @@ export class World3D {
 
   /** Weather eases in over seconds; call at game start / after a time jump to show it fully at once. */
   snapWeather(): void { this.weatherFx.snap(); }
+  /** Pass B: 0..1 how strongly the festival lanterns are lit right now, and how many exist. */
+  get festivalPresence(): number { return this.festival.lit; }
+  get festivalStats(): { hanging: number; drifting: number } { return { hanging: this.festival.hangingCount, drifting: this.festival.waterCount }; }
 
   render(rc: RenderContext, vw: number, vh: number): void {
     const { state } = rc;
@@ -887,7 +898,11 @@ export class World3D {
 
     // --- terrain & static animation
     this.seasonFx.update(t, dt, state.playerX, state.playerY, night, peninsulaOn);
-    this.terrain.update(t, tideHeightAt(state.day, state.minuteOfDay), d01, sl.water, wl.rain, wl.chop, wl.blood, wl.lightMul);
+    const tide01 = tideHeightAt(state.day, state.minuteOfDay);
+    this.terrain.update(t, tide01, d01, sl.water, wl.rain, wl.chop, wl.blood, wl.lightMul);
+    // Pass B: Drowned Lantern Festival lights (only outdoors); their pooled-light sources track the lit presence.
+    for (const l of this.festival.lights) l.i = l.base * this.festival.lit;
+    this.festival.update(dt, t, peninsulaOn && !!rc.festival, night, tide01, d01);
     this.weatherFx.updateRain(dt, state.playerX, state.playerY, t);
     this.ambientFx.update(t, state.playerX, state.playerY, peninsulaOn ? Math.max(0, 1 - night * 1.4) * Math.max(0, 1 - wl.grey * 1.5) * (1 - d01 * 0.4) : 0, wl.wind, peninsulaOn, d01);
     this.life.update({ t, dt, px: state.playerX, pz: state.playerY, night, season, rain: wl.rain, grey: wl.grey, wind: wl.wind, dread: d01, visible: peninsulaOn && !charCam() });
@@ -1011,6 +1026,7 @@ export class World3D {
       case 'sunken_idol': return P.idol();
       case 'bone_fence': return P.boneFence();
       case 'sunken_lantern': return P.lanternPost();
+      case 'festival_lantern': return P.festivalLantern();
       case 'eldritch_obelisk': return P.obelisk();
       case 'warped_armchair': return P.armchair();
       case 'tendril_totem': return P.tendrilTotem();

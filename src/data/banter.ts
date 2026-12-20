@@ -4,6 +4,7 @@
  */
 import { TideLevel, TimePhase, WeatherKind } from '../types';
 import { tideRemark, weatherRemark } from './weather';
+import { festivalBark } from './festival';
 
 type Arch = 'laidback' | 'refined' | 'theatrical' | 'earnest' | 'gruff' | 'stoic' | 'protective';
 
@@ -29,11 +30,13 @@ const DREAD_LINES: Record<Arch, string> = {
 
 const archOf = (a: string | undefined): Arch => (a && a in PHASE_LINES ? (a as Arch) : 'stoic');
 
-export interface BarkCtx { archetype?: string; weather: WeatherKind; tide: TideLevel; phase: TimePhase; dread: number; n: number }
+export interface BarkCtx { archetype?: string; weather: WeatherKind; tide: TideLevel; phase: TimePhase; dread: number; n: number; festival?: boolean }
 
 /** Pick a line; `n` is a rolling counter so consecutive barks from one person vary. */
 export function barkFor(c: BarkCtx): string {
   const a = archOf(c.archetype);
+  // Pass B: while the Drowned Lantern Festival runs, villagers and visitors talk about the lanterns.
+  if (c.festival) return festivalBark(c.archetype, c.n);
   const roll = c.n % 5;
   if (c.dread >= 60 && roll === 4) return DREAD_LINES[a];
   const stormy = c.weather !== 'clear';

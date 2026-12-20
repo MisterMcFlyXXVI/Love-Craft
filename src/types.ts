@@ -96,6 +96,8 @@ export interface RecipeDef {
   blueprint?: string;
   /** Sanctum tier (bought with Teeth from Broker Obediah Marsh) needed before this recipe unlocks. */
   manorReq?: 0 | 1 | 2;
+  /** Pass B: recipe only craftable while this event runs (`drowned-lantern-festival`). */
+  event?: string;
 
   id: string;
   resultId: string;
@@ -329,6 +331,8 @@ export interface SaveState {
   tutorial: TutorialSave;
   /** Pass 21: Arrival Passport identity, look and unlockable packs (save stays v13; older v13 saves default to the legacy look). */
   passport: PassportSave;
+  /** Pass B: Drowned Lantern Festival nights that already granted the keepsake (save stays v13; older saves default to empty). */
+  festival: import('./data/festival').FestivalSave;
 }
 
 /** v8: the in-game calendar follows the real wall clock. These anchors keep `day` continuous across breaks. */

@@ -75,6 +75,7 @@ import { celestialNight, LESSONS, malakorGreeting, malakorNag, performanceOn, sy
 import { PIECE_BY_ID, pieceItemId } from './data/rosterItems';
 import { SEA_ALL_IDS } from './data/contentFauna';
 import { barkFor } from './data/banter';
+import { claimFestivalKeepsake, DROWNED_LANTERN_FESTIVAL, FESTIVAL_KEEPSAKE, festivalAt, festivalDebug, festivalEntryToast, festivalExitToast, festivalGreeting, festivalNextLabel, festivalRecipeLock, nextFestival, type FestivalInfo } from './data/festival';
 import { COSTS, fmtT } from './data/economy';
 import { isTreeProp, MAX_TREES, treeCount, treeDaysLeft, treeReady, treeSpeciesOf, treeYield, treeYoung } from './data/orchard';
 import { ARCHIVE_LINES, CELLAR_LINES, doorAt, doorOpen, DOORS, MANOR_FOR_TIER, ROOM_BY_ID, ROOM_SPOTS, roomNear, RoomSpot, roomUnlocked, ROOMS, setFinish } from './data/sanctumRooms';
@@ -820,6 +821,14 @@ ppCancelBtn.addEventListener('click', () => closePassport(false));
 // ---- real-time clock, tide & weather ---------------------------------------
 let tideCache: { key: number; info: TideInfo } | null = null;
 let wxCache: { key: number; dread: number; info: WeatherInfo } | null = null;
+// Pass B: Drowned Lantern Festival (pure schedule + runtime-only debug override; the save only records claimed keepsake nights).
+let festCache: { key: string; info: FestivalInfo } | null = null;
+let lastFestival: boolean | null = null;
+function currentFestival(): FestivalInfo {
+  const key = `${state.day}:${Math.floor(state.minuteOfDay)}:${festivalDebug.force}`;
+  if (!festCache || festCache.key !== key) festCache = { key, info: festivalAt(state.day, state.minuteOfDay, gameNowMs()) };
+  return festCache.info;
+}
 /** Tide right now (recomputed once per in-game minute). */
 function currentTide(): TideInfo {
   const key = state.day * 1440 + Math.floor(state.minuteOfDay) + wxDebug.tideShiftMin * 7;
@@ -859,7 +868,7 @@ function updateBarks(dt: number): void {
       return;
     }
     const arch = PROFILES[def.id]?.archetype ?? (VISITOR_BY_ID[def.id] as { archetype?: string } | undefined)?.archetype;
-    barks[def.id] = barkFor({ archetype: arch, weather: currentWeather().kind, tide: currentTide().level, phase: getTimePhase(state.minuteOfDay), dread: state.dread, n: barkCount++ + def.id.length });
+    barks[def.id] = barkFor({ archetype: arch, weather: currentWeather().kind, tide: currentTide().level, phase: getTimePhase(state.minuteOfDay), dread: state.dread, n: barkCount++ + def.id.length, festival: currentFestival().active });
     barkUntil[def.id] = timeSec + 6.5;
     barkNext[def.id] = timeSec + 45 + Math.random() * 40;
     return;
@@ -928,6 +937,8 @@ function beginGame(reset: boolean, opts: { skipIntro?: boolean } = {}): void {
   sim.cancel();
   sim.shadows = [];
   lastSeason = getSeason(state);
+  lastFestival = null;
+  festCache = null;
   applyPassportLook();
   refreshRodButton();
   refreshToolButtons();
@@ -2099,6 +2110,7 @@ function openDialogue(npcId: string, override?: string): void {
       : def.wantText);
     const react = vd ? visitorReaction(npcId, currentWeather().kind, currentTide().level) : null;
     speech = base + (react ? ` ${react.line}` : '');
+    if (currentFestival().active) speech += ` ${festivalGreeting(npcId, vd?.archetype)}`;
   } else {
     let t = greetingFor(state, npcId);
     if (npcId === 'mordecai') t = `The Reliquary holds ${state.donations.length}. ${t}${forgeryCount(state) ? ' (Show me any Pickman piece.)' : ''}`;
@@ -2117,6 +2129,7 @@ function openDialogue(npcId: string, override?: string): void {
     if (er && state.errandDone[npcId] !== state.day) t += ` Request: ${er.text}`;
       }
     }
+    if (currentFestival().active) t += ` ${festivalGreeting(npcId, prof.archetype)}`;
     speech = t;
   }
 
@@ -2246,6 +2259,16 @@ function renderLedger(): void {
     const outlook = weatherOutlook(state.day, state.minuteOfDay, (d) => getSeason({ day: d, seasonShift: state.seasonShift }), state.dread, 4).map((o) => `${weatherName(o.kind, state.dread)} in ${fmtDuration(o.inMin)}`).join(' · ');
     const te = tideEffect(ti.level);
     card(`<div><strong>${dateLabel(gameNowMs())}</strong> <span class="dim">Island time is your real clock. Day ${state.day}.</span><div><b>${tideName(ti.level)} tide</b> <span class="dim">${Math.round(ti.height * 100)}% · ${ti.incoming ? 'flooding' : 'ebbing'} · ${tideName(ti.next)} in ${fmtDuration(ti.minsToChange)}</span><div class="dim">${ti.hint} ${te.tidepools ? 'Tidepools exposed.' : 'Tidepools covered.'}</div></div><div class="dim">Tide table: ${next}</div><div>Weather: <b>${weatherName(wxi.kind, state.dread)}</b> <span class="dim">${wxi.kind !== wxi.prev && wxi.transition < 1 ? `— easing in from ${weatherName(wxi.prev, state.dread)}` : '—'} · ${fishingMood(wxi.kind, ti.level)}</span></div><div class="dim">Outlook: ${outlook}</div></div>`);
+  }
+
+  // Pass B: Drowned Lantern Festival status and the next evening window.
+  h(DROWNED_LANTERN_FESTIVAL);
+  {
+    const fest = currentFestival();
+    const nx = nextFestival(state.day, state.minuteOfDay, gameNowMs());
+    const why = fest.reason === 'tide' ? 'The evening high tide has lit the lanterns.' : fest.reason === 'season' ? 'It is the last night of the season.' : fest.reason === 'calendar' ? 'The calendar turns tonight.' : 'The lanterns are lit.';
+    const status = fest.active ? `<b class="ok">Underway now.</b> ${why}` : `Next lanterns ${festivalNextLabel(nx)}.`;
+    card(`<div><strong>${DROWNED_LANTERN_FESTIVAL}</strong><div class="dim">Evening high tides (17:30-23:30) string lanterns across the plaza, the docks and the sanctuary approaches. The last night of each season and the first day of each month always host one. Drifting tide-lanterns bring one Drowned Lantern Keepsake per festival night, and its recipe is craftable while the lanterns burn.</div><div>${status}</div></div>`, fest.active ? 'ready' : '');
   }
 
   h(`Today's Requests (Day ${state.day})`);
@@ -2741,7 +2764,9 @@ function recipeStatus(r: RecipeDef): { ok: boolean; lock: string; have: Array<{ 
   const dev = computeCompoundDevotion(state);
   const have = r.ingredients.map((i) => ({ name: ITEMS[i.itemId].name, have: state.inventory[i.itemId] ?? 0, qty: i.qty }));
   let lock = '';
+  const evLock = festivalRecipeLock(r.event, currentFestival().active);
   if (r.blueprint && !state.blueprints.includes(r.blueprint)) lock = LESSONS_NAMES[r.blueprint] ? `Needs Keziah's ${LESSONS_NAMES[r.blueprint]} lesson (she teaches on celestial nights, every 7th night)` : `Needs the ${BLUEPRINTS.find((b) => b.id === r.blueprint)?.name ?? 'blueprint'} (${BLUEPRINTS.find((b) => b.id === r.blueprint)?.npc ?? 'a villager'} has it)`;
+  else if (evLock) lock = evLock;
   else if ((r.manorReq ?? 0) > state.manorTier) lock = `Needs the ${MANOR_NAMES[r.manorReq!]} (Tithe Broker Obediah Marsh)`;
   else if (dev < r.devotionReq) lock = `Needs ${r.devotionReq} Devotion`;
   return { ok: !lock && have.every((h) => h.have >= h.qty), lock, have };
@@ -3171,6 +3196,20 @@ function tick(now: number): void {
       }
       lastWeatherKind = wx.kind;
     }
+    {
+      // Pass B: Drowned Lantern Festival entry/exit toasts and the once-per-festival-night keepsake claim.
+      const fest = currentFestival();
+      if (fest.active !== lastFestival) {
+        if (fest.active) {
+          const claimed = claimFestivalKeepsake(state, fest);
+          if (claimed) { addItem(state, FESTIVAL_KEEPSAKE, 1); saveState(state); soundEngine.playSfx('fanfare'); }
+          showToast(festivalEntryToast(fest, claimed));
+        } else if (lastFestival) {
+          showToast(festivalExitToast());
+        }
+        lastFestival = fest.active;
+      }
+    }
     const phase = getTimePhase(state.minuteOfDay);
 
     // Passive Dread & Sanity drift
@@ -3449,6 +3488,7 @@ function tick(now: number): void {
       toolTiers: ownedToolTiers(),
       barks,
       cue: firstTideCuePoint(),
+      festival: currentFestival().active,
     };
     world.render(rc, vw, vh);
     if (started && (hazeTick += 1) % 6 === 0) { shellEl.style.setProperty('--sky', world.skyHex); shellEl.style.setProperty('--haze', String(world.skyHaze)); shellEl.style.setProperty('--dread', String(state.dread / 100)); }
@@ -3517,6 +3557,13 @@ requestAnimationFrame(tick);
     (window as unknown as { __GC_TUTORIAL_REFRESH__?: () => void }).__GC_TUTORIAL_REFRESH__ = () => updateTutorialHud();
     (window as unknown as { __GC_PICKUPS__?: () => WorldPickup[] }).__GC_PICKUPS__ = () => pickups; // debug: find wash-ups for close-ups
     (window as unknown as { __GC_LIFE__?: () => unknown }).__GC_LIFE__ = () => world?.lifeStats; // debug: ambient critter counts
+    // Pass B: runtime-only festival override (&festival=1|0) and read-only festival snapshot for the visual gate.
+    if (q.has('festival')) { const f = String(q.get('festival')); festivalDebug.force = f === '1' || f === 'on' ? true : f === '0' || f === 'off' ? false : null; }
+    (window as unknown as { __GC_FESTIVAL__?: () => unknown }).__GC_FESTIVAL__ = () => ({
+      ...currentFestival(), presence: world?.festivalPresence ?? 0, ...(world?.festivalStats ?? { hanging: 0, drifting: 0 }),
+      next: nextFestival(state.day, state.minuteOfDay, gameNowMs()), claimed: state.festival.claimed.length, debug: festivalDebug.force,
+      toast: toastEl.textContent ?? '', toastVisible: toastEl.classList.contains('visible'),
+    });
     // Pass 21: movement-feel staging — &moveshot=skid|turn holds a braking / pivot skid pose with ground puffs for screenshots.
     if (q.get('moveshot') === 'skid' || q.get('moveshot') === 'turn') {
       moveDemo = q.get('moveshot') === 'skid' ? 1 : 2;
