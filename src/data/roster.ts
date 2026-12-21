@@ -248,7 +248,7 @@ export function curatorNote(itemId: string): string {
   const n = it?.name ?? 'specimen';
   const fish = FISH_BY_ID[itemId];
   const own = SPECIES_NOTES[itemId];
-  if (own) return NOTE(own, horror(itemId) || it?.rarity === 'eldritch');
+  if (own) return NOTE(own, !itemId.startsWith('piece_') && (horror(itemId) || it?.rarity === 'eldritch'));
   if (horror(itemId)) return NOTE(tpl(pick(HORROR_NOTES, itemId), n, ex.name), true);
   if (fish?.zones.includes('abyss')) return NOTE(tpl(pick(ABYSS_NOTES, itemId), n, ex.name));
   if (SEA_FORM[itemId]) return NOTE(pick(SEA_NOTES[SEA_FORM[itemId]] ?? MISC_NOTES, itemId));
