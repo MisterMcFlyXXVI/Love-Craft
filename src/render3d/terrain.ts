@@ -538,11 +538,15 @@ export function buildPeninsulaTerrain(): PeninsulaTerrain {
       const key = Math.round(tide01 * 200);
       if (key !== lastTide) { if (shallowMesh) shallowMesh.position.y = lift; if (chanMesh) chanMesh.position.y = lift * 0.6; shMat.opacity = 0.4 + tide01 * 0.32; chanMat.opacity = 0.55 + tide01 * 0.2; lastTide = key; }
       for (const m of puddleMeshes) (m.material as THREE.MeshBasicMaterial).opacity = Math.min(1, 0.9 + rain01 * 0.1);
-      puddleMeshes.forEach((m, i) => { if (puddles[i].oil) m.scale.setScalar(1 + tide01 * 0.28); else m.scale.setScalar(1 + rain01 * 0.45); });
+      puddleMeshes.forEach((m, i) => { const rip = 1 + Math.sin(t * (1.1 + chop01 * 1.4) + i * 1.7) * (0.012 + chop01 * 0.03 + rain01 * 0.02) * (puddles[i].oil ? 1.6 : 1); if (puddles[i].oil) m.scale.setScalar((1 + tide01 * 0.28) * rip); else m.scale.setScalar((1 + rain01 * 0.45) * rip); });
       deepTex.offset.set(t * 0.012, t * 0.008);
       shTex.offset.set(-t * 0.02, t * 0.015);
       freshTex.offset.set(t * 0.03, t * 0.05);
-      foamMat.opacity = Math.min(0.88, 0.5 + chop01 * 0.12 + (0.3 + chop01 * 0.1) * Math.sin(t * (1.7 + chop01 * 1.6)));
+      // Pass 22: surf sets. A slow swell envelope makes the shoreline foam surge and ebb; rougher seas surge harder and faster, calm ones barely at all.
+      const surge = Math.pow(0.5 + 0.5 * Math.sin(t * (0.42 + chop01 * 0.5)), 2);
+      foamMat.opacity = Math.min(0.9, 0.46 + surge * (0.1 + chop01 * 0.18) + chop01 * 0.1 + (0.26 + chop01 * 0.1) * Math.sin(t * (1.7 + chop01 * 1.6)) * (0.7 + 0.3 * surge));
+      // Dread tints the foam with the grade's water highlight (stays bright: it keeps the shoreline readable against the dark sea)
+      if (dread01 > 0.05) { const dw = dreadLookAt(dread01).water; tc.setRGB(Math.min(1, dw[0] * 1.5 + 0.35), Math.min(1, dw[1] * 1.5 + 0.35), Math.min(1, dw[2] * 1.5 + 0.35)); foamMat.color.multiplyScalar(0.6).add(tc.multiplyScalar(0.4 * Math.min(1, light01 + 0.3))); foamMat.color.r = Math.min(1, foamMat.color.r); foamMat.color.g = Math.min(1, foamMat.color.g); foamMat.color.b = Math.min(1, foamMat.color.b); }
       foamTex.offset.set(Math.sin(t * 0.9) * 0.04, Math.cos(t * 0.7) * 0.04);
       oceanMat.color.set('#cfe4ee');
       if (waterTint) oceanMat.color.lerp(waterTint, 0.8);

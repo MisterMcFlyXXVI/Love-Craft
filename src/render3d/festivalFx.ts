@@ -4,6 +4,7 @@ import { applyGcShader } from './gcShader';
 import { getPoolTex } from './gcMaterial';
 import { Kit } from './proceduralModels';
 import { PENINSULA_GRID, tileHeight } from '../state/gameState';
+import { setSway } from './sway';
 import { festivalLanternTint, type LanternKind } from '../data/festival';
 
 /**
@@ -147,10 +148,12 @@ export class FestivalFx {
         mix.makeTranslation(tmpV.x, tmpV.y, tmpV.z);
         const body = paper.clone();
         body.applyMatrix4(mix);
+        setSway(body, () => 0.05); // Pass 22: hangs from the wire and swings on the breeze; the shader phases it by world position
         (kind === 'amber' ? amberGeo : crimsonGeo).push(body);
         for (const dy of [0.13, -0.13]) {
           const cap = new THREE.BoxGeometry(0.1, 0.035, 0.1);
           cap.translate(x, y - 0.17 + dy, z);
+          setSway(cap, () => 0.05);
           capGeo.push(cap);
         }
         hanging++;

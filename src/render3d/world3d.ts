@@ -25,7 +25,7 @@ import {
   WORKBENCH_POS,
   isTileWalkable,
 } from '../state/gameState';
-import { h2, LAYOUT, NODES, reservedTile, sectorAt } from '../data/worldMap';
+import { CULT_SITES, h2, LAYOUT, NODES, reservedTile, sectorAt } from '../data/worldMap';
 import { spotOf } from '../data/villagers';
 import { VISITORS, VISITOR_BY_ID, visitorsPresent, visitorReaction, visitorSpotFor } from '../data/visitors';
 import { CAUSEWAY_LAMP_TILES, OBELISK_TILE, projectDone } from '../data/projects';
@@ -54,7 +54,7 @@ import { hatMount, dressUp, twinDress, type Dress } from './npcDress';
 import { isTreeProp, treeReady, treeSpeciesOf, treeYoung } from '../data/orchard';
 import { SeasonFx } from './seasonFx';
 import { WeatherFx } from './weatherFx';
-import { AmbientFx } from './ambientFx';
+import { AmbientFx, SmokeFx, type SmokeEmitter } from './ambientFx';
 import { tideHeightAt, tideInfo, weatherAt, weatherLookAt } from '../data/weather';
 import { WorldDecor } from './landmarks';
 import { BurstKind, TraverseFx } from './traverseFx';
@@ -242,6 +242,9 @@ export class World3D {
   private seasonFx!: SeasonFx;
   private weatherFx = new WeatherFx();
   private ambientFx = new AmbientFx();
+  private smoke = new SmokeFx();
+  private cultSmoke: SmokeEmitter[] = [];
+  private placedSmoke: SmokeEmitter[] = [];
   /** Pines take the foliage season (snow caps); roofs/towers take the roof season. Both stay vertex-coloured Lambert. */
   private matFoliage = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'foliage' });
   private matRoof = applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { season: 'roof' });
@@ -263,6 +266,11 @@ export class World3D {
   private camTarget = new THREE.Vector3();
   private camInit = false;
   private lastT = 0;
+  // Pass 22 action juice: swing beat (anticipation / contact / settle), traversal landing settle, placement pop + rotate kick
+  private beatT = -9; private beatPrevTimer = 0; private beatContact = false;
+  private landT = -9; private landAmp = 0; private tvPrevKind: string | null = null;
+  private placedSeen = new Set<string>(); private placedRot = new Map<string, number>(); private placedInit = false;
+  private ghostT = 0; private ghostYaw = 0; private ghostKick = 0; private ghostPrevRot = -1;
   private vw = 0;
   private vh = 0;
   private camDist = 20;
@@ -434,6 +442,8 @@ export class World3D {
     pen.add(this.seasonFx.group);
     pen.add(this.weatherFx.group);
     pen.add(this.ambientFx.group);
+    pen.add(this.smoke.group);
+    for (const c of CULT_SITES) if (c.kind !== 'sigil_stone') this.cultSmoke.push({ x: c.tx + 0.5 + (c.kind === 'ritual_lantern' ? 0.35 : 0), y: tileHeight(c.tx, c.ty) + (c.kind === 'tithe_shrine' ? 1.0 : 1.18), z: c.ty + 0.5, loc: 'peninsula', scale: c.kind === 'tithe_shrine' ? 1.1 : 0.8 });
     pen.add(this.life.group);
 
     // Pass 3: sea-stacks, ruins, wrecks, ladder hooks, dig spots, brush, stumps
@@ -837,6 +847,7 @@ export class World3D {
       p.body.rotation.x = -0.25 + tv.p * 0.5;
     } else p.body.rotation.x = tv && tv.kind === 'ladder' ? -0.12 : sb * (rc.playerSkidKind === 2 ? 0.16 : 0.30);
     if (tv && tv.kind === 'ladder') p.body.position.y += Math.abs(Math.sin(tv.p * 14)) * 0.05;
+    this.actionJuice(rc, p, t, dt, loc);
     this.decor.setLadders(state.installedLadders, rc.traverse?.kind === 'ladder' ? rc.traverse.spot ?? null : null);
     this.decor.setPoleTaken((state.inventory.vaulting_pole ?? 0) > 0);
     this.decor.sync(state);
@@ -905,6 +916,7 @@ export class World3D {
     this.festival.update(dt, t, peninsulaOn && !!rc.festival, night, tide01, d01);
     this.weatherFx.updateRain(dt, state.playerX, state.playerY, t);
     this.ambientFx.update(t, state.playerX, state.playerY, peninsulaOn ? Math.max(0, 1 - night * 1.4) * Math.max(0, 1 - wl.grey * 1.5) * (1 - d01 * 0.4) : 0, wl.wind, peninsulaOn, d01);
+    this.smoke.update(t, [...this.cultSmoke, ...this.placedSmoke], loc, wl.rain, night, d01);
     this.life.update({ t, dt, px: state.playerX, pz: state.playerY, night, season, rain: wl.rain, grey: wl.grey, wind: wl.wind, dread: d01, visible: peninsulaOn && !charCam() });
     this.terrain.setUnlocks(state.bridgeUnlocked);
     this.beam.rotation.y = t * 0.6;
@@ -924,6 +936,7 @@ export class World3D {
     this.updateLurkers(rc, dt, t);
     this.updateFishing(rc, dt, t);
     this.updateGhost(rc);
+    this.animatePlaced(t);
 
     // --- dread growth
     const pw = this.tmpV.set(state.playerX, 0, state.playerY);
@@ -993,6 +1006,8 @@ export class World3D {
     this.lightSources = this.lightSources.filter((l) => l.seed < 100);
     this.poolDecals = this.poolDecals.filter((d) => d.seed < 100);
     this.fx.detach(this.placedGroup);
+    this.placedSmoke = [];
+    const nextSeen = new Set<string>(); const nextRot = new Map<string, number>(); let fresh = 0;
     for (const pr of state.placedProps) {
       const tsp = treeSpeciesOf(pr.itemId);
       const obj = tsp ? buildTree(tsp, treeYoung(pr, state.day) ? 'sapling' : treeReady(pr, state.day) ? 'ripe' : 'bare') : this.propFor(pr.itemId);
@@ -1001,6 +1016,12 @@ export class World3D {
       g.position.set(pr.tx + 0.5, pr.location === 'peninsula' ? tileHeight(pr.tx, pr.ty) : 0, pr.ty + 0.5);
       g.rotation.y = -pr.rotation * (Math.PI / 2);
       g.userData.loc = pr.location;
+      g.userData.baseY = g.position.y;
+      const key = `${pr.uid}`;
+      if (this.placedInit && !this.placedSeen.has(key)) { fresh++; g.userData.popT = rc.timeSec; g.userData.popKind = 'place'; }
+      else if (this.placedInit && this.placedRot.has(key) && this.placedRot.get(key) !== pr.rotation) { g.userData.popT = rc.timeSec; g.userData.popKind = 'rotate'; g.userData.yaw = g.rotation.y; g.userData.from = -this.placedRot.get(key)! * (Math.PI / 2); }
+      nextSeen.add(key); nextRot.set(key, pr.rotation);
+      if (pr.itemId === 'iron_brazier') this.placedSmoke.push({ x: pr.tx + 0.5, y: g.position.y + 0.95, z: pr.ty + 0.5, loc: pr.location, scale: 1 });
       const sh = makeBlobShadow(tsp ? 0.9 : 0.55, 0.38);
       sh.position.y = 0.014;
       g.add(sh);
@@ -1017,6 +1038,9 @@ export class World3D {
       g.visible = pr.location === state.location;
       this.placedGroup.add(g);
     }
+    // a bulk change (load, migration, location sweep) is not a placement: only 1-2 new props pop
+    if (fresh > 2) for (const g of this.placedGroup.children) { g.userData.popT = undefined; }
+    this.placedSeen = nextSeen; this.placedRot = nextRot; this.placedInit = true;
   }
 
   private propFor(itemId: string): THREE.Object3D {
@@ -1492,9 +1516,81 @@ export class World3D {
   private ghostTileMat = applyGcShader(new THREE.MeshBasicMaterial({ color: '#7be07b', transparent: true, opacity: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
 
   /** Placement ghost: tinted prop + tile highlight + a facing arrow on the ground in front of it (green/bone = valid, rust = blocked). */
+  /**
+   * Pass 22: tactile beats on the player body. Tool swings get anticipation (a small crouch and lean back), contact (a forward
+   * squash with a few chips/dust) and a damped settle; vault and ladder get a take-off crouch and a landing rebound. All of it is a
+   * few percent of squash and a few hundredths of a radian of lean, applied to the body only: the camera never moves.
+   */
+  private actionJuice(rc: RenderContext, p: Actor, t: number, dt: number, loc: Loc): void {
+    let sy = 1, lean = 0;
+    // --- tool swing beat (rising edge of the swing timer starts a 0.55s beat)
+    const timer = rc.netSwingTimer;
+    if (timer > 0 && this.beatPrevTimer <= 0) { this.beatT = t; this.beatContact = false; }
+    this.beatPrevTimer = timer;
+    const age = t - this.beatT;
+    if (age >= 0 && age < 0.6) {
+      if (age < 0.1) { const a = age / 0.1; sy -= 0.05 * a; lean += 0.07 * a; }                // anticipation: crouch + lean back
+      else if (age < 0.2) { const a = (age - 0.1) / 0.1; sy -= 0.05 * (1 - a) + 0.03 * a; lean += 0.07 - 0.2 * a; } // strike forward: contact squash
+      else { const a = age - 0.2, k = Math.exp(-a * 8) * Math.cos(a * 22); sy -= 0.03 * k; lean += -0.13 * k; } // damped settle
+      if (!this.beatContact && age >= 0.14 && rc.state.activeTool !== 'rod') {
+        this.beatContact = true;
+        const tool = rc.state.activeTool, h = p.heading;
+        const fx = rc.state.playerX + Math.cos(h) * 0.62, fz = rc.state.playerY + Math.sin(h) * 0.62;
+        const gy = (loc === 'peninsula' ? groundHeight(fx, fz) : 0) + 0.08;
+        this.travFx.burst(tool === 'axe' ? 'chip' : tool === 'shovel' ? 'dirt' : 'dust', fx, gy, fz, 3, 0.3);
+      }
+    }
+    // --- traversal: take-off crouch, then a landing rebound after the arc ends
+    const tv = rc.traverse;
+    if (tv) {
+      const c = tv.p < 0.12 ? tv.p / 0.12 : Math.max(0, (0.2 - tv.p) / 0.08);
+      if (tv.kind === 'vault') { sy -= 0.1 * c; lean += 0.05 * c; }
+      else sy -= 0.04 * c;
+    }
+    const kind = tv ? tv.kind : null;
+    if (!kind && this.tvPrevKind) { this.landT = t; this.landAmp = this.tvPrevKind === 'vault' ? 0.12 : 0.05; }
+    this.tvPrevKind = kind;
+    const la = t - this.landT;
+    if (la >= 0 && la < 0.55) { const k = Math.exp(-la * 8) * Math.cos(la * 24); sy -= this.landAmp * k; lean -= this.landAmp * 0.4 * k; }
+    if (sy === 1 && lean === 0) return;
+    sy = THREE.MathUtils.clamp(sy, 0.86, 1.06);
+    p.body.scale.y *= sy;
+    const xz = 1 + (1 - sy) * 0.55; // volume-ish: squash widens, stretch narrows
+    p.body.scale.x *= xz; p.body.scale.z *= xz;
+    p.body.rotation.x += lean;
+    p.shadow.scale.multiplyScalar(1 + (1 - sy) * 0.8);
+    void dt;
+  }
+
+  /** Pass 22: newly placed props drop in with a contact squash and dust; rotated props ease to the new facing with a small kick. */
+  private animatePlaced(t: number): void {
+    for (const g of this.placedGroup.children) {
+      const u = g.userData as { popT?: number; popKind?: string; yaw?: number; from?: number; burst?: boolean; baseY?: number };
+      if (u.popT === undefined) continue;
+      const age = t - u.popT;
+      const base = u.baseY ?? 0;
+      if (age > 0.7) { g.scale.set(1, 1, 1); g.position.y = base; if (u.yaw !== undefined) g.rotation.y = u.yaw; u.popT = undefined; continue; }
+      if (u.popKind === 'place') {
+        const drop = Math.max(0, 1 - age / 0.1);
+        g.position.y = base + 0.22 * drop * drop;
+        if (age >= 0.1) {
+          const a = age - 0.1, k = Math.exp(-a * 8) * Math.cos(a * 26);
+          g.scale.set(1 + 0.09 * k, 1 - 0.16 * k, 1 + 0.09 * k);
+          if (!u.burst) { u.burst = true; this.travFx.burst('dust', g.position.x, base + 0.06, g.position.z, 5, 0.45); }
+        } else g.scale.set(1 - 0.03 * drop, 1 + 0.06 * drop, 1 - 0.03 * drop);
+      } else if (u.popKind === 'rotate' && u.yaw !== undefined && u.from !== undefined) {
+        let d = u.from - u.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+        g.rotation.y = u.yaw + d * Math.exp(-age * 15) * Math.cos(age * 12);
+        const k = Math.exp(-age * 9) * Math.cos(age * 24);
+        g.scale.set(1 + 0.04 * k, 1 - 0.07 * k, 1 + 0.04 * k);
+        if (!u.burst && age > 0.12) { u.burst = true; this.travFx.burst('dust', g.position.x, base + 0.05, g.position.z, 2, 0.25); }
+      }
+    }
+  }
+
   private updateGhost(rc: RenderContext): void {
     const pv = rc.placementPreview;
-    if (!pv) { if (this.ghost) this.ghost.obj.visible = false; return; }
+    if (!pv) { if (this.ghost) this.ghost.obj.visible = false; this.ghostPrevRot = -1; return; }
     if (!this.ghost || this.ghost.id !== pv.itemId) {
       if (this.ghost) this.scene.remove(this.ghost.obj);
       const gsp = treeSpeciesOf(pv.itemId);
@@ -1516,7 +1612,16 @@ export class World3D {
     const g = this.ghost.obj;
     g.visible = pv.tx >= 0;
     g.position.set(pv.tx + 0.5, rc.state.location === 'peninsula' ? tileHeight(pv.tx, pv.ty) : 0, pv.ty + 0.5);
-    g.rotation.y = -pv.rotation * (Math.PI / 2);
+    // rotation eases to the new facing and kicks a little squash when it snaps to a quarter turn
+    const wantYaw = -pv.rotation * (Math.PI / 2);
+    if (this.ghostPrevRot !== pv.rotation) { if (this.ghostPrevRot >= 0) this.ghostKick = 1; else this.ghostYaw = wantYaw; this.ghostPrevRot = pv.rotation; }
+    const gdt = Math.min(0.05, Math.max(0.001, rc.timeSec - (this.ghostT || rc.timeSec))); this.ghostT = rc.timeSec;
+    let dy = wantYaw - this.ghostYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    this.ghostYaw += dy * (1 - Math.exp(-gdt * 22));
+    this.ghostKick = Math.max(0, this.ghostKick - gdt * 4.5);
+    g.rotation.y = this.ghostYaw;
+    const kk = this.ghostKick * this.ghostKick;
+    g.scale.set(1 + 0.05 * kk, 1 - 0.07 * kk, 1 + 0.05 * kk);
     const pulse = 0.5 + 0.5 * Math.sin(rc.timeSec * 6);
     const ok = pv.valid;
     this.ghostMat.color.set(ok ? '#d4f5b0' : '#d0583c');

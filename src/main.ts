@@ -357,7 +357,10 @@ function resetMovementFeel(): void {
 }
 /** Ground surface under the player's feet, for stride-synced footsteps and skid foley. */
 function stepSurface(): StepSurface {
-  if (state.location === 'sanctum') return 'wood';
+  if (state.location === 'sanctum') {
+    const sx = Math.floor(state.playerX), sy = Math.floor(state.playerY);
+    return state.placedProps.some((p) => p.location === 'sanctum' && p.tx === sx && p.ty === sy && ITEMS[p.itemId]?.prop?.rug) ? 'rug' : 'wood';
+  }
   if (state.location === 'reliquary' || state.location === 'grotto') return 'stone';
   const tx = Math.floor(state.playerX), ty = Math.floor(state.playerY);
   const tile = PENINSULA_GRID[ty]?.[tx];
@@ -3437,6 +3440,7 @@ function tick(now: number): void {
     updateLurkers(dt);
     updateBarks(dt);
     soundEngine.updateAmbience(state.dread, timeSec);
+    soundEngine.setSpace(state.location === 'sanctum' ? 'sanctum' : state.location === 'reliquary' ? 'reliquary' : state.location === 'grotto' ? 'grotto' : 'outdoor', state.dread);
     soundEngine.updateWeather(state.location === 'peninsula' ? currentWeather().kind : 'clear', state.location === 'peninsula' ? currentTide().height : 0.4);
     updateHud();
 

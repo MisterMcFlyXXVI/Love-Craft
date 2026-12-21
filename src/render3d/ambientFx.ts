@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PENINSULA_GRID, PENINSULA_H, PENINSULA_W } from '../state/gameState';
 import { dreadLookAt } from '../data/dreadLook';
-import { applyGcShader } from './gcShader';
+import { applyGcShader, gcUniforms } from './gcShader';
 import { gcTexture } from './gcMaterial';
 
 /**
@@ -99,5 +99,72 @@ export class AmbientFx {
     }
     (this.glints.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     (this.glints.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+  }
+}
+
+/**
+ * Pass 22: wind-driven smoke. Braziers, ritual lanterns and the tithe shrine breathe thin smoke puffs: chunky square points
+ * (crisp like the glints), alpha-faded by age, normal-blended and capped low so they never wash out the scene. Everything is a
+ * pure function of time (no per-puff state): rise speed, lean and flutter follow the live wind uniform, and Dread adds a slow
+ * counter-wind swirl and a bone / ochre tint. Rain beats it down; at night it catches a little of the lantern warmth.
+ */
+const N_SMOKE_PER = 14, MAX_EMIT = 12;
+export interface SmokeEmitter { x: number; y: number; z: number; loc: string; scale?: number }
+
+export class SmokeFx {
+  readonly group = new THREE.Group();
+  private pts: THREE.Points;
+  private pos = new Float32Array(N_SMOKE_PER * MAX_EMIT * 3);
+  private col = new Float32Array(N_SMOKE_PER * MAX_EMIT * 4);
+  private mat: THREE.PointsMaterial;
+  private seed = new Float32Array(N_SMOKE_PER * MAX_EMIT);
+
+  constructor() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 4));
+    g.setDrawRange(0, 0);
+    this.mat = applyGcShader(new THREE.PointsMaterial({ size: 0.36, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true }));
+    this.pts = new THREE.Points(g, this.mat);
+    this.pts.frustumCulled = false;
+    this.pts.renderOrder = 4;
+    this.pts.name = 'smoke';
+    this.group.add(this.pts);
+    for (let i = 0; i < this.seed.length; i++) this.seed[i] = Math.random();
+  }
+
+  /** `rain01` flattens the plume; `night` warms it; `dread01` swirls and sickens it. */
+  update(t: number, emitters: readonly SmokeEmitter[], loc: string, rain01: number, night: number, dread01: number): number {
+    const list = emitters.filter((e) => e.loc === loc).slice(0, MAX_EMIT);
+    const geo = this.pts.geometry;
+    this.pts.visible = list.length > 0;
+    if (!list.length) return 0;
+    const wind = gcUniforms.uWind.value as number, wd = gcUniforms.uWindDir.value as THREE.Vector2;
+    const lean = (0.25 + wind * 1.3) * (1 - rain01 * 0.5);
+    const rise = (0.5 + (1 - rain01) * 0.2) * (1 - Math.min(0.4, wind * 0.3));
+    // bone-grey by day, ochre-bone with Dread; lantern-warm at night
+    const r0 = 0.84 - (1 - night) * 0.06 + dread01 * 0.06, g0 = 0.82 - (1 - night) * 0.06 - dread01 * 0.03, b0 = 0.76 - night * 0.16 - dread01 * 0.12;
+    let n = 0;
+    for (let ei = 0; ei < list.length; ei++) {
+      const e = list[ei], sc = e.scale ?? 1;
+      for (let k = 0; k < N_SMOKE_PER; k++) {
+        const idx = ei * N_SMOKE_PER + k, sd = this.seed[idx];
+        const life = (t / (3.4 + sd * 0.8) + k / N_SMOKE_PER + sd * 0.37) % 1;
+        const h = life * rise * 1.9 * sc;
+        const drift = life * life * lean * 1.6 * sc;
+        const flutter = Math.sin(t * (1.4 + wind) + sd * 40 + life * 6) * 0.05 * life * sc;
+        const swirl = dread01 * 0.22 * life * sc;
+        this.pos[n * 3] = e.x + wd.x * drift + flutter + Math.cos(t * 0.6 + sd * 20) * swirl;
+        this.pos[n * 3 + 1] = e.y + h;
+        this.pos[n * 3 + 2] = e.z + wd.y * drift - flutter * 0.7 + Math.sin(t * 0.6 + sd * 20) * swirl;
+        const a = Math.sin(Math.PI * life) * (0.5 + dread01 * 0.06) * (1 - rain01 * 0.4);
+        this.col[n * 4] = r0; this.col[n * 4 + 1] = g0; this.col[n * 4 + 2] = b0; this.col[n * 4 + 3] = a;
+        n++;
+      }
+    }
+    geo.setDrawRange(0, n);
+    (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    return n;
   }
 }

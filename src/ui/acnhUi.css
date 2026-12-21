@@ -810,3 +810,44 @@ button.eldritch-btn { font-family: var(--font-body); font-weight: 800; letter-sp
   .pp-actions .eldritch-btn { padding: 3px 9px; font-size: 0.68rem; }
   .pp-hint { font-size: 0.58rem; }
 }
+
+/* ---- Pass 22 polish: crisp, unhurried menu motion (no layout changes, so 390x844 / 480x320 ergonomics are untouched) ---- */
+/* Entering a modal / dialogue restarts these (display none -> flex); `backwards` fill keeps no retained transform afterwards. */
+@keyframes p22PanelIn { from { opacity: 0; transform: translateY(10px) scale(0.975); } to { opacity: 1; transform: none; } }
+@keyframes p22PlaqueIn { from { opacity: 0; transform: translateY(12px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes p22Fade { from { opacity: 0; } to { opacity: 1; } }
+.modal-backdrop { animation: p22Fade 0.14s ease-out backwards; }
+.modal-panel { animation: p22PanelIn 0.2s cubic-bezier(0.2, 0.9, 0.3, 1) backwards; }
+.dialogue-box { animation: p22PlaqueIn 0.2s cubic-bezier(0.2, 0.9, 0.3, 1) backwards; }
+.dialogue-choices .eldritch-btn { animation: p22Fade 0.14s ease-out backwards; }
+.dialogue-choices .eldritch-btn:nth-child(2) { animation-delay: 0.03s; }
+.dialogue-choices .eldritch-btn:nth-child(3) { animation-delay: 0.06s; }
+.dialogue-choices .eldritch-btn:nth-child(n+4) { animation-delay: 0.09s; }
+.dialogue-choices .eldritch-btn, .modal-panel .eldritch-btn { transition: transform 0.09s ease-out, filter 0.12s, box-shadow 0.12s, border-color 0.12s; }
+.dialogue-choices .eldritch-btn:not(:disabled):active, .modal-panel .eldritch-btn:not(:disabled):active { transform: translateY(1px) scale(0.97); }
+.eldritch-btn:focus-visible, .satchel-pouch:focus-visible, .storage-card:focus-visible, .tool-chip:focus-visible { outline: 2px solid #ffd877; outline-offset: 2px; }
+
+/* Tool wheel: quicker open with a small overshoot, wedges lift on hover/focus and press in */
+.tool-wheel-layer { transition: background 0.14s; }
+.tool-wheel { transition: transform 0.16s cubic-bezier(0.2, 1.25, 0.4, 1), opacity 0.1s; }
+.tool-wheel .wedge { transform-box: fill-box; transform-origin: center; transition: transform 0.1s ease-out; }
+.tool-wheel .wedge > path { transition: fill 0.09s, stroke 0.09s, stroke-width 0.09s; }
+.tool-wheel .wedge.hi { transform: scale(1.045); }
+.tool-wheel .wedge.hi > path { stroke: #ffe3a0; stroke-width: 2; }
+.tool-wheel .wedge:active { transform: scale(0.97); }
+.tool-wheel .wedge.passive.hi { opacity: 0.92; }
+
+/* Satchel / storage grids: only real pointers get hover lift; touch gets a tidy press */
+.satchel-pouch, .storage-card { transition: border-color 0.1s, transform 0.1s ease-out, box-shadow 0.1s, filter 0.1s; }
+.satchel-pouch:active, .storage-card:active { transform: translateY(1px) scale(0.965); }
+@media (hover: hover) {
+  .satchel-pouch:not(.sel):hover { border-color: #d6b46a; transform: translateY(-1px); filter: brightness(1.08); }
+  .storage-card:hover { border-color: #b89a4a; transform: translateY(-1px); filter: brightness(1.07); }
+  .tool-chip:hover { filter: brightness(1.1); }
+}
+@keyframes p22Rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+#satchel-tag { animation: p22Rise 0.12s ease-out backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop, .modal-panel, .dialogue-box, .dialogue-choices .eldritch-btn, #satchel-tag { animation: none; }
+  .tool-wheel, .tool-wheel .wedge, .satchel-pouch, .storage-card { transition: none; }
+}

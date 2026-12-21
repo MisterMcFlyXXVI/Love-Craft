@@ -2,7 +2,15 @@ import { NpcDef } from '../types';
 
 export type SfxKind = 'pickup' | 'splash' | 'bite' | 'craft' | 'place' | 'sigil' | 'thunder' | 'net' | 'plop' | 'bigsplash' | 'scare' | 'fanfare' | 'choir' | 'vault' | 'land' | 'climb' | 'dig' | 'chop' | 'thud' | 'coin';
 /** Ground surface for footsteps and skids (Pass 21). `cobble` is kept as an alias for stone. */
-export type StepSurface = 'grass' | 'stone' | 'wood' | 'wet' | 'sand' | 'cobble';
+export type StepSurface = 'grass' | 'stone' | 'wood' | 'wet' | 'sand' | 'cobble' | 'rug';
+/** Pass 22: where the listener is. Outdoors the breeze/surf beds are open; indoors they muffle and a room tail + tone appear. */
+export type SoundSpace = 'outdoor' | 'sanctum' | 'reliquary' | 'grotto';
+const SPACES: Record<SoundSpace, { bed: number; lp: number; wet: number; delay: number; fb: number; tone: number; toneHz: number }> = {
+  outdoor: { bed: 1, lp: 16000, wet: 0, delay: 0.05, fb: 0.2, tone: 0, toneHz: 110 },
+  sanctum: { bed: 0.22, lp: 700, wet: 0.16, delay: 0.07, fb: 0.32, tone: 0.011, toneHz: 110 },
+  reliquary: { bed: 0.14, lp: 480, wet: 0.3, delay: 0.115, fb: 0.5, tone: 0.014, toneHz: 55 },
+  grotto: { bed: 0.4, lp: 360, wet: 0.38, delay: 0.17, fb: 0.56, tone: 0.016, toneHz: 41 },
+};
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -23,6 +31,18 @@ class SoundEngine {
   private noiseBuf: AudioBuffer | null = null;
   private lastCreakAt = 0;
   private lastFoghornAt = 0;
+  // Pass 22 acoustic depth
+  private bedBus: GainNode | null = null;
+  private bedLP: BiquadFilterNode | null = null;
+  private roomIn: GainNode | null = null;
+  private roomWet: GainNode | null = null;
+  private roomDelay: DelayNode | null = null;
+  private roomFb: GainNode | null = null;
+  private toneGain: GainNode | null = null;
+  private toneOsc: OscillatorNode | null = null;
+  private toneOsc2: OscillatorNode | null = null;
+  private space: SoundSpace = 'outdoor';
+  private dread01 = 0;
 
   public unlock(): void {
     if (this.started) {
@@ -39,6 +59,7 @@ class SoundEngine {
     this.masterGain.gain.value = this.muted ? 0 : 0.45;
     this.masterGain.connect(this.ctx.destination);
 
+    this.initSpace();
     this.initAmbientBed();
     this.started = true;
   }
@@ -52,6 +73,60 @@ class SoundEngine {
 
   public isMuted(): boolean {
     return this.muted;
+  }
+
+  /** Pass 22: an outdoor-bed bus (muffled indoors), a short feedback-delay room tail for foley and chimes, and a quiet room tone. */
+  private initSpace(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const c = this.ctx;
+    this.bedLP = c.createBiquadFilter(); this.bedLP.type = 'lowpass'; this.bedLP.frequency.value = SPACES.outdoor.lp;
+    this.bedBus = c.createGain(); this.bedBus.gain.value = 1;
+    this.bedLP.connect(this.bedBus); this.bedBus.connect(this.masterGain);
+    this.roomIn = c.createGain(); this.roomIn.gain.value = 1;
+    this.roomDelay = c.createDelay(0.5); this.roomDelay.delayTime.value = SPACES.outdoor.delay;
+    this.roomFb = c.createGain(); this.roomFb.gain.value = SPACES.outdoor.fb;
+    const damp = c.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 2600;
+    this.roomWet = c.createGain(); this.roomWet.gain.value = 0;
+    this.roomIn.connect(this.roomDelay); this.roomDelay.connect(damp); damp.connect(this.roomFb); this.roomFb.connect(this.roomDelay);
+    damp.connect(this.roomWet); this.roomWet.connect(this.masterGain);
+    this.toneGain = c.createGain(); this.toneGain.gain.value = 0;
+    const toneLP = c.createBiquadFilter(); toneLP.type = 'lowpass'; toneLP.frequency.value = 420;
+    this.toneOsc = c.createOscillator(); this.toneOsc2 = c.createOscillator();
+    this.toneOsc.type = 'sine'; this.toneOsc2.type = 'triangle';
+    this.toneOsc.frequency.value = 110; this.toneOsc2.frequency.value = 165.4;
+    this.toneOsc.connect(toneLP); this.toneOsc2.connect(toneLP); toneLP.connect(this.toneGain); this.toneGain.connect(this.masterGain);
+    this.toneOsc.start(); this.toneOsc2.start();
+  }
+
+  /** Pass 22: call each frame. Eases the beds, room tail and room tone toward the current space; Dread stretches the tail and warbles the tone. */
+  public setSpace(space: SoundSpace, dread: number): void {
+    this.dread01 = Math.max(0, Math.min(1, dread / 100));
+    this.space = space;
+    if (!this.ctx || !this.bedBus || !this.bedLP || !this.roomWet || !this.roomDelay || !this.roomFb || !this.toneGain || !this.toneOsc || !this.toneOsc2) return;
+    const sp = SPACES[space], d = this.dread01, now = this.ctx.currentTime;
+    this.bedBus.gain.setTargetAtTime(sp.bed, now, 0.35);
+    this.bedLP.frequency.setTargetAtTime(sp.lp, now, 0.35);
+    this.roomWet.gain.setTargetAtTime(sp.wet * (1 + d * 0.5), now, 0.3);
+    this.roomDelay.delayTime.setTargetAtTime(sp.delay * (1 + d * 0.35), now, 0.4);
+    this.roomFb.gain.setTargetAtTime(Math.min(0.72, sp.fb + d * 0.12), now, 0.4);
+    this.toneGain.gain.setTargetAtTime(this.muted ? 0 : sp.tone * (1 + d * 0.8), now, 0.5);
+    this.toneOsc.frequency.setTargetAtTime(sp.toneHz, now, 0.5);
+    this.toneOsc2.frequency.setTargetAtTime(sp.toneHz * (1.5 + d * 0.035), now, 0.5); // a fifth that sours toward a tritone-ish beat with Dread
+  }
+
+  /** Route a foley/chime node to the master and (quietly) to the room tail so enclosed spaces ring a little. */
+  private out(node: AudioNode, send = 1): void {
+    if (!this.masterGain) return;
+    node.connect(this.masterGain);
+    if (this.roomIn && this.space !== 'outdoor' && send > 0) {
+      if (send === 1) node.connect(this.roomIn);
+      else { const g = this.ctx!.createGain(); g.gain.value = send; node.connect(g); g.connect(this.roomIn); }
+    }
+  }
+
+  /** Dread bends pitch down and wide: 1 at Dread 0, about 0.94 at 100, with random wobble that grows with Dread. */
+  private dreadPitch(): number {
+    return 1 - this.dread01 * 0.06 + (Math.random() - 0.5) * this.dread01 * 0.025;
   }
 
   private initAmbientBed(): void {
@@ -89,7 +164,7 @@ class SoundEngine {
 
     surfSrc.connect(this.surfFilter);
     this.surfFilter.connect(this.surfGain);
-    this.surfGain.connect(this.masterGain);
+    this.surfGain.connect(this.bedLP!);
     surfSrc.start();
 
     // Sub-bass Dread drone (41Hz + 43.2Hz beating)
@@ -143,7 +218,7 @@ class SoundEngine {
     rainHP.frequency.value = 1500;
     this.rainGain = this.ctx.createGain();
     this.rainGain.gain.value = 0;
-    rainSrc.connect(rainHP); rainHP.connect(this.rainGain); this.rainGain.connect(this.masterGain);
+    rainSrc.connect(rainHP); rainHP.connect(this.rainGain); this.rainGain.connect(this.bedLP!);
     rainSrc.start();
     const windSrc = mk();
     this.windFilter = this.ctx.createBiquadFilter();
@@ -158,7 +233,7 @@ class SoundEngine {
     gust.start();
     this.windGain = this.ctx.createGain();
     this.windGain.gain.value = 0;
-    windSrc.connect(this.windFilter); this.windFilter.connect(this.windGain); this.windGain.connect(this.masterGain);
+    windSrc.connect(this.windFilter); this.windFilter.connect(this.windGain); this.windGain.connect(this.bedLP!);
     windSrc.start();
   }
 
@@ -239,7 +314,7 @@ class SoundEngine {
     const t = this.ctx.currentTime;
     const code = char.toLowerCase().charCodeAt(0);
     const pitchMod = 0.88 + ((code % 11) / 11) * 0.28;
-    const dreadWarp = 1 + (Math.random() - 0.5) * (dread / 450);
+    const dreadWarp = (1 + (Math.random() - 0.5) * (dread / 450)) * (1 - Math.min(1, dread / 100) * 0.05); // Dread drags voices a touch flat as well as shaky
     const freq = npc.voicePitch * pitchMod * dreadWarp;
 
     const osc = this.ctx.createOscillator();
@@ -260,7 +335,7 @@ class SoundEngine {
 
     osc.connect(filt);
     filt.connect(g);
-    g.connect(this.masterGain);
+    this.out(g, 0.35);
     osc.start(t);
     osc.stop(t + 0.075);
   }
@@ -419,7 +494,7 @@ class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(f);
     f.connect(g);
-    g.connect(this.masterGain);
+    this.out(g, 0.5);
     src.start(t, Math.random() * 0.2);
     src.stop(t + dur + 0.02);
   }
@@ -430,23 +505,25 @@ class SoundEngine {
     const t = this.ctx.currentTime;
     const s = surface === 'cobble' ? 'stone' : surface;
     const p = Math.max(0.35, Math.min(1.25, power));
-    const prof: Record<'grass' | 'stone' | 'wood' | 'wet' | 'sand', { type: OscillatorType; base: number; end: number; dur: number; vol: number }> = {
+    const prof: Record<'grass' | 'stone' | 'wood' | 'wet' | 'sand' | 'rug', { type: OscillatorType; base: number; end: number; dur: number; vol: number }> = {
       grass: { type: 'sine', base: 96, end: 52, dur: 0.07, vol: 0.038 },
       stone: { type: 'triangle', base: 164, end: 45, dur: 0.055, vol: 0.045 },
       wood: { type: 'sine', base: 118, end: 58, dur: 0.065, vol: 0.05 },
       wet: { type: 'sine', base: 128, end: 250, dur: 0.09, vol: 0.036 },
       sand: { type: 'sine', base: 86, end: 42, dur: 0.07, vol: 0.038 },
+      rug: { type: 'sine', base: 78, end: 46, dur: 0.06, vol: 0.026 },
     };
     const pr = prof[s];
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = pr.type;
-    osc.frequency.setValueAtTime(pr.base + Math.random() * 22, t);
-    osc.frequency.exponentialRampToValueAtTime(pr.end, t + pr.dur);
+    const dp = this.dreadPitch();
+    osc.frequency.setValueAtTime((pr.base + Math.random() * 22) * dp, t);
+    osc.frequency.exponentialRampToValueAtTime(pr.end * dp, t + pr.dur);
     g.gain.setValueAtTime(pr.vol * p, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + pr.dur + 0.01);
     osc.connect(g);
-    g.connect(this.masterGain);
+    this.out(g, 0.5);
     osc.start(t);
     osc.stop(t + pr.dur + 0.02);
     // scuff / texture layer: dry hiss on grass and sand, crisp tick on stone, hollow knock on wood, splash on wet ground
@@ -454,6 +531,7 @@ class SoundEngine {
     else if (s === 'sand') this.noisePuff('bandpass', 760, 520, 0.9, 0.02 * p, 0.1, t + 0.005);
     else if (s === 'stone') this.noisePuff('bandpass', 2400, 1700, 1.4, 0.016 * p, 0.045, t);
     else if (s === 'wood') this.noisePuff('bandpass', 900, 640, 1.2, 0.016 * p, 0.06, t);
+    else if (s === 'rug') this.noisePuff('lowpass', 600, 380, 0.7, 0.014 * p, 0.07, t);
     else this.noisePuff('highpass', 1900, 3200, 0.8, 0.022 * p, 0.12, t + 0.004);
   }
 
@@ -461,7 +539,7 @@ class SoundEngine {
   public playSkid(surface: StepSurface, power = 1): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const t = this.ctx.currentTime;
-    const s = surface === 'cobble' ? 'stone' : surface;
+    const s = surface === 'cobble' ? 'stone' : surface === 'rug' ? 'sand' : surface;
     const p = Math.max(0.4, Math.min(1.2, power));
     if (s === 'wet') {
       this.noisePuff('highpass', 2400, 5200, 0.7, 0.05 * p, 0.30, t);
@@ -484,7 +562,7 @@ class SoundEngine {
     g.gain.setValueAtTime(0.05 * p, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
     osc.connect(g);
-    g.connect(this.masterGain);
+    this.out(g, 0.5);
     osc.start(t);
     osc.stop(t + 0.28);
   }
@@ -528,16 +606,18 @@ class SoundEngine {
     }
     if (kind === 'coin') {
       // bright two-note coin chime (E6 -> B6 -> E7 sparkle)
+      const dp = this.dreadPitch();
       [1318.5, 1975.5, 2637].forEach((f, idx) => {
         if (!this.ctx || !this.masterGain) return;
         const osc = this.ctx.createOscillator(); const g = this.ctx.createGain();
         osc.type = 'square';
         const start = t + idx * 0.07;
-        osc.frequency.setValueAtTime(f, start);
+        osc.frequency.setValueAtTime(f * dp, start);
+        if (this.dread01 > 0.3) osc.detune.setValueAtTime(this.dread01 * 14 * (idx % 2 ? 1 : -1), start); // sour, beating partials as Dread climbs
         g.gain.setValueAtTime(0.0001, start);
         g.gain.linearRampToValueAtTime(0.07, start + 0.01);
         g.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
-        osc.connect(g); g.connect(this.masterGain);
+        osc.connect(g); this.out(g, 0.6);
         osc.start(start); osc.stop(start + 0.4);
       });
       return;
@@ -548,6 +628,7 @@ class SoundEngine {
     }
 
     if (kind === 'pickup' || kind === 'craft' || kind === 'sigil') {
+      const dp = this.dreadPitch();
       const notes =
         kind === 'sigil' ? [220, 277.18, 329.63, 440] : kind === 'craft' ? [196, 261.63, 311.13] : [330, 415.3];
       notes.forEach((f, idx) => {
@@ -556,12 +637,13 @@ class SoundEngine {
         const g = this.ctx.createGain();
         osc.type = kind === 'sigil' ? 'sine' : 'triangle';
         const start = t + idx * 0.06;
-        osc.frequency.setValueAtTime(f, start);
+        osc.frequency.setValueAtTime(f * dp, start);
+        if (this.dread01 > 0.3) osc.detune.setValueAtTime(this.dread01 * 12 * (idx % 2 ? 1 : -1), start);
         g.gain.setValueAtTime(0.0001, start);
         g.gain.linearRampToValueAtTime(0.12, start + 0.015);
         g.gain.exponentialRampToValueAtTime(0.0001, start + (kind === 'sigil' ? 0.55 : 0.22));
         osc.connect(g);
-        g.connect(this.masterGain);
+        this.out(g, 0.6);
         osc.start(start);
         osc.stop(start + 0.6);
       });
