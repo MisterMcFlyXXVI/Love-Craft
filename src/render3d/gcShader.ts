@@ -140,6 +140,12 @@ const FRAG_SHIFT = /* glsl */ `
     vec3 gcOut = max(gcRamp * gcGain + gcChroma * gcKeep, vec3(0.0));
     diffuseColor.rgb = mix(diffuseColor.rgb, gcOut, clamp(uDread * 0.82, 0.0, 0.82));
   }
+  // Pass 23 silhouette floor: near-black cloth, bark and foliage shadow lift to a readable dark (never a flat black blob).
+  // The lift is tinted, not grey: warm umber by day, bruised indigo as Dread climbs, so it reads as colour in shade.
+  float gcFloorL = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+  float gcFloor = max(0.0, 0.115 - gcFloorL);
+  vec3 gcFloorTint = mix(vec3(1.0, 0.86, 0.74), vec3(0.62, 0.7, 1.15), smoothstep(0.0, 0.7, uDread));
+  diffuseColor.rgb += gcFloor * gcFloorTint;
 }
 `;
 
@@ -227,7 +233,7 @@ export function applyGcShader<T extends THREE.Material>(material: T, opts: GcSha
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SIGHT}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${opts.oil ? OIL : ''}\n${opts.season ? SEASON_CODE[opts.season] : ''}\n${FRAG_SHIFT}`);
   };
-  material.customProgramCacheKey = () => `gc-rolling-log-v8-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
+  material.customProgramCacheKey = () => `gc-rolling-log-v9-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
   return material;
 }
 

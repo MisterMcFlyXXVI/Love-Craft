@@ -2,7 +2,8 @@ import { SAPLING_PRICE, TREE_SPECIES } from './orchard';
 import { COSTS, fmtT, nice, shopPrice } from './economy';
 import type { RosterSave, SaveState } from '../types';
 import { ITEMS } from './catalog';
-import { FISH_BY_ID } from './fishCatalog';
+import { BUG_BY_ID, FISH_BY_ID } from './fishCatalog';
+import { BUG_FORM, SEA_FORM } from './contentFauna';
 import { EXHIBIT_BY_ID, exhibitOf } from './museum';
 import { projectDone } from './projects';
 import { FURN_IDS } from './furniture';
@@ -154,14 +155,118 @@ export function curatorReaction(itemId: string): { line: string; mood: 'glee' | 
   if (it.museumWing === 'lithic') return { line: fill(pick(RELICY, itemId)), mood: 'glee' };
   return { line: fill(pick(ENTHUSIASTIC, itemId)), mood: 'glee' };
 }
-/** A line under each plaque: the live tie between exhibit and curator. */
+// ---------------------------------------------------------------- curator's notes (Pass 23): every plaque reads differently
+const NOTE = (line: string, wavering = false): string => `Curator's note (Armitage${wavering ? ', handwriting wavering' : ''}): "${line}"`;
+const HORROR_NOTES = [
+  'Please do not feed the {ex}. It has not asked for food. It has asked for... other things.',
+  'The {n} has moved since Tuesday. The {ex} has not. I have stopped drawing conclusions.',
+  'I catalogued the {n} twice. The second entry disagrees with the first. I have kept both.',
+  'It watches the door, not the glass. I have asked the night porter to stop whistling near it.',
+  'Do NOT hum near the {n}. It hums back. In a key I do not own.',
+  'The {n} was labelled in my own hand. I do not remember writing the label. The ink is still wet.',
+  'Count the eyes on the {n} before you leave. Count them again as you leave. Tell me if they differ.',
+  'It is cold within a yard of the {n}. The {ex} fogs the glass from the inside.',
+  'I found the {n} facing the wall this morning. The case was locked. I have the only key.',
+  'Salt appears under the {n} each dawn. I sweep it. I do not ask where it comes from.',
+  'The {n} is quieter when Zadok visits. I have not told Zadok.',
+  'Visitors report the {n} blinks first. I report nothing. I have a pension to consider.',
+];
+const ABYSS_NOTES = [
+  'Pressure-adapted. Sat in my dreams for a week. Not recommended.',
+  'Collected below the colossus. The {n} tolerates lamplight, and nothing else I have offered.',
+  'Eyes the size of saucers, and no use for them down there. I find that unkind of the world.',
+  'It arrived in the pool already named. I did not ask by whom.',
+];
+// ordinary fish: opener keyed to the shadow, a habit keyed to where it bites, a closer keyed to the id
+const FISH_SIZE_OPEN: Record<string, string[]> = {
+  tiny: ['A tiddler, and a proud one.', 'Barely a mouthful; I measured it twice to be kind.', 'Small enough to lose in a teacup. I nearly did.'],
+  small: ['A tidy little thing, no more than a hand-span.', 'Modest in size, immodest in habits.', 'Fits the palm. Fights like it does not know that.'],
+  medium: ['A respectable middleweight.', 'Good honest proportions: you could put it on a plate or a plaque.', 'Mid-sized, mid-tempered, and entirely mine now.'],
+  large: ['A substantial specimen. The glass creaks politely.', 'Heavy as a toddler and about as cooperative.', 'It took two of us and a very quiet word.'],
+  huge: ['Colossal. I have had the tank re-measured.', 'The tank is, strictly, too small. The fish has not complained. Yet.', 'I had to stand on the stool to read its gills.'],
+  anomaly: ['Its outline will not sit still on the page.', 'Shadows disagree about its size. So do I.'],
+};
+const FISH_ZONE_FACT: Record<string, string[]> = {
+  surf: ['Taken in the open surf, where the water is honest about its intentions.', 'A surf-runner: it prefers the breakers to the quiet.'],
+  dock: ['A pier-lurker; it knows the sound of boots on planks.', 'Haunts the pilings and has opinions about bait.'],
+  tidepool: ['Lives where the rocks hold the tide: patient, pooled, mildly smug.', 'A tidepool native, and rather shy of the clear light.'],
+  abyss: ['Pulled up from the Grotto pool, against its better judgement.'],
+};
+const FISH_PHASE_FACT: Record<string, string> = {
+  dawn: 'It bites at first light.', afternoon: 'It prefers the long afternoon.', dusk: 'It rises at dusk, like a bad idea.', witching: 'It only takes the hook in the small hours.',
+};
+const FISH_ROD_FACT = ['', ' Any rod will do.', ' It wanted a better rod than most.'];
+const FISH_CLOSER = [
+  'Labelled in my best hand.', 'I have promised it a decent view.', 'It is, I think, flattered.', 'Entered in the ledger, in ink, with a flourish.', 'Visitors will pretend to understand it.',
+];
+// sea creatures by body form
+const SEA_NOTES: Record<string, string[]> = {
+  star: ['Five arms, no opinions, and a tidy way of leaving a rock. Charming.', 'It regrows what you lose of it. I am a little jealous.'],
+  urchin: ['Mind the spines: they have already had a word with my glove.', 'A pincushion with a grudge. Beautiful, in its way.'],
+  jelly: ['Drifts as if the room had a tide. I keep the lamp dim for it.', 'Ninety-five percent water and all of it smug.'],
+  crab: ['Sideways by nature, and by temperament. It sulked in the bucket.', 'Armoured, shifty, and surprisingly good company.'],
+  octo: ['It opened the latch twice. I have changed the latch.', 'Eight arms and the manners of none of them.'],
+  shell: ['A small house with a smaller tenant. I knocked, and was ignored.', 'Spiralled and self-contained. I admire it.'],
+  slug: ['Gorgeous, soft and entirely indefensible. Do not touch the frills.', 'A jewel with no spine at all.'],
+  worm: ['Segments, bristles, no shame. Marvellous work from the tide.', 'It tied itself in a knot to avoid being measured.'],
+  horse: ['It held on to my pencil with its tail for a full minute.', 'Upright, absurd and dignified. The best kind of animal.'],
+  ray: ['It glides rather than swims, and rather resents the glass.', 'A flat, patient shape that makes the whole tank feel older.'],
+};
+// critters by body form, with a note keyed to the hour and the season they favour
+const BUG_FORM_NOTES: Record<string, string[]> = {
+  beetle: ['A beetle: armour first, questions later. Pinned at dawn. It did not accept my apology.', 'Lacquered wing-cases, a very serious walk. I gave it a lens to be vain in.'],
+  moth: ['Powdered wings, a love of lamps. I leave the case lit for it and it is very rude about it.', 'It circled the wick until I gave up the lamp. Fair trade.'],
+  spider: ['Eight legs, one patient plan. I do not turn my back on the jar.', 'It built in the corner of the case overnight. I let it.'],
+  hopper: ['Springs like a sprung latch. Catching it was mostly luck and a hat.', 'Legs out of proportion to its ambitions. I approve.'],
+  dragon: ['Four wings, no patience for us. It hovers over the glass like it owns the lease.', 'Glass-winged and impossible. I drew it from memory because it would not stay.'],
+  snail: ['A slow, shining road behind it, and no deadline. Restful to look at.', 'Carries its whole house and still takes the long way round.'],
+  crawler: ['A crawler of many legs and no remorse. Kept cool and dark; it prefers that.', 'It tested every corner of the jar for exits. Admirable thoroughness.'],
+  cricket: ['It sings when the lamps go down. The Reliquary has never been so well scored.', 'Small, loud and rhythmical. I am, on balance, delighted.'],
+  worm: ['Soft, patient, tireless. The garden thinks very well of it, and so do I.', 'An unlovely thing doing quiet, essential work. Respect.'],
+};
+const BUG_PHASE_TAIL: Record<string, string> = { dawn: ' Taken at dawn.', afternoon: ' Netted in the afternoon.', dusk: ' Caught at dusk.', witching: ' Found only after midnight.' };
+const BUG_SEASON_TAIL: Record<string, string> = { spring: ' A spring species.', summer: ' It is a summer thing.', autumn: ' Autumn, mostly.', winter: ' It endures the frost, which I find rude.' };
+const RELIC_NOTES = [
+  'A fine find, catalogued with a gold nib.',
+  'The {n} has a weight that its size does not explain. Gently, now.',
+  'No maker\'s mark, which is a maker\'s mark of its own kind.',
+  'It was colder than the room when I unwrapped it. It has warmed since. I am not sure I like that.',
+  'Provenance: the strand, the tide, and someone else\'s bad luck.',
+];
+const MISC_NOTES = [
+  'An unexpected donation. Filed under "Curious, pending".',
+  'Catalogued out of enthusiasm rather than any rule I can name.',
+  'The {n}: it does not fit a drawer, so it has been given a shelf.',
+];
+const tpl = (line: string, n: string, ex: string): string => line.replace(/\{n\}/g, n).replace(/\{ex\}/g, ex);
+
+/** A line under each plaque: the live tie between exhibit and curator. It varies with the item: horrors, deep-pool fish, sea creatures (by body form), critters (by form, hour and season), ordinary fish (by size, haunt, bite time and rod) and relics. */
 export function curatorNote(itemId: string): string {
   const ex = EXHIBIT_BY_ID[exhibitOf(itemId)];
-  if (horror(itemId)) return `Curator's note (Armitage, handwriting wavering): "Please do not feed the ${ex.name}. It has not asked for food. It has asked for... other things."`;
-  if (FISH_BY_ID[itemId]?.zones.includes('abyss')) return 'Curator\'s note (Armitage): "Pressure-adapted. Sat in my dreams for a week. Not recommended."';
-  if (ITEMS[itemId]?.museumWing === 'entomology') return 'Curator\'s note (Armitage): "Pinned at dawn. I apologised. It did not accept."';
-  if (ITEMS[itemId]?.museumWing === 'lithic') return PIECE_BY_ID[itemId.replace(/^piece_/, '')] ? 'Curator\'s note (Armitage): "Authenticated against the catalogue. Genuine. One of the good ones."' : 'Curator\'s note (Armitage): "A fine find, catalogued with a gold nib."';
-  return `Curator's note (Armitage): "Splendid specimen. The ${ex.name} is its natural habitat. Mostly."`;
+  const it = ITEMS[itemId];
+  const n = it?.name ?? 'specimen';
+  const fish = FISH_BY_ID[itemId];
+  if (horror(itemId)) return NOTE(tpl(pick(HORROR_NOTES, itemId), n, ex.name), true);
+  if (fish?.zones.includes('abyss')) return NOTE(tpl(pick(ABYSS_NOTES, itemId), n, ex.name));
+  if (SEA_FORM[itemId]) return NOTE(pick(SEA_NOTES[SEA_FORM[itemId]] ?? MISC_NOTES, itemId));
+  if (it?.museumWing === 'entomology') {
+    const bug = BUG_BY_ID[itemId];
+    const body = pick(BUG_FORM_NOTES[BUG_FORM[itemId]] ?? ['Pinned at dawn. I apologised. It did not accept.'], itemId);
+    const phase = bug && bug.phases.length === 1 ? BUG_PHASE_TAIL[bug.phases[0]] : '';
+    const season = !phase && bug && bug.seasons.length === 1 ? BUG_SEASON_TAIL[bug.seasons[0]] : '';
+    return NOTE(`${body}${phase}${season}`);
+  }
+  if (it?.museumWing === 'lithic') {
+    return NOTE(PIECE_BY_ID[itemId.replace(/^piece_/, '')] ? pick(['Authenticated against the catalogue. Genuine. One of the good ones.', 'Matches the catalogue mark for mark. I checked the tells twice.', 'No inverted sigils, no sixth finger. Genuine, and a relief.'], itemId) : tpl(pick(RELIC_NOTES, itemId), n, ex.name));
+  }
+  if (fish) {
+    const size = pick(FISH_SIZE_OPEN[fish.shadow] ?? FISH_SIZE_OPEN.medium, itemId);
+    const zone = pick(FISH_ZONE_FACT[fish.zones[0]] ?? FISH_ZONE_FACT.surf, `${itemId}:z`);
+    const phase = fish.phases.length === 1 ? ` ${FISH_PHASE_FACT[fish.phases[0]]}` : '';
+    const rod = FISH_ROD_FACT[fish.rodMin === 0 ? 1 : fish.rodMin === 2 ? 2 : 0];
+    return NOTE(`${size} ${zone}${phase}${rod} ${pick(FISH_CLOSER, `${itemId}:c`)}`);
+  }
+  return NOTE(tpl(pick(MISC_NOTES, itemId), n, ex.name));
 }
 
 // ================================================================ Obediah Marsh: tone, milestone plan, reactive lines

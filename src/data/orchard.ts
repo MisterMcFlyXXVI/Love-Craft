@@ -67,7 +67,7 @@ export const treeCount = (st: SaveState): number => st.placedProps.filter((p) =>
 /** Wild native trees every island gets (and old saves are given once, if their tiles are free). */
 export const STARTER_TREES: Array<{ uid: string; sp: string; tx: number; ty: number }> = [
   { uid: 'wild_tree_1', sp: 'brine_plum', tx: 12, ty: 56 },
-  { uid: 'wild_tree_2', sp: 'pale_fig', tx: 28, ty: 45 },
+  { uid: 'wild_tree_2', sp: 'pale_fig', tx: 24, ty: 46 },
   { uid: 'wild_tree_3', sp: 'lantern_spore', tx: 11, ty: 42 },
 ];
 export const starterTreeProps = (): PlacedProp[] =>

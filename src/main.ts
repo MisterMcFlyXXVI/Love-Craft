@@ -2143,7 +2143,7 @@ function openDialogue(npcId: string, override?: string): void {
   }
   const meta = prof ? ` · ${ARCHETYPE_LABEL[prof.archetype].split(' / ')[0]} · ${MOOD_LABEL[moodOf(state, npcId)]}` : ` · ${(def as typeof VISITORS[number]).role}`;
   document.getElementById('dlg-speaker')!.innerHTML = `${def.name} — ${def.title}<span class="dlg-meta">${meta}</span>`;
-  dialogueBoxEl.style.display = 'flex';
+  showPanel(dialogueBoxEl);
   renderDialogueChoices(def.id);
 }
 
@@ -2602,9 +2602,27 @@ function renderMalakorChoices(mkBtn: (label: string, onClick: () => void, primar
   mkBtn('Leave', closeDialogue);
 }
 
+
+/** Pass 23: short exit transitions for modals and dialogue plaques (reduced motion = instant). A reopen during the exit cancels it. */
+const EXIT_MS = 130;
+const exitTimers = new WeakMap<HTMLElement, number>();
+const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function showPanel(el: HTMLElement): void {
+  const t = exitTimers.get(el);
+  if (t !== undefined) { window.clearTimeout(t); exitTimers.delete(el); }
+  el.classList.remove('closing');
+  el.style.display = 'flex';
+}
+function hidePanel(el: HTMLElement): void {
+  if (el.style.display === 'none' || exitTimers.has(el)) return;
+  if (reducedMotion()) { el.style.display = 'none'; return; }
+  el.classList.add('closing');
+  exitTimers.set(el, window.setTimeout(() => { exitTimers.delete(el); el.classList.remove('closing'); el.style.display = 'none'; }, EXIT_MS));
+}
+
 function closeDialogue(): void {
   activeDialogueNpcId = null;
-  dialogueBoxEl.style.display = 'none';
+  hidePanel(dialogueBoxEl);
   dlgMoreBtn.style.display = 'none';
   malakorMenu = 'root';
 }
@@ -2614,7 +2632,7 @@ function openModal(kind: 'inventory' | 'craft' | 'museum' | 'ledger' | 'gift' | 
   activeModal = kind;
   const panel = modalBackdrop.querySelector('.modal-panel') as HTMLElement | null;
   if (panel) { panel.dataset.modal = kind; panel.classList.remove('storage-panel'); }
-  modalBackdrop.style.display = 'flex';
+  showPanel(modalBackdrop);
   modalContent.innerHTML = '';
   if (kind === 'ledger') { renderLedger(); return; }
   if (kind === 'shop') { if (currentShop() === 'storage') tutorialNote((t) => tutorialNoteGear(t)); renderShop(modalContent, modalTitle, rosterUi); return; }
@@ -3007,7 +3025,7 @@ function closeModalKeep(): void { activeModal = null; }
 
 function closeModal(): void {
   activeModal = null;
-  modalBackdrop.style.display = 'none';
+  hidePanel(modalBackdrop);
 }
 
 function updateLurkers(dt: number): void {

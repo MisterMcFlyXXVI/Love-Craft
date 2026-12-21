@@ -713,12 +713,23 @@ let pickupSpots: PickupSpots | null = null;
 function PICKUP_SPOTS(): PickupSpots {
   if (pickupSpots) return pickupSpots;
   const hash = (x: number, y: number, s: number): number => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+  // Pass 23 pacing: every category draws from ONE shared pool of taken tiles, so a wash-up never lands on top of a forage spot and
+  // silhouettes stay readable. Same-category spots keep their own (wide) gap; across categories a pickup keeps CROSS_GAP tiles of air,
+  // and none sits on a tile touching a door, ramp or plot. Order matters: the most valuable categories claim their tiles first.
+  const CROSS_GAP = 2.4;
+  const taken: Array<[number, number]> = [];
   const pick = (ok: (x: number, y: number) => boolean, n: number, gap: number, seed: number): Array<[number, number]> => {
     const cand: Array<[number, number, number]> = [];
     for (let y = 1; y < PENINSULA_H - 1; y++) for (let x = 1; x < PENINSULA_W - 1; x++) if (REACH[y]?.[x] && ok(x, y) && !NODES.some((nd) => nd.tx === x && nd.ty === y) && !plotAtTile(x, y) && !rampAt(x, y)) cand.push([x, y, hash(x, y, seed)]);
     cand.sort((a, b) => a[2] - b[2]);
     const out: Array<[number, number]> = [];
-    for (const [x, y] of cand) { if (out.length >= n) break; if (out.every(([ox, oy]) => Math.hypot(ox - x, oy - y) >= gap)) out.push([x, y]); }
+    for (const [x, y] of cand) {
+      if (out.length >= n) break;
+      if (!out.every(([ox, oy]) => Math.hypot(ox - x, oy - y) >= gap)) continue;
+      if (!taken.every(([ox, oy]) => Math.hypot(ox - x, oy - y) >= CROSS_GAP)) continue;
+      out.push([x, y]);
+    }
+    taken.push(...out);
     return out;
   };
   const wetSand = (x: number, y: number): boolean => PENINSULA_GRID[y][x] === 'sand' && tileElev(x, y) === 0 && isNearWater(x, y);

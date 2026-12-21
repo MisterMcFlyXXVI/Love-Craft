@@ -851,3 +851,14 @@ button.eldritch-btn { font-family: var(--font-body); font-weight: 800; letter-sp
   .modal-backdrop, .modal-panel, .dialogue-box, .dialogue-choices .eldritch-btn, #satchel-tag { animation: none; }
   .tool-wheel, .tool-wheel .wedge, .satchel-pouch, .storage-card { transition: none; }
 }
+
+/* ---- Pass 23: exits pair with the Pass 22 entrances (130ms, no pointer events while leaving, instant under reduced motion) ---- */
+@keyframes p23PanelOut { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes p23PlaqueOut { to { opacity: 0; transform: translateY(10px) scale(0.985); } }
+@keyframes p23FadeOut { to { opacity: 0; } }
+.modal-backdrop.closing { pointer-events: none; animation: p23FadeOut 0.13s ease-in forwards; }
+.modal-backdrop.closing .modal-panel { animation: p23PanelOut 0.13s ease-in forwards; }
+.dialogue-box.closing { pointer-events: none; animation: p23PlaqueOut 0.13s ease-in forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop.closing, .modal-backdrop.closing .modal-panel, .dialogue-box.closing { animation: none; }
+}

@@ -111,60 +111,89 @@ export class AmbientFx {
 const N_SMOKE_PER = 14, MAX_EMIT = 12;
 export interface SmokeEmitter { x: number; y: number; z: number; loc: string; scale?: number }
 
+/** 64x64 posterised puff: a lumpy disc in three alpha bands (core / body / wisp edge). NearestFilter like every other texture. */
+function puffTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(64, 64);
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    const dx = (x - 31.5) / 31.5, dy = (y - 31.5) / 31.5, a = Math.atan2(dy, dx);
+    const r = Math.hypot(dx, dy) / (0.78 + 0.16 * Math.sin(a * 3 + 0.6) + 0.07 * Math.sin(a * 7 + 2.1)); // lumpy outline, never a clean circle
+    const q = r < 0.45 ? 1 : r < 0.75 ? 0.62 : r < 1 ? 0.26 : 0;
+    const i = (y * 64 + x) * 4;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = 255; img.data[i + 3] = Math.round(255 * q);
+  }
+  g.putImageData(img, 0, 0);
+  return gcTexture(c);
+}
+
+/**
+ * Pass 22/23: wind-driven smoke. Braziers, ritual lanterns and the tithe shrine breathe soft, lumpy puffs that start small, swell
+ * and thin out as they drift: three size tiers (young / middle / old) of textured points, so each plume reads as a curling wisp
+ * instead of loose squares. Normal-blended and capped low so they never wash out the scene. Everything is a pure function of time
+ * (no per-puff state): rise, lean and flutter follow the live wind uniform, Dread adds a slow counter-wind swirl and a bone /
+ * ochre tint, rain beats the plume down, and at night it catches a little lantern warmth.
+ */
+const TIERS = [2.2, 3.3, 4.6] as const; // point sizes (the gc point shader scales these down ~5x versus world units)
 export class SmokeFx {
   readonly group = new THREE.Group();
-  private pts: THREE.Points;
-  private pos = new Float32Array(N_SMOKE_PER * MAX_EMIT * 3);
-  private col = new Float32Array(N_SMOKE_PER * MAX_EMIT * 4);
-  private mat: THREE.PointsMaterial;
+  private tiers: Array<{ pts: THREE.Points; pos: Float32Array; col: Float32Array }> = [];
   private seed = new Float32Array(N_SMOKE_PER * MAX_EMIT);
+  private tex = puffTexture();
 
   constructor() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.col, 4));
-    g.setDrawRange(0, 0);
-    this.mat = applyGcShader(new THREE.PointsMaterial({ size: 0.36, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true }));
-    this.pts = new THREE.Points(g, this.mat);
-    this.pts.frustumCulled = false;
-    this.pts.renderOrder = 4;
-    this.pts.name = 'smoke';
-    this.group.add(this.pts);
+    for (let t = 0; t < TIERS.length; t++) {
+      const cap = N_SMOKE_PER * MAX_EMIT;
+      const pos = new Float32Array(cap * 3), col = new Float32Array(cap * 4);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+      g.setDrawRange(0, 0);
+      const mat = applyGcShader(new THREE.PointsMaterial({ size: TIERS[t], map: this.tex, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true, alphaTest: 0.02 }));
+      const pts = new THREE.Points(g, mat);
+      pts.frustumCulled = false; pts.renderOrder = 4 + t * 0.1; pts.name = `smoke-${t}`;
+      this.group.add(pts);
+      this.tiers.push({ pts, pos, col });
+    }
     for (let i = 0; i < this.seed.length; i++) this.seed[i] = Math.random();
   }
 
-  /** `rain01` flattens the plume; `night` warms it; `dread01` swirls and sickens it. */
+  /** `rain01` flattens the plume; `night` warms it; `dread01` swirls and sickens it. Returns the live puff count. */
   update(t: number, emitters: readonly SmokeEmitter[], loc: string, rain01: number, night: number, dread01: number): number {
     const list = emitters.filter((e) => e.loc === loc).slice(0, MAX_EMIT);
-    const geo = this.pts.geometry;
-    this.pts.visible = list.length > 0;
+    this.group.visible = list.length > 0;
     if (!list.length) return 0;
     const wind = gcUniforms.uWind.value as number, wd = gcUniforms.uWindDir.value as THREE.Vector2;
-    const lean = (0.25 + wind * 1.3) * (1 - rain01 * 0.5);
-    const rise = (0.5 + (1 - rain01) * 0.2) * (1 - Math.min(0.4, wind * 0.3));
-    // bone-grey by day, ochre-bone with Dread; lantern-warm at night
+    const lean = (0.3 + wind * 1.4) * (1 - rain01 * 0.5);
+    const rise = (0.46 + (1 - rain01) * 0.2) * (1 - Math.min(0.4, wind * 0.3));
     const r0 = 0.84 - (1 - night) * 0.06 + dread01 * 0.06, g0 = 0.82 - (1 - night) * 0.06 - dread01 * 0.03, b0 = 0.76 - night * 0.16 - dread01 * 0.12;
-    let n = 0;
+    const n = [0, 0, 0];
     for (let ei = 0; ei < list.length; ei++) {
       const e = list[ei], sc = e.scale ?? 1;
       for (let k = 0; k < N_SMOKE_PER; k++) {
-        const idx = ei * N_SMOKE_PER + k, sd = this.seed[idx];
-        const life = (t / (3.4 + sd * 0.8) + k / N_SMOKE_PER + sd * 0.37) % 1;
-        const h = life * rise * 1.9 * sc;
-        const drift = life * life * lean * 1.6 * sc;
-        const flutter = Math.sin(t * (1.4 + wind) + sd * 40 + life * 6) * 0.05 * life * sc;
-        const swirl = dread01 * 0.22 * life * sc;
-        this.pos[n * 3] = e.x + wd.x * drift + flutter + Math.cos(t * 0.6 + sd * 20) * swirl;
-        this.pos[n * 3 + 1] = e.y + h;
-        this.pos[n * 3 + 2] = e.z + wd.y * drift - flutter * 0.7 + Math.sin(t * 0.6 + sd * 20) * swirl;
-        const a = Math.sin(Math.PI * life) * (0.5 + dread01 * 0.06) * (1 - rain01 * 0.4);
-        this.col[n * 4] = r0; this.col[n * 4 + 1] = g0; this.col[n * 4 + 2] = b0; this.col[n * 4 + 3] = a;
-        n++;
+        const sd = this.seed[ei * N_SMOKE_PER + k];
+        const life = (t / (3.8 + sd * 0.9) + k / N_SMOKE_PER + sd * 0.37) % 1;
+        const tier = life < 0.34 ? 0 : life < 0.68 ? 1 : 2;
+        const T = this.tiers[tier], i = n[tier]++;
+        const h = life * rise * 2.0 * sc;
+        const drift = life * life * lean * 1.7 * sc;
+        const curl = Math.sin(t * (1.1 + wind * 0.8) + sd * 40 + life * 7) * (0.04 + 0.08 * life) * sc; // a lazy S-curve that widens with age
+        const swirl = dread01 * 0.24 * life * sc;
+        T.pos[i * 3] = e.x + wd.x * drift + curl + Math.cos(t * 0.6 + sd * 20) * swirl;
+        T.pos[i * 3 + 1] = e.y + h;
+        T.pos[i * 3 + 2] = e.z + wd.y * drift - curl * 0.7 + Math.sin(t * 0.6 + sd * 20) * swirl;
+        // fade in over the first 15% (no pop), thin out over the last half
+        const a = Math.min(1, life / 0.15) * Math.pow(1 - life, 1.3) * (0.9 + dread01 * 0.06) * (1 - rain01 * 0.4);
+        T.col[i * 4] = r0; T.col[i * 4 + 1] = g0; T.col[i * 4 + 2] = b0; T.col[i * 4 + 3] = a;
       }
     }
-    geo.setDrawRange(0, n);
-    (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
-    return n;
+    for (let ti = 0; ti < 3; ti++) {
+      const T = this.tiers[ti], geo = T.pts.geometry;
+      geo.setDrawRange(0, n[ti]);
+      (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    }
+    return n[0] + n[1] + n[2];
   }
 }

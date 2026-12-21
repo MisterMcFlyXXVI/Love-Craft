@@ -243,6 +243,7 @@ export class World3D {
   private weatherFx = new WeatherFx();
   private ambientFx = new AmbientFx();
   private smoke = new SmokeFx();
+  private smokePuffs = 0;
   private cultSmoke: SmokeEmitter[] = [];
   private placedSmoke: SmokeEmitter[] = [];
   /** Pines take the foliage season (snow caps); roofs/towers take the roof season. Both stay vertex-coloured Lambert. */
@@ -282,7 +283,7 @@ export class World3D {
   get lifeStats(): unknown {
     const npcs: Record<string, string> = {};
     for (const [id, a] of this.npcActors) if (a.group.visible) npcs[id] = `${a.act ?? '?'}@${a.x.toFixed(1)},${a.z.toFixed(1)}`;
-    return { ...this.life.stats, npcs };
+    return { ...this.life.stats, npcs, smoke: this.smokePuffs };
   }
   private tmpCol = new THREE.Color();
   /** Current fog/sky colour as hex, and how strongly the DOM horizon haze should show (peninsula only). Read by main.ts. */
@@ -916,7 +917,7 @@ export class World3D {
     this.festival.update(dt, t, peninsulaOn && !!rc.festival, night, tide01, d01);
     this.weatherFx.updateRain(dt, state.playerX, state.playerY, t);
     this.ambientFx.update(t, state.playerX, state.playerY, peninsulaOn ? Math.max(0, 1 - night * 1.4) * Math.max(0, 1 - wl.grey * 1.5) * (1 - d01 * 0.4) : 0, wl.wind, peninsulaOn, d01);
-    this.smoke.update(t, [...this.cultSmoke, ...this.placedSmoke], loc, wl.rain, night, d01);
+    this.smokePuffs = this.smoke.update(t, [...this.cultSmoke, ...this.placedSmoke], loc, wl.rain, night, d01);
     this.life.update({ t, dt, px: state.playerX, pz: state.playerY, night, season, rain: wl.rain, grey: wl.grey, wind: wl.wind, dread: d01, visible: peninsulaOn && !charCam() });
     this.terrain.setUnlocks(state.bridgeUnlocked);
     this.beam.rotation.y = t * 0.6;

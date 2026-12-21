@@ -242,7 +242,7 @@ const brush = (tx: number, ty: number): WorldNode => ({ id: `brush_${tx}_${ty}`,
 /** Hand-placed nodes; the generator adds more (hardwood grove, overgrowth) once the terrain exists. */
 export const NODES: WorldNode[] = [
   // Area 1
-  dig(8, 57), dig(15, 56), dig(28, 57), dig(4, 53), tree(11, 47), tree(23, 50), tree(28, 46), tree(7, 55), tree(19, 55),
+  dig(8, 57), dig(15, 56), dig(28, 57), dig(4, 53), tree(11, 47), tree(23, 50), tree(32, 46), tree(7, 55), tree(19, 55),
   // Mid-Ledge
   dig(6, 39, 1), dig(16, 38, 1), dig(26, 37, 1), tree(10, 38), tree(23, 38), brush(18, 39), brush(19, 39),
   // Area 5 + east ledge
