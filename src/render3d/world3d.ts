@@ -618,8 +618,8 @@ export class World3D {
     this.lantern = new THREE.Group();
     const lk = new Kit();
     lk.box([0.2, 0.05, 0.2], [0, 0.0, 0], '#9e8647').box([0.14, 0.2, 0.14], [0, 0.12, 0], '#ffd877').box([0.2, 0.05, 0.2], [0, 0.25, 0], '#9e8647').box([0.03, 0.2, 0.03], [0, 0.36, 0], '#6b4528').box([0.02, 0.3, 0.02], [0, 0.1, -0.2], '#6b4528', [0.6, 0, 0]);
-    const lm = lk.build(); lm.position.y = -0.44;           // grip at the bail: the lantern hangs below the hand
-    this.lantern.add(lm);
+    const lm = lk.build(); lm.position.y = -0.3;            // grip at the bail: the lantern hangs below the hand
+    this.lantern.add(lm); this.lantern.scale.setScalar(0.8); // Pass 24: smaller, so the base clears the boots and the ground
     this.lantern.position.set(-0.29, 0.34, 0.1);            // the -X hand, in body space
     toLimb(this.playerLimbs, 'armN', this.lantern);
     // Tool props
@@ -827,9 +827,9 @@ export class World3D {
     const flick = 0.88 + Math.sin(t * 13.1) * 0.05 + Math.sin(t * 7.3 + 1.3) * 0.05 + Math.sin(t * 31) * 0.02;
     this.lantern.getWorldPosition(this.tmpV);
     // the pool sits out ahead of the lantern so it lights the ground, not the wearer's chest
-    this.playerLight.position.set(this.tmpV.x + Math.cos(p.heading) * 0.9, this.tmpV.y + 0.05, this.tmpV.z + Math.sin(p.heading) * 0.9);
+    this.playerLight.position.set(this.tmpV.x + Math.cos(p.heading) * 1.25, this.tmpV.y - 0.2, this.tmpV.z + Math.sin(p.heading) * 1.25);   // Pass 24: lower and further out: it pools on the ground instead of washing the face
     const lanternTool = state.activeTool === 'lantern';
-    this.playerLight.intensity = (2.2 + night * 30) * flick * (lanternTool ? 1.45 : 1);
+    this.playerLight.intensity = (2.2 + night * 27) * flick * (lanternTool ? 1.45 : 1);
     this.playerLight.distance = lanternTool ? 12 : 9;
     this.toolRod.visible = state.activeTool === 'rod';
     this.toolNet.visible = state.activeTool === 'net';

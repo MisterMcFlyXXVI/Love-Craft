@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Kit, Tone } from './proceduralModels';
 import { VISITORS } from '../data/visitors';
 import type { NpcDef } from '../types';
+import { headLookFor } from './charHeads';
 
 /**
  * Pass 12: sculpted outfits that layer over the shared villager body. Robes and coats are lofted with fold ripples,
@@ -17,9 +18,9 @@ export interface Dress {
 }
 const DRESS: Record<string, Dress> = {
   barnaby: { coat: '#6b7a4a', hat: 'beanie', hatColor: '#a8532f', extra: 'beard', barnacles: true, kin: 'deep', glow: '#7fd6c0' },            // Zadok
-  vespera: { coat: '#5a3d6e', hat: 'pointed', hatColor: '#3b2a4c', robe: true, tendrils: 3, gills: true, kin: 'cephalopod', glow: '#c08cff' }, // Keziah
+  vespera: { coat: '#5a3d6e', hat: 'pointed', hatColor: '#3b2a4c', robe: true, kin: 'cephalopod', glow: '#c08cff' }, // Keziah
   gideon: { coat: '#8a6a3a', hat: 'cap', hatColor: '#3f4f6a', horns: 'curl', gills: true, kin: 'deep', glow: '#ffd27a' },                      // Lavinia
-  mordecai: { coat: '#4a3a2c', hat: 'scholar', hatColor: '#2d3134', extra: 'glasses', robe: true, gills: true, kin: 'carapace' },            // Armitage
+  mordecai: { coat: '#4a3a2c', hat: 'scholar', hatColor: '#2d3134', extra: 'glasses', robe: true, kin: 'carapace' },            // Armitage
   malakor: { coat: '#232a30', hat: 'top', hatColor: '#111417', extra: 'trim', robe: true, horns: 'antler', kin: 'dream', glow: '#9fe0ff' },   // Obediah Marsh
 };
 const VIS_ODD: Record<string, Partial<Dress>> = {
@@ -35,6 +36,13 @@ for (const v of VISITORS) DRESS[v.id] = { ...(v.look as Dress), ...(VIS_ODD[v.id
 export const dressFor = (id: string): Dress | undefined => DRESS[id];
 
 const T = (c: string): Tone => c as Tone;
+/** Point on the (wide, slightly flat-faced) skull in body space. `az` swings from +Z toward +X, `lat` rises above the eye line. */
+const SKULL = { x: 0.405, y: 0.38, z: 0.39 }, HEAD_CY = 1.11, HEAD_CZ = 0.02;
+const skullPt = (az: number, lat: number, off = 0.012): [number, number, number] => {
+  const cl = Math.cos(lat);
+  return [Math.sin(az) * cl * (SKULL.x + off), HEAD_CY + Math.sin(lat) * (SKULL.y + off), HEAD_CZ + Math.cos(az) * cl * (SKULL.z + off)];
+};
+const RAD = Math.PI / 180;
 const shade = (hex: string, f: number): string => {
   const n = parseInt(hex.slice(1), 16);
   const ch = (s: number): number => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * f)));
@@ -116,10 +124,9 @@ export function dressUp(def: NpcDef, override?: Dress): THREE.Object3D {
   if (d.hat) out.add(hatMount(hk.build()));
   // faces and beards
   if (d.extra === 'beard') {
-    // a soft beard under the mouth line: it frames the chin and never reaches the eyes
-    k.lump(0.17, [0, 0.86, 0.25], T('#efe4c4'), 2, [1.25, 0.95, 0.6], 0.14, 1);
-    k.lump(0.1, [-0.13, 0.8, 0.22], T('#efe4c4'), 4, [1, 1.2, 0.7], 0.16, 0);
-    k.lump(0.1, [0.13, 0.8, 0.22], T('#efe4c4'), 6, [1, 1.2, 0.7], 0.16, 0);
+    // a chin beard that grows out of the jaw line: one tapered loft (no loose blobs), a lighter fringe at the tip
+    k.loft([[1.0, 0.27, 0.11, 0, 0.23], [0.94, 0.27, 0.15, 0, 0.24], [0.86, 0.235, 0.155, 0, 0.26], [0.77, 0.17, 0.13, 0, 0.275], [0.69, 0.09, 0.08, 0, 0.28], [0.63, 0.03, 0.04, 0, 0.275]], T('#efe4c4'), 9, [5, 0.05]);
+    k.tube([[0.06, 0.74, 0.3, 0.016], [0.07, 0.68, 0.3, 0.008]], T('#d8ccaa'), 3).tube([[-0.06, 0.74, 0.3, 0.016], [-0.07, 0.68, 0.3, 0.008]], T('#d8ccaa'), 3);
   }
   if (d.extra === 'glasses') {
     for (const s of [-1, 1]) { const pts: Array<[number, number, number, number]> = []; for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; pts.push([s * 0.116 + Math.cos(a) * 0.075, 1.158 + Math.sin(a) * 0.075, 0.405, 0.011]); } k.tube(pts, T('#d9a43d'), 4); }
@@ -132,27 +139,56 @@ export function dressUp(def: NpcDef, override?: Dress): THREE.Object3D {
       .tube([[s * 0.38, 1.58, -0.04, 0.026], [s * 0.54, 1.72, -0.03, 0.02], [s * 0.58, 1.88, -0.02, 0.012]], T('#cdbfa0'), 4)
       .tube([[s * 0.35, 1.76, -0.05, 0.02], [s * 0.26, 1.96, -0.05, 0.012]], T('#cdbfa0'), 4);
   }
-  if (d.gills) for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.tube([[s * (0.3 - i * 0.012), 0.93 - i * 0.045, 0.2 - i * 0.03, 0.012], [s * (0.33 - i * 0.012), 0.9 - i * 0.045, 0.14 - i * 0.03, 0.012]], T('#8a5a52'), 3);
+  const skinHex = headLookFor(def.id).skin;
+  if (d.gills || d.kin === 'deep') {
+    // gill contours: three curved ridges sweeping down the cheek/jaw, tinted from the kin's own skin so they read as anatomy
+    const gc = T(shade(skinHex, 0.64)), gl = T(shade(skinHex, 1.08));
+    for (const sg of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const pts: Array<[number, number, number, number]> = [];
+      for (let j = 0; j < 5; j++) { const a = (66 + j * 5.5 - i * 2) * RAD * sg, la = (-14 - i * 8.5 - j * 1.6) * RAD, q = skullPt(a, la, 0.01); pts.push([q[0], q[1], q[2], 0.0115 - j * 0.0012]); }
+      k.tube(pts, gc, 4);
+    }
+    for (const sg of [-1, 1]) { const q = skullPt(sg * 60 * RAD, -12 * RAD, 0.006); k.lump(0.02, q, gl, sg + 3, [0.6, 1.5, 0.4], 0.08, 0); }
+  }
   if (d.barnacles) for (const [x, y, z, r] of [[-0.16, 0.66, 0.08, 0.045], [-0.12, 0.6, -0.15, 0.04], [-0.17, 0.52, -0.12, 0.035], [0.15, 0.4, -0.17, 0.045]] as const) k.lump(r, [x, y, z], T('#d8d2bc'), x * 9, [1, 0.8, 1], 0.3, 0);
   // kin silhouettes
   const glow = T(d.glow ?? '#9fe0c8');
   if (d.kin === 'deep') {
-    // webbed head fin: a scalloped crest running front to back over the crown, plus cheek fins and a dorsal ridge
-    for (let i = 0; i < 5; i++) { const z = 0.2 - i * 0.1, h = 1.5 + Math.sin((i / 4) * Math.PI) * 0.2; k.tube([[0, h - 0.18, z, 0.03], [0, h, z - 0.02, 0.022], [0, h + 0.07, z - 0.05, 0.008]], T('#4f8f86'), 4); }
-    k.loft([[1.42, 0.012, 0.2, 0, 0], [1.5, 0.014, 0.19, 0, 0.0], [1.6, 0.012, 0.1, 0, -0.07]], T('#6fb0a4'), 4);
-    for (const sg of [-1, 1]) k.tube([[sg * 0.3, 1.06, 0.08, 0.035], [sg * 0.42, 1.1, 0.0, 0.03], [sg * 0.52, 1.06, -0.08, 0.016]], T('#5fa098'), 4);
-    for (let i = 0; i < 4; i++) k.tube([[0, 0.7 - i * 0.09, -0.15 - i * 0.005, 0.03], [0, 0.66 - i * 0.09, -0.23, 0.014]], T('#4f8f86'), 3);
+    // dorsal fin: one thin webbed blade running from the nape down the spine, scalloped with raised rays (profile + back read it at once)
+    const fin = T('#5fa098'), ray = T('#8fd0c4');
+    k.loft([[1.17, 0.024, 0.05, 0, -0.395], [1.04, 0.03, 0.085, 0, -0.41], [0.88, 0.032, 0.105, 0, -0.33], [0.7, 0.032, 0.115, 0, -0.27], [0.52, 0.028, 0.085, 0, -0.225], [0.38, 0.02, 0.035, 0, -0.2]], fin, 5);
+    for (let i = 0; i < 5; i++) { const y = 1.1 - i * 0.16, zb = -0.4 + i * 0.045 - (i > 2 ? 0.0 : 0); k.tube([[0, y, zb, 0.018], [0, y + 0.03, zb - 0.075 - (i % 2) * 0.03, 0.007]], ray, 3); }
+    if (!d.hat) for (let i = 0; i < 4; i++) { const z = 0.16 - i * 0.12; k.tube([[0, 1.43 + Math.sin((i / 3) * Math.PI) * 0.04, z, 0.026], [0, 1.52 + Math.sin((i / 3) * Math.PI) * 0.1, z - 0.03, 0.007]], fin, 4); }   // crest only when no hat covers the crown
   } else if (d.kin === 'cephalopod') {
-    // soft mantle swelling behind the head and a ring of short cheek tentacles
-    k.lump(0.26, [0, 1.32, -0.2], T('#8a6aa8'), 4, [1, 1.35, 0.9], 0.18, 1);
-    for (let i = 0; i < 5; i++) { const a = Math.PI * (1.15 + 0.17 * i), x = Math.cos(a) * 0.27, z = Math.sin(a) * 0.2 + 0.05; k.tube([[x, 0.98, z, 0.035], [x * 1.15, 0.82, z + 0.06, 0.026], [x * 1.05 + 0.04, 0.7, z + 0.1, 0.012]], T('#a07ac0'), 4); }
+    // mantle crown: a soft teardrop hanging behind the head from under the hat to the shoulder blades, with pale pores
+    const mantle = T('#8a6aa8'), strand = T('#a07ac0'), sucker = T('#e6d3f2');
+    k.loft([[1.26, 0.1, 0.08, 0, -0.43], [1.14, 0.19, 0.13, 0, -0.5], [0.96, 0.21, 0.14, 0, -0.5], [0.82, 0.14, 0.1, 0, -0.42], [0.72, 0.05, 0.05, 0, -0.33]], mantle, 9, [5, 0.04]);
+    for (const [x, y] of [[-0.09, 1.1], [0.1, 1.04], [-0.04, 0.95], [0.08, 0.88]] as const) k.lump(0.02, [x, y, -0.62], sucker, x * 30, [1, 1, 0.5], 0.1, 0);
+    // six separated strands: they leave the mantle base, swing out beyond the robe's back and shoulders, and curl at the tips (never through the cloth)
+    for (let i = 0; i < 6; i++) {
+      const x0 = (i - 2.5) * 0.075, sg = x0 < 0 ? -1 : 1, ax = Math.abs(x0);
+      k.tube([[x0, 0.78, -0.4, 0.04], [x0 * 1.25, 0.62, -0.47 - ax * 0.2, 0.033], [x0 * 1.55, 0.44, -0.45 - ax * 0.15, 0.025], [x0 * 1.7 + sg * 0.05, 0.29, -0.4, 0.016], [x0 * 1.75 + sg * 0.1, 0.2, -0.3 + ax * 0.1, 0.007]], strand, 4);
+      k.lump(0.015, [x0 * 1.55, 0.45, -0.45 - ax * 0.15 - 0.02], sucker, i, [1, 1, 0.5], 0.1, 0);
+    }
   } else if (d.kin === 'carapace') {
-    // layered chitin plates over the shoulders and a ridged back
-    for (const sg of [-1, 1]) for (let i = 0; i < 3; i++) k.lump(0.11 - i * 0.015, [sg * (0.17 + i * 0.015), 0.7 - i * 0.06, -0.02], T(i % 2 ? '#7a5a3a' : '#9a7a4a'), i + sg + 3, [1.2, 0.45, 1], 0.12, 0);
-    for (let i = 0; i < 3; i++) k.lump(0.1 - i * 0.012, [0, 0.64 - i * 0.11, -0.17], T('#7a5a3a'), i, [1.4, 0.5, 0.7], 0.12, 0);
+    // layered pauldrons (three overlapping plates a side with a dark rim), a segmented elytra back with a spine ridge, and a bevelled brow ridge above the eyes
+    const lite = T('#a98a52'), mid = T('#8a6a3a'), rim = T('#5a4228');
+    for (const sg of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const x = sg * (0.255 + i * 0.03), y = 0.715 - i * 0.07, r = 0.115 - i * 0.012;
+      k.lump(r, [x, y, -0.01], i % 2 ? mid : lite, i + sg + 3, [1.15, 0.38, 1.0], 0.1, 1);
+      k.tube([[x - sg * 0.07, y - 0.025, 0.09 - i * 0.015, 0.011], [x + sg * 0.02, y - 0.035, 0.095 - i * 0.015, 0.012], [x + sg * 0.08, y - 0.045, 0.05, 0.011]], rim, 3);
+    }
+    for (let i = 0; i < 5; i++) k.lump(0.14 - i * 0.012, [0, 0.69 - i * 0.095, -0.17 - i * 0.004], i % 2 ? mid : lite, i, [1.45, 0.42, 0.7], 0.08, 1);
+    k.tube([[0, 0.74, -0.2, 0.014], [0, 0.5, -0.24, 0.014], [0, 0.3, -0.25, 0.01]], rim, 3);
+    const brow: Array<[number, number, number, number]> = [], browHi: Array<[number, number, number, number]> = [];
+    for (let j = -6; j <= 6; j++) { const a = j * 9.5 * RAD, lat = (21 + Math.abs(j) * 0.9) * RAD, q = skullPt(a, lat, 0.016), q2 = skullPt(a, lat + 0.06, 0.012); brow.push([q[0], q[1], q[2], 0.021]); browHi.push([q2[0], q2[1], q2[2], 0.011]); }
+    k.tube(brow, mid, 5).tube(browHi, lite, 4);
   } else if (d.kin === 'dream') {
-    // wispy trailing mantle that fades to threads, pale floating mote halo
-    for (let i = 0; i < 4; i++) { const x = -0.18 + i * 0.12; k.tube([[x, 0.68, -0.16, 0.045], [x + 0.03, 0.5, -0.3, 0.034], [x - 0.02, 0.26, -0.42, 0.022], [x + 0.04, 0.05, -0.5, 0.008]], T('#c8d8ee'), 4); }
+    // a clean hanging mantle: one lofted cape over the back (light enough to separate from the dark coat), a pale hem band and a few fraying threads at the hem
+    const cape = T(shade(coatHex, 1.34)), band = T('#c8d8ee');
+    k.loft([[0.1, 0.3, 0.05, 0, -0.3], [0.36, 0.265, 0.048, 0, -0.255], [0.52, 0.225, 0.046, 0, -0.205], [0.64, 0.195, 0.05, 0, -0.17], [0.715, 0.14, 0.06, 0, -0.13]], cape, 11, [6, 0.035]);
+    k.loft([[0.07, 0.305, 0.052, 0, -0.3], [0.13, 0.302, 0.052, 0, -0.3]], band, 11, [6, 0.035]);
+    for (let i = 0; i < 7; i++) { const x = -0.24 + i * 0.08, len = 0.07 + (i % 3) * 0.035; k.tube([[x, 0.08, -0.315, 0.014], [x + 0.012, 0.08 - len * 0.6, -0.325, 0.01], [x - 0.01, 0.08 - len, -0.33, 0.004]], band, 3); }
   }
   if (d.glow) for (const [x, y, z] of [[-0.14, 1.36, 0.17], [0.16, 1.4, 0.14], [0.02, 1.47, 0.12], [-0.12, 0.62, 0.17]] as const) k.lump(0.022, [x, y, z], glow, x * 20, [1, 1, 1], 0.1, 0);
   for (let i = 0; i < (d.tendrils ?? 0); i++) {

@@ -131,7 +131,7 @@ function faceAtlas(look: HeadLook): HTMLCanvasElement {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d')!;
   g.imageSmoothingEnabled = false;
-  const ink = '#2a1f2d', white = '#fffdf2', brow = shadeHex(look.hair, 0.8), iris = look.iris ?? ink, blush = look.blush ?? '#f29a8c';
+  const ink = '#2a1f2d', white = '#fffdf2', brow = browInk(look.hair, look.skin), iris = look.iris ?? ink, blush = look.blush ?? '#f29a8c';
   const px = (x: number, y: number, w: number, h: number, col: string): void => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
   const oval = (cx: number, cy: number, rx: number, ry: number, col: string): void => {
     g.fillStyle = col;
@@ -190,19 +190,26 @@ function faceAtlas(look: HeadLook): HTMLCanvasElement {
       }
       // brows: short, rounded, set well above the eye; worried tilts them up at the middle
       if (ex === 'worried') { px(ex0 - 4, oy + 15 + (s < 0 ? 2 : 0), 4, 2, brow); px(ex0, oy + 15 + (s < 0 ? 0 : 2), 4, 2, brow); }
-      else px(ex0 - 4, oy + (ex === 'happy' ? 15 : 16), 8, 2, brow);
+      else { const by = oy + (ex === 'happy' ? 15 : 16); px(ex0 - 4, by, 8, 2, brow); px(ex0 - 3, by - 1, 6, 1, brow); }
     }
     // mouth (a muzzle carries its own nose/mouth geometry)
     if (!look.snout && look.mouth !== 'none') {
       const mx = ox + 32, my = oy + 43;
       if (ex === 'happy') { oval(mx, my + 1, 4, 2, '#7a2e36'); px(mx - 4, my - 1, 8, 1, ink); }
       else if (ex === 'worried') { px(mx - 4, my + 1, 2, 1, ink); px(mx - 2, my, 4, 1, ink); px(mx + 2, my + 1, 2, 1, ink); }
-      else if (look.mouth === 'cat') { px(mx - 4, my, 2, 1, ink); px(mx - 2, my + 1, 2, 1, ink); px(mx, my, 1, 1, ink); px(mx + 1, my + 1, 2, 1, ink); px(mx + 3, my, 2, 1, ink); }
-      else if (look.mouth === 'flat') px(mx - 3, my, 6, 1, ink);
+      else if (look.mouth === 'cat') { px(mx - 5, my, 3, 2, ink); px(mx - 2, my + 1, 2, 2, ink); px(mx, my, 1, 2, ink); px(mx + 1, my + 1, 2, 2, ink); px(mx + 3, my, 3, 2, ink); }
+      else if (look.mouth === 'flat') px(mx - 4, my, 8, 2, ink);
       else { px(mx - 4, my - 1, 1, 1, ink); px(mx - 3, my, 6, 1, ink); px(mx + 3, my - 1, 1, 1, ink); }
     }
   }
   atlasCache.set(key, c);
+  return c;
+}
+/** Brow colour: the hair tone pushed darker until it clearly separates from the skin (pale hair on pale skin used to vanish). */
+function browInk(hair: string, skin: string): string {
+  const lum = (h: string): number => { const n = parseInt(h.slice(1), 16); return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; };
+  let c = shadeHex(hair, 0.8), f = 0.8;
+  while (f > 0.2 && lum(skin) - lum(c) < 0.32) { f *= 0.85; c = shadeHex(hair, f); }
   return c;
 }
 function shadeHex(hex: string, f: number): string {
