@@ -1,4 +1,4 @@
-import { facePortrait, headLookFor } from '../render3d/charHeads';
+import { moodFor, facePortrait, headLookFor } from '../render3d/charHeads';
 
 /**
  * Dialogue portrait: painted live from the speaker's head look + face atlas (the same character as on the island),
@@ -31,7 +31,7 @@ export class PortraitOverlay {
     // the portrait is painted from the villager's own head look + face atlas (charHeads), so it matches the 3D character;
     // the blink and the worried face follow the same rules as on the island
     const blink = Math.sin(timeSec * 1.45 + 0.5) > 0.965;
-    facePortrait(canvas, headLookFor(npcId, twin), blink ? 'blink' : dread > 72 ? 'worried' : 'neutral', dread / 100);
+    facePortrait(canvas, headLookFor(npcId, twin), blink ? 'blink' : moodFor({ dread01: dread / 100 }), dread / 100);
 
     // Seam leakage tendrils along portrait border at high Devotion
     if (devotion >= 30) {

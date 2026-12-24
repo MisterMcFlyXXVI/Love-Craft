@@ -4,6 +4,7 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { gcVertexMaterial } from './gcMaterial';
 import villagerRecipe from './recipes/villager.json';
 import pineRecipe from './recipes/pine_tree.json';
+import kinRecipes from './recipes/kin.json';
 import heroRecipes from './recipes/heroes.json';
 
 /**
@@ -103,6 +104,12 @@ export class Kit {
     });
     const first = rings[0], last = rings[rings.length - 1];
     this.sweep(rs, tone, [first[3], first[0], first[4], 0], [last[3], last[0], last[4], 0]);
+    return this;
+  }
+  /** rings: a closed shell from explicit cross-sections (Pass 25 kin anatomy: fins, plates, capes, tentacles are computed once in kin.mjs). */
+  rings(rs: Array<Array<[number, number, number]>>, tone: Tone): this {
+    const mid = (r: Array<[number, number, number]>): number[] => [0, 1, 2].map((k) => r.reduce((s, p) => s + p[k], 0) / r.length);
+    this.sweep(rs.map((r) => r.map((p) => new THREE.Vector3(...p))), tone, mid(rs[0]), mid(rs[rs.length - 1]));
     return this;
   }
   private sweep(rings: THREE.Vector3[][], tone: Tone, c0: number[], c1: number[]): void {
@@ -288,12 +295,17 @@ function archway(): THREE.Mesh {
 
 /** Decoration pass: hero landmarks and decorations from recipes/heroes.json (scripts/recipes/heroes.mjs), baked by Blender from the same JSON. */
 const hero = (name: keyof typeof heroRecipes) => (): THREE.Mesh => playRecipe(new Kit(false), heroRecipes[name].ops as RecipeOp[]).build();
+/** Pass 25: lineage anatomy from recipes/kin.json (scripts/recipes/kin.mjs). */
+const kin = (name: keyof typeof kinRecipes) => (): THREE.Mesh => playRecipe(new Kit(false), kinRecipes[name].ops as RecipeOp[]).build();
 
 export const PROCEDURAL_MODELS = {
   cottage, reliquary, villager, pine_tree: pineTree, altar, dock, totem, brazier, bench, gravestone, specimen_jar: specimenJar, archway,
   lighthouse: hero('lighthouse'), workbench: hero('workbench'), sea_stack: hero('sea_stack'), ruin_arch: hero('ruin_arch'), cairn: hero('cairn'),
   wreck: hero('wreck'), pole_rack: hero('pole_rack'), trophy_plinth: hero('trophy_plinth'), gramophone: hero('gramophone'),
   tithe_shrine: hero('tithe_shrine'), ritual_lantern: hero('ritual_lantern'), sigil_stone: hero('sigil_stone'),
+  // Pass 25 lineage anatomy: tint masks, coloured per villager by kinRig.ts
+  kin_deep: kin('kin_deep'), kin_deep_nape: kin('kin_deep_nape'), kin_gills: kin('kin_gills'), kin_cephalopod: kin('kin_cephalopod'), kin_carapace: kin('kin_carapace'),
+  kin_pauldrons: kin('kin_pauldrons'), kin_dream: kin('kin_dream'), kin_beard: kin('kin_beard'), kin_horn_curl: kin('kin_horn_curl'), kin_horn_antler: kin('kin_horn_antler'), kin_tendrils: kin('kin_tendrils'),
 } as const;
 export type ModelName = keyof typeof PROCEDURAL_MODELS;
 export const MODEL_NAMES = Object.keys(PROCEDURAL_MODELS) as ModelName[];
@@ -305,12 +317,14 @@ export type RecipeOp =
   | { o: 'lump'; r: number; p: [number, number, number]; c: string; seed: number; sc: [number, number, number]; amp: number; d: number }
   | { o: 'box'; s: [number, number, number]; p: [number, number, number]; c: string; r: [number, number, number] }
   | { o: 'cyl'; r: number; h: number; p: [number, number, number]; c: string; s: number; t: number; rot: [number, number, number] }
+  | { o: 'rings'; rings: Array<Array<[number, number, number]>>; c: string }
   | { o: 'blob'; r: number; p: [number, number, number]; c: string; sc: [number, number, number]; d: number };
 export function playRecipe(k: Kit, ops: RecipeOp[]): Kit {
   for (const op of ops) {
     if (op.o === 'tube') k.tube(op.pts, op.c as Tone, op.s);
     else if (op.o === 'loft') k.loft(op.rings, op.c as Tone, op.s, op.fold, op.ph);
     else if (op.o === 'lump') k.lump(op.r, op.p, op.c as Tone, op.seed, op.sc, op.amp, op.d);
+    else if (op.o === 'rings') k.rings(op.rings, op.c as Tone);
     else if (op.o === 'box') k.box(op.s, op.p, op.c as Tone, op.r);
     else if (op.o === 'cyl') k.cyl(op.r, op.h, op.p, op.c as Tone, op.s, op.t, op.rot);
     else k.blob(op.r, op.p, op.c as Tone, op.sc, op.d);

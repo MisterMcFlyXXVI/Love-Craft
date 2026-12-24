@@ -65,7 +65,7 @@ camera, high-poly), this file wins.**
 
 ## Asset pipeline
 Source of truth is code: `scripts/bpy/bake_eldritch_props.py` builds `cottage`, `reliquary`, `villager`, `pine_tree`,
-`altar`, `dock` plus the Pass-2 placeables `totem`, `brazier`, `bench`, `gravestone`, `specimen_jar`, `archway` and the Pass-16 hero props (`lighthouse`, `workbench`, `sea_stack`, `ruin_arch`, `cairn`, `wreck`, `pole_rack`, `trophy_plinth`, `gramophone`) and the Visual-Pass-1 cult props (`tithe_shrine`, `ritual_lantern`, `sigil_stone`) -> `public/models/*.glb`.
+`altar`, `dock` plus the Pass-2 placeables `totem`, `brazier`, `bench`, `gravestone`, `specimen_jar`, `archway` and the Pass-16 hero props (`lighthouse`, `workbench`, `sea_stack`, `ruin_arch`, `cairn`, `wreck`, `pole_rack`, `trophy_plinth`, `gramophone`) and the Visual-Pass-1 cult props (`tithe_shrine`, `ritual_lantern`, `sigil_stone`) and the Pass-25 `kin_*` lineage anatomy -> `public/models/*.glb`.
 New props are authored in Three space via the `TK` adapter in the baker (numbers match `proceduralModels.ts` line for line). `pip install bpy` runs the baker locally: `python scripts/bpy/bake_eldritch_props.py [-- name]`. `.github/workflows/bake-models.yml` bakes on push to `scripts/bpy/**`, `scripts/recipes/**` and `src/render3d/recipes/**`, validates
 (COLOR_0 present, no UVs/textures except names in `FACE_TEXTURED`, which is empty today because faces are runtime-only, plus the triangle budget), commits the GLBs, then runs a headless render job.
 `src/render3d/models.ts` `loadModel()` loads the GLB and **falls back to the procedural mesh in
@@ -77,7 +77,7 @@ Typecheck is not enough. Before pushing any renderer/shader/model/lighting chang
 1. `npm test`, `npm run typecheck` and `npm run build`
 2. `npm run verify:3d` (Dread 0, 50, 100 at 390x844 and 480x320, touch enabled; includes the Pass 1 recovery UI checks and the character close-up pass). Run `npm run verify:models` when a `.glb` or baker/recipe script changes.
 3. **Open the PNGs in `verify_shots/` and look at them** (checklist in `webgl-visual-gate`), at both 390x844 and 480x320, including the Pass 1 recovery shots.
-4. **Character close-ups are mandatory**: `npm run verify:3d` writes `verify_shots/chars/` with labelled contact sheets (`chars/sheet-*.png`) and 4-angle turnaround sheets (`chars/turn-*.png`) per Dread x viewport. Open every sheet before committing or pushing anything that touches characters, dress, poses, wearables or lighting near them.
+4. **Character close-ups are mandatory**: `npm run verify:3d` writes `verify_shots/chars/` with labelled contact sheets (`chars/sheet-*.png`) and 4-angle turnaround sheets (`chars/turn-*.png`, `chars/turn-visitors-*.png`) per Dread x viewport. Open every sheet before committing or pushing anything that touches characters, dress, poses, wearables or lighting near them.
 The game sets `window.__GC_READY__` after its first in-game 3D frame and honours `?autostart=1&dread=N` (see Stack).
 Also check short landscape (480x320): the HUD has a compact media query so the 3D world stays visible.
 
@@ -397,7 +397,23 @@ Also check short landscape (480x320): the HUD has a compact media query so the 3
 - **Exit transitions**: `showPanel/hidePanel` in `main.ts` (130 ms `.closing` class, instant under `prefers-reduced-motion`) for modals and dialogue plaques.
 - **Curator notes** (`data/curatorSpecies.ts` holds a short hand-written line for all 193 donatable items, `data/roster.ts` `curatorNote` falls back to generated notes) vary by item: horror/abyss/sea form/critter form/relic/fish traits (size, zone, bite time, rod tier); deterministic per item (`tests/curator.test.mjs`).
 
-## Villager kin anatomy (Pass 24)
+## Villager kin anatomy (Pass 24; geometry moved to recipes in Pass 25)
 - **No save change (v13), no GLB/recipe change.** Kin traits live in `npcDress.ts` (runtime `Kit` meshes layered over the shared villager body), so no rebake is needed; face legibility is in `charHeads.ts`.
 - `skullPt(az, lat, off)` samples the smooth head in body space so anatomy hugs the skull. **Deep**: three curved gill ridges per cheek tinted from the kin skin (`headLookFor(id).skin`), a thin webbed dorsal fin from nape to lower back with raised rays (crown crest only when no hat), ear fins stay in `charHeads`; beards are a single chin-hugging loft (no loose lumps). **Cephalopod**: a mantle teardrop behind the head with pale pores plus six separated strands that swing outside the robe's back/shoulders and curl at the tips. **Carapace**: three overlapping pauldrons a side with dark rims, a five-segment elytra back with a spine ridge, a bevelled brow ridge above the eyes. **Dream**: one lofted back mantle (lighter than the coat), a pale hem band and fraying threads, replacing the old striped tubes.
 - Faces: brows are 3 px and darkened until they separate from the skin (`browInk`), flat/cat mouths are 2 px thick. Player lantern: scale 0.8, base clears the boots; its light sits 1.25 tiles ahead and lower (`world3d`) so it pools on the ground instead of washing the face.
+
+## Kin anatomy as shared recipes, actor lighting (Pass 25; supersedes the geometry notes of Pass 24)
+- **No save change (v13).** Lineage anatomy is no longer runtime `Kit` code. `scripts/recipes/kin.mjs` -> `src/render3d/recipes/kin.json` -> 11 baked `kin_*.glb` (+ procedural twins):
+  `kin_deep` (spine fin), `kin_deep_nape` (skull fin, **bald heads only**), `kin_gills`, `kin_cephalopod`, `kin_carapace`, `kin_pauldrons`, `kin_dream`, `kin_beard`, `kin_horn_curl`, `kin_horn_antler`, `kin_tendrils`.
+  Edit the `.mjs`, run it, bake (`python scripts/bpy/bake_eldritch_props.py -- kin_deep ...` with `pip install bpy`), then `npm test`: `tests/kin.test.mjs` fails on a stale GLB.
+- **Who owns what**: `recipes/rig.json` = skull proportions, lineage jaw widths, limb pivots/bands, hat mount, attachment sockets, horn seats per hat (read by `charRig.ts`, `charHeads.ts`, `kinRig.ts`, `npcDress.ts` and the recipe script).
+  `kinRig.ts` = which parts a character wears (`kinPlan`, pure data), palettes, and assembly. `npcDress.ts` = garments, hats, glasses, barnacles only. Heads and faces stay runtime (`charHeads.ts`). Runtime code only changes state: Dread, pose, expression, held props.
+  Never add fins, plates, capes, beards or horns to `npcDress.ts`.
+- **Tint masks**: kin vertex colours are R = hide, G = accent, B = trim (linear brightness x baked AO); `tintKin()` decodes them to the character's own palette, so one GLB serves every villager of a lineage. The dev gallery uses `galleryPalette()`; `--page "models.html?only=kin_"` frames just these parts.
+- Op `rings` (explicit cross-sections) in `Kit` (TS) and the baker: all shape maths happens once in the `.mjs`, both players only sweep. `limb()` there is a parallel-transported Catmull-Rom sweep; use it for tentacles and horns (the old `tube` op pinches at bends).
+- **Actor material** (`gcActorMaterial()`, `asActor()`): characters share a second vertex-coloured Lambert whose shader has the `ACTOR` block, driven by `uActor` (night, or 0.4 x Dread by day; 0 = plain Lambert): a soft knee on direct light so the lantern cannot blow out or stain a face,
+  and a cool rim + fill weighted to dark cloth. World props and ground keep `gcVertexMaterial()`, so lantern pools are unchanged. Cache key `gc-rolling-log-v10`.
+- **Expressions**: `moodFor()` (`charHeads.ts`) is the one rule (worried above Dread 72 or when averting). Worried brows are a stepped 3 px slant in dark ink; the carapace brow shelf must stay above y 1.30 so it never hides them. The atlas cache key includes the skin.
+- **Material and texture constraints (deliberate, do not "fix")**: `gcTexture()` throws on anything but 64x64 or 128x128 and forces Nearest mag/min, no mipmaps, anisotropy 1; the character face atlas is the only texture on a character; bodies, dress, kin parts and props are vertex-coloured (linear `FLOAT_COLOR`, no UVs);
+  materials are Lambert or Basic through `applyGcShader`, shared per kind, never cloned per villager (recolour with vertex colours, animate with uniforms); no PBR, normal maps, shadow maps or bloom.
+- **Gate**: turnaround sheets add Obediah/Armitage at night, both worn outfits by lantern light, and a second sheet `chars/turn-visitors-*.png` with every rotating visitor.

@@ -1,0 +1,22 @@
+{
+  "_doc": "Shared character rig: the single source for skull proportions, limb pivots/bands and attachment sockets. Hand-written; read by charRig.ts, charHeads.ts, kinRig.ts and scripts/recipes/kin.mjs. Body space: origin on the ground, front +Z, 1 unit = 1 tile.",
+  "head": { "c": [0, 1.11, 0.02], "r": [0.4, 0.335, 0.37], "chin": 0.13, "flat": 0.06 },
+  "jaw": { "human": 1, "deep": 1.07, "cephalopod": 0.95, "carapace": 1.02, "dream": 0.97 },
+  "limbs": {
+    "pivot": { "armN": [-0.235, 0.655, 0], "armP": [0.235, 0.655, 0], "legN": [-0.1, 0.36, 0], "legP": [0.1, 0.36, 0] },
+    "armX": 0.2, "legY": 0.3, "armY": [0.28, 0.72]
+  },
+  "hat": { "pivotY": 1.12, "lift": 0.05, "tip": -0.16 },
+  "sockets": {
+    "nape": { "p": [0, 0.8, -0.13], "r": 0.12 },
+    "crownBack": { "p": [0, 1.06, -0.4], "r": 0.16 },
+    "yoke": { "p": [0, 0.7, -0.1], "r": 0.17 },
+    "shoulders": { "p": [0.235, 0.655, 0], "r": 0.17, "mirror": true },
+    "brow": { "p": [0, 1.32, 0.3], "r": 0.12 },
+    "jaw": { "p": [0, 0.94, 0.27], "r": 0.16 },
+    "cheeks": { "p": [0.35, 0.95, 0.12], "r": 0.17, "mirror": true },
+    "temples": { "p": [0.34, 1.27, -0.01], "r": 0.12, "mirror": true },
+    "hem": { "p": [0, 0.3, -0.2], "r": 0.2 }
+  },
+  "hornSeat": { "none": [0, 0, 0], "beanie": [0.015, -0.02, 0], "cap": [0.01, -0.02, 0], "scholar": [0, 0, 0], "top": [-0.05, 0.1, -0.02], "pointed": [-0.05, 0.12, -0.02] }
+}

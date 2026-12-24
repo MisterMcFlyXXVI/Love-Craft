@@ -10,6 +10,10 @@ Props are **code, not hand-made files**: `scripts/bpy/bake_eldritch_props.py` bu
 ## Models
 `cottage`, `reliquary`, `villager`, `pine_tree`, `altar`, `dock`. Budgets (triangles) live in `MODELS` in the baker (villager 1100, body only) and are enforced by the script. The villager is a recipe (`scripts/recipes/gen.mjs`): keep its limb shells inside the rig bands documented there (see `src/render3d/charRig.ts`).
 
+Lineage anatomy (`kin_*`: fins, gills, mantle, plates, cape, beard, horns, tendrils) is baked from `scripts/recipes/kin.mjs` -> `src/render3d/recipes/kin.json`. To change one: edit the `.mjs`, `node scripts/recipes/kin.mjs`, bake that name, `npm test` (`tests/kin.test.mjs` checks sockets, clearances, thickness and stale GLBs).
+- Shapes are `rings` ops (explicit cross-sections computed once in the `.mjs`), so GLB and procedural twin cannot drift. Skull, sockets and limb bands come from `recipes/rig.json`; never hard-code them.
+- Colours are **tint masks**, not palette colours: `hide()` = red, `accent()` = green, `trim()` = blue. `kinRig.ts` recolours them per character, so do not paint a kin part with a real colour.
+
 ## Adding or changing a model
 1. Write `model_<name>(k)` using the `Kit` helpers: `box(size, loc, color, rot)`, `cyl(radius, height, loc, color, segs, rot, top_radius)` (top_radius 0 = cone), `blob(radius, loc, color, scale, subdiv)`, `gable(w, d, h, loc, color, rot)`. Colours are keys of `PALETTE`.
 2. Register it in `MODELS = {name: (builder, tri_budget)}`.

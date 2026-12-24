@@ -86,7 +86,7 @@ const CHAR_SHOTS = [
  * Turnaround gate: every row is one character seen from the four TURN_ANGLES, on one sheet per Dread x viewport
  * (verify_shots/chars/turn-<viewport>-dreadNNN.png). Rows cover the player (bare, in worn gear, and by lantern light at night)
  * and each kin archetype: dream/snout (Obediah), cephalopod (Keziah), deep-one fins + goggles (Zadok), carapace (Armitage),
- * deep-one bob (Lavinia). `scene` picks the page: day 13:30, night 21:00, or day with hat + face wearables on the player.
+ * deep-one bob (Lavinia), plus a second sheet (turn-visitors-*) with every rotating visitor. `scene` picks the page: day 13:30, night 21:00, or day with hat + face wearables on the player.
  */
 const TURN_ANGLES = [['front', 0], ['3/4', 40], ['profile', 90], ['back', 180]];
 const TURN_ROWS = [
@@ -100,12 +100,27 @@ const TURN_ROWS = [
   { label: 'player tricorn+patch+coat', target: 'player', scene: 'worn2' },
   { label: 'player lantern night', target: 'player', scene: 'night' },
   { label: 'keziah night', target: 'vespera', scene: 'night' },
+  { label: 'obediah night', target: 'malakor', scene: 'night' },
+  { label: 'armitage night', target: 'mordecai', scene: 'night' },
+  { label: 'habit + lantern night', target: 'player', scene: 'wornNight' },
+  { label: 'coat + lantern night', target: 'player', scene: 'worn2Night' },
+  // rotating visitors share the villagers' kin anatomy but not their outfits: every one gets a row (twins share a frame)
+  { label: 'pickman (carapace)', target: 'quillon', scene: 'day', sheet: 'visitors' },
+  { label: 'johansen (deep)', target: 'marrow', scene: 'day', sheet: 'visitors' },
+  { label: 'kuranes (dream)', target: 'lamplighter', scene: 'day', sheet: 'visitors' },
+  { label: 'wilbur & whate', target: 'pip_pym', scene: 'day', sheet: 'visitors', dist: 7.4 },
+  { label: 'asenath & waite', target: 'maren_selene', scene: 'day', sheet: 'visitors', dist: 7.4 },
+  { label: 'delapore (cephalopod)', target: 'salt_draper', scene: 'day', sheet: 'visitors' },
+  { label: 'tillinghast (carapace)', target: 'vex', scene: 'day', sheet: 'visitors' },
+  { label: 'wilcox (deep)', target: 'orin', scene: 'day', sheet: 'visitors' },
 ];
 const TURN_SCENES = {
   day: 'minute=810',
   night: 'minute=1260',
   worn: 'minute=810&wear=wear_cultist_plum,wear_mask_bone,wear_habit_bone',
   worn2: 'minute=810&wear=wear_tricorn_heather,wear_eyepatch_rust,wear_coat_oilskin',
+  wornNight: 'minute=1260&wear=wear_cultist_plum,wear_mask_bone,wear_habit_bone',
+  worn2Night: 'minute=1260&wear=wear_tricorn_heather,wear_eyepatch_rust,wear_coat_oilskin',
 };
 
 async function startVite(port) {
@@ -1586,7 +1601,7 @@ try {
           for (const row of rows) {
             const cells = [];
             for (const [angle, yaw] of TURN_ANGLES) {
-              await page.evaluate((cam) => { window.__GC_CHARCAM = cam; }, { target: row.target, yaw });
+              await page.evaluate((cam) => { window.__GC_CHARCAM = cam; }, { target: row.target, yaw, ...(row.dist ? { dist: row.dist } : {}) });
               await page.waitForTimeout(Math.max(700, args.waitMs * 0.6));
               const png = await page.screenshot();
               const stats = await frameStats(browser, png);
@@ -1600,9 +1615,11 @@ try {
           }
           await ctx.close();
         }
+        for (const which of ['', 'visitors']) {
+        const file = `turn-${which ? `${which}-` : ''}${tag}.png`;
         const tp = await browser.newPage();
         const turnB64 = await tp.evaluate(async ({ rows, angles, w, h }) => {
-          // crop the centre of each frame (the character) so a 10 x 4 grid stays legible
+          // crop the centre of each frame (the character) so the grid stays legible
           const cw = Math.round(Math.min(w, h) * 0.62), chh = Math.round(cw * 1.25), lw = 150, pad = 4;
           const c = document.createElement('canvas'); c.width = lw + angles.length * (cw + pad); c.height = 20 + rows.length * (chh + pad);
           const g = c.getContext('2d'); g.fillStyle = '#1b1d22'; g.fillRect(0, 0, c.width, c.height);
@@ -1618,10 +1635,11 @@ try {
             }
           }
           return c.toDataURL('image/png').split(',')[1];
-        }, { rows: TURN_ROWS.filter((r) => turn.has(r.label)).map((r) => [r.label, turn.get(r.label)]), angles: TURN_ANGLES.map((a) => a[0]), w: vp.width * args.scale, h: vp.height * args.scale });
+        }, { rows: TURN_ROWS.filter((r) => (r.sheet ?? '') === which && turn.has(r.label)).map((r) => [r.label, turn.get(r.label)]), angles: TURN_ANGLES.map((a) => a[0]), w: vp.width * args.scale, h: vp.height * args.scale });
         await tp.close();
-        await writeFile(path.join(outDir, `turn-${tag}.png`), Buffer.from(turnB64, 'base64'));
-        report.push({ file: path.join(path.basename(args.out), 'chars', `turn-${tag}.png`), sheet: true, ok: true });
+        await writeFile(path.join(outDir, file), Buffer.from(turnB64, 'base64'));
+        report.push({ file: path.join(path.basename(args.out), 'chars', file), sheet: true, ok: true });
+        }
       }
     }
   }

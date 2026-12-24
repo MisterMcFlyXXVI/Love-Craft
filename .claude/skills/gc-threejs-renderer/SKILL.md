@@ -35,7 +35,9 @@ Every world material goes through `applyGcShader(mat)`. It replaces `#include <p
 - The bend is per-vertex. **Ground/water/plazas must be tessellated** (>= ~1 vertex per tile). A 4-vertex plane will not curve.
 - **Anything that sits on the world uses the shader too** (blob shadows, decals, water). Otherwise it slides off its prop.
 - One shared `gcUniforms` object. Per frame call `setGcLook(state.dread / 100, timeSec)`. Never recompile materials to change Dread.
-- `customProgramCacheKey` is `gc-rolling-log-v2-<flags>`; bump it if you edit the GLSL.
+- `customProgramCacheKey` is `gc-rolling-log-v10-<flags>`; bump it if you edit the GLSL.
+- Characters use `gcActorMaterial()` / `asActor(root)` (same Lambert plus the `ACTOR` block: soft knee on direct light, cool rim/fill for dark cloth, strength `uActor`). World props keep `gcVertexMaterial()`. Do not clone either per character.
+- Lineage anatomy is assembled by `kinRig.ts` from baked `kin_*` GLBs; `npcDress.ts` holds garments and hats only.
 - Keep **light count constant** (player light + 2 pooled lights): changing the number of lights recompiles every Lambert material.
 - **No puddle or water reflections.** Puddles/tidepools are plain wet decals. Only the Sanctum mirror eyes read `rc.history`; do not add mirror/stencil water passes.
 
@@ -52,7 +54,7 @@ Draw 64x64 or 128x128 canvases (or PNGs) and wrap with `gcTexture()`: `NearestFi
 | 25-60 | Curvature tightens, faint wobble. Hue-shift begins: bruised teal-indigo fog and shadows, overcast slate mids, tarnished copper highlights and warm copper lantern pools. Saturation is retained. |
 | 60-85 | Strongly warped horizon, bioluminescent chartreuse mids, deep violet-slate shadows, lantern-lit crimson highlights; eyes begin opening on tree bark and rooftops, choppier oil-slick water. |
 | 85-100 | Maximum warp, chartreuse/violet/crimson grade at full weight, many eyes, darker choppy oil-slick water (no mirror reflections). Still no grayscale wash-out. |
-`gcShader.ts` `FRAG_SHIFT` implements the Pass A hue-shifting grade (ramp + added albedo chroma; cache key `gc-rolling-log-v8`). `src/data/dreadLook.ts` holds the shared palette (`DREAD_LOOK`, `dreadLookAt`, `dreadGradeRgb` CPU twin) used by fog/sun/hemi lights, ocean tint, glints, lantern pools, wings and UI vignette. **Never** pull all colour toward a flat ochre/bone grey. Eyes are a separate system keyed off `gcUniforms.uDread`.
+`gcShader.ts` `FRAG_SHIFT` implements the Pass A hue-shifting grade (ramp + added albedo chroma; cache key `gc-rolling-log-v10`). `src/data/dreadLook.ts` holds the shared palette (`DREAD_LOOK`, `dreadLookAt`, `dreadGradeRgb` CPU twin) used by fog/sun/hemi lights, ocean tint, glints, lantern pools, wings and UI vignette. **Never** pull all colour toward a flat ochre/bone grey. Eyes are a separate system keyed off `gcUniforms.uDread`.
 
 Pass B festival lanterns (`render3d/festivalFx.ts`) pair warm amber and crimson paper with the same ramp: `festivalLanternTint(kind, dread01)` blends the base paper toward `dreadLookAt(dread01).lantern`, keeps saturation >= 0.5 at every Dread, and the strings use unlit `MeshBasicMaterial` paper plus additive pool/glow discs so festival light stays readable under the Dread 0/50/100 grade (never washed out, never grey). `presence` (0..1) fades the whole rig in/out; `World3D.festivalPresence` and `World3D.festivalStats` expose it. Keep new festival props built once at `buildWorld` (merged geometry, pooled lights in `lightSources` with seeds < 100) and only update materials/uniforms per frame.
 

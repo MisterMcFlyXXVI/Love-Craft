@@ -236,7 +236,11 @@ class Kit:
             if op["o"] == "blob":
                 t.blob(op["r"], op["p"], op["c"], op["sc"], (0, 0, 0), op["d"])
                 continue
-            if op["o"] == "tube":
+            if op["o"] == "rings":     # explicit cross-sections (scripts/recipes/kin.mjs): nothing to interpret, so nothing can drift
+                rs, n = op["rings"], len(op["rings"][0])
+                mid = lambda r: self._b([sum(p[k] for p in r) / n for k in range(3)])
+                self._sweep([[self._b(p) for p in r] for r in rs], op["c"], mid(rs[0]), mid(rs[-1]))
+            elif op["o"] == "tube":
                 self.tube(op["pts"], op["c"], op["s"])
             elif op["o"] == "loft":
                 self.loft(op["rings"], op["c"], op["s"], tuple(op["fold"]), op.get("ph", 0))
@@ -504,11 +508,17 @@ def model_archway(k):
 
 
 # Decoration pass: hero landmarks + decorations, one shared JSON recipe each (scripts/recipes/heroes.mjs).
-def _hero(name):
+def _hero(name, book="heroes.json"):
     def build(k):
-        with open(os.path.join(REPO_ROOT, "src", "render3d", "recipes", "heroes.json")) as fh:
+        with open(os.path.join(REPO_ROOT, "src", "render3d", "recipes", book)) as fh:
             k.play(json.load(fh)[name]["ops"])
     return build
+
+
+# Pass 25: lineage anatomy (scripts/recipes/kin.mjs). Vertex colours are tint masks (R = hide, G = accent, B = trim) that
+# src/render3d/kinRig.ts turns into each villager's own colours; AO is baked in as usual (it scales all channels alike).
+def _kin(name):
+    return _hero(name, "kin.json")
 
 
 # name -> (builder, triangle budget)
@@ -537,6 +547,17 @@ MODELS = {
     "tithe_shrine":  (_hero("tithe_shrine"), 1100),
     "ritual_lantern": (_hero("ritual_lantern"), 320),
     "sigil_stone":   (_hero("sigil_stone"), 700),
+    "kin_deep": (_kin("kin_deep"), 720),
+    "kin_deep_nape": (_kin("kin_deep_nape"), 560),
+    "kin_gills": (_kin("kin_gills"), 440),
+    "kin_cephalopod": (_kin("kin_cephalopod"), 1250),
+    "kin_carapace": (_kin("kin_carapace"), 1000),
+    "kin_pauldrons": (_kin("kin_pauldrons"), 960),
+    "kin_dream": (_kin("kin_dream"), 1050),
+    "kin_beard": (_kin("kin_beard"), 560),
+    "kin_horn_curl": (_kin("kin_horn_curl"), 480),
+    "kin_horn_antler": (_kin("kin_horn_antler"), 560),
+    "kin_tendrils": (_kin("kin_tendrils"), 440),
 }
 
 

@@ -32,6 +32,10 @@ export const gcUniforms = {
   /** Visual Pass 2 wind: 0..1 strength (weather breeze -> storm gusts) and the prevailing direction (world xz). */
   uWind: { value: 0.2 },
   uWindDir: { value: new THREE.Vector2(0.8, 0.6) },
+  /** Pass 25: 0..1 strength of the character lighting block (night, plus a little with Dread). 0 = plain Lambert, so daylight is untouched. */
+  uActor: { value: 0 },
+  /** Rim / fill colour for characters after dark: moonlight at calm, bruised violet-teal as Dread climbs. */
+  uActorRim: { value: new THREE.Color('#b9c6da') },
 };
 
 const HEADER = /* glsl */ `
@@ -51,6 +55,8 @@ uniform vec4 uPlayerView;
 uniform float uSight;
 uniform float uWind;
 uniform vec2 uWindDir;
+uniform float uActor;
+uniform vec3 uActorRim;
 varying vec2 vGcWorld;
 varying float vGcH;
 varying vec3 vGcView;
@@ -208,7 +214,31 @@ if (uSight > 0.0) {
 }
 `;
 
+// Pass 25 character lighting. (1) A soft knee on direct light: a lantern an arm's length away used to push skin past white and stain it
+// yellow; above the knee, light is compressed and loses part of its tint, so the painted face keeps its contrast. (2) A cool fill and a
+// silhouette rim, weighted toward dark cloth, so near-black robes separate from the night behind them and from their own layers.
+const ACTOR = /* glsl */ `
+if (uActor > 0.0) {
+  vec3 acW = vec3(0.299, 0.587, 0.114);
+  float acA = max(dot(diffuseColor.rgb, acW), 0.02);
+  float acF = dot(reflectedLight.directDiffuse, acW) / acA;                    // light received, albedo divided out
+  float acK = 0.42;
+  float acX = max(0.0, acF - acK);
+  float acC = min(acF, acK) + acX / (1.0 + acX * 2.6);                         // asymptote ~0.8
+  vec3 acD = reflectedLight.directDiffuse * (acC / max(acF, 1e-3));
+  acD = mix(acD, diffuseColor.rgb * acC, 0.62 * smoothstep(acK * 0.5, acK * 2.2, acF));
+  reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, acD, uActor);
+  vec3 acV = normalize(-vGcView);
+  float acR = pow(1.0 - clamp(dot(normal, acV), 0.0, 1.0), 2.4);
+  float acDark = 1.0 - smoothstep(0.05, 0.42, acA);                            // full on dark robes, almost nothing on skin and bone
+  float acUp = 0.65 + 0.35 * normal.y;
+  reflectedLight.indirectDiffuse += uActor * uActorRim * ((diffuseColor.rgb * 0.6 + 0.09) * acR * acUp * (0.16 + 0.84 * acDark) * 0.62 + diffuseColor.rgb * (0.08 + 0.16 * acDark));
+}
+`;
+
 export interface GcShaderOptions {
+  /** Pass 25: character surfaces (heads, bodies, dress, kin anatomy). */
+  actor?: boolean;
   /** Vertical swell for water (needs >= 2 segments per tile). */
   wave?: boolean;
   /** Oil-slick iridescence on top of the base colour. */
@@ -232,8 +262,9 @@ export function applyGcShader<T extends THREE.Material>(material: T, opts: GcSha
       .replace('#include <common>', `#include <common>\n${HEADER}\n${SPECKLE}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${SIGHT}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${opts.oil ? OIL : ''}\n${opts.season ? SEASON_CODE[opts.season] : ''}\n${FRAG_SHIFT}`);
+    if (opts.actor) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${ACTOR}`);
   };
-  material.customProgramCacheKey = () => `gc-rolling-log-v9-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.season ?? ''}`;
+  material.customProgramCacheKey = () => `gc-rolling-log-v10-${opts.wave ? 'w' : ''}${opts.oil ? 'o' : ''}${opts.actor ? 'a' : ''}${opts.season ?? ''}`;
   return material;
 }
 

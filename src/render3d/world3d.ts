@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FrontierLayer } from './frontier';
 import { ATELIER_POS, atelierBuilt, homeTile, npcHome, npcUnlocked, reliquaryStage, TENT_SPOT } from '../data/unlocks';
-import { buildHead, disposeHead, headLookFor, setExpr, type Expr, type HeadLook } from './charHeads';
+import { moodFor, buildHead, disposeHead, headLookFor, setExpr, type Expr, type HeadLook } from './charHeads';
 import { buildAtelier, buildFieldPost } from './campModels';
 import { ITEMS, NPCS } from '../data/catalog';
 import {
@@ -37,7 +37,7 @@ import { fishDisplayLength, fishMesh } from './fishModels';
 import { isSea } from '../data/contentFauna';
 import { buildFurniture } from './furnitureModels';
 import { isCrawlerForm, seaMesh } from './creatureModels';
-import { getPoolTex, makeBlobShadow } from './gcMaterial';
+import { asActor, getPoolTex, makeBlobShadow } from './gcMaterial';
 import { SeaTentacles } from './seaTentacles';
 import { AmbientLife } from './ambientLife';
 import { villagerOuting, walkRoute } from '../state/outings';
@@ -50,7 +50,7 @@ import { loadModel, MODEL_NAMES, ModelName } from './models';
 import * as P from './propModels';
 import { Kit, Tone } from './proceduralModels';
 import { buildTree } from './orchardModels';
-import { hatMount, dressUp, twinDress, type Dress } from './npcDress';
+import { hatMount, dressUp } from './npcDress';
 import { isTreeProp, treeReady, treeSpeciesOf, treeYoung } from '../data/orchard';
 import { SeasonFx } from './seasonFx';
 import { WeatherFx } from './weatherFx';
@@ -556,17 +556,18 @@ export class World3D {
     let twin: THREE.Object3D | undefined;
     let limbs: Limbs | undefined, twinLimbs: Limbs | undefined;
     if (def.id === 'wisp') body.add(buildWisp());
-    else { const rb = rigBody(this.inst('villager')); limbs = rb.limbs; body.add(rb.root, buildHead(headLookFor(def.id)), this.dress(dressUp(def), limbs)); }
+    else { const rb = rigBody(this.inst('villager')); limbs = rb.limbs; body.add(rb.root, buildHead(headLookFor(def.id)), this.dress(dressUp(def, false, (n) => this.inst(n), limbs), limbs)); }
     body.scale.setScalar(1.1);
     group.add(body);
     if (vis?.twin) {
       twin = new THREE.Group();
       const rb = rigBody(this.inst('villager')); twinLimbs = rb.limbs;
-      twin.add(rb.root, buildHead(headLookFor(def.id, true)), this.dress(dressUp(def, twinDress(def.id, vis.twin as Dress)), twinLimbs));
+      twin.add(rb.root, buildHead(headLookFor(def.id, true)), this.dress(dressUp(def, true, (n) => this.inst(n), twinLimbs), twinLimbs));
       twin.scale.setScalar(1.0);
       body.position.x = -0.42; twin.position.x = 0.42;
       group.add(twin);
     }
+    asActor(group);
     if (vis?.stall) group.add(buildStall(vis.stall));
     if (def.id === 'wisp') {
       const pool = new THREE.Mesh(new THREE.CircleGeometry(2.4, 20), applyGcShader(new THREE.MeshBasicMaterial({ map: getPoolTex(), color: '#bfe8ff', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })));
@@ -617,7 +618,7 @@ export class World3D {
     // Brass lantern in the right hand (+X side when facing +Z is -X; keep it on the camera-visible side)
     this.lantern = new THREE.Group();
     const lk = new Kit();
-    lk.box([0.2, 0.05, 0.2], [0, 0.0, 0], '#9e8647').box([0.14, 0.2, 0.14], [0, 0.12, 0], '#ffd877').box([0.2, 0.05, 0.2], [0, 0.25, 0], '#9e8647').box([0.03, 0.2, 0.03], [0, 0.36, 0], '#6b4528').box([0.02, 0.3, 0.02], [0, 0.1, -0.2], '#6b4528', [0.6, 0, 0]);
+    lk.box([0.2, 0.05, 0.2], [0, 0.0, 0], '#9e8647').box([0.14, 0.2, 0.14], [0, 0.12, 0], '#ffd877').box([0.2, 0.05, 0.2], [0, 0.25, 0], '#9e8647').box([0.03, 0.2, 0.03], [0, 0.36, 0], '#6b4528');
     const lm = lk.build(); lm.position.y = -0.3;            // grip at the bail: the lantern hangs below the hand
     this.lantern.add(lm); this.lantern.scale.setScalar(0.8); // Pass 24: smaller, so the base clears the boots and the ground
     this.lantern.position.set(-0.29, 0.34, 0.1);            // the -X hand, in body space
@@ -634,6 +635,7 @@ export class World3D {
     this.toolRod.position.set(0.3, 0.36, 0.2); this.toolNet.position.set(0.3, 0.06, 0.12);
     this.toolShovel.position.set(0.3, 0.06, 0.12); this.toolAxe.position.set(0.3, 0.06, 0.12);
     for (const tl of [this.toolRod, this.toolNet, this.toolShovel, this.toolAxe]) toLimb(this.playerLimbs, 'armP', tl);
+    asActor(body);
     visual.add(this.travFx.pole);
     group.add(visual);
     this.scene.add(group);
@@ -775,6 +777,10 @@ export class World3D {
     // an overcast day lights the lanterns a little earlier
     const night = peninsulaOn ? Math.min(1, sky.lantern + (1 - Math.min(1, wl.lightMul)) * 0.55) : sky.lantern;
 
+    // Pass 25: the character lighting block follows the night (soft knee on lamps, moonlit rim/fill), plus a little fill as Dread darkens the day
+    gcUniforms.uActor.value = Math.max(night, d01 * 0.4);
+    gcUniforms.uActorRim.value.set('#b9c6da').lerp(this.tmpCol.set('#9f8fe6'), d01);
+
     // --- player actor
     const p = this.player;
     const ph = loc === 'peninsula' ? (rc.playerH ?? tileHeight(state.playerX, state.playerY)) : 0;
@@ -806,7 +812,7 @@ export class World3D {
       const sw = wantMove ? Math.sin(walkPhase) * stride : 0, br = Math.sin(t * 2 + 0.4);
       const tool = state.activeTool, holds = tool === 'rod' || tool === 'net' || tool === 'shovel' || tool === 'axe';
       const swingT = rc.netSwingTimer > 0 ? Math.sin(((0.25 - rc.netSwingTimer) * 4) * Math.PI) : 0;
-      let pp: Pose = { legN: sw * 0.62, legP: -sw * 0.62, armN: 0.5 - sw * 0.1 + br * 0.02, armP: holds ? 0.55 + sw * 0.12 + swingT * 1.1 : sw * 0.55 + br * 0.03, spreadN: 0.1, spreadP: 0.04 + Math.abs(br) * 0.02 };
+      let pp: Pose = { legN: sw * 0.62, legP: -sw * 0.62, armN: 0.62 - sw * 0.1 + br * 0.02, armP: holds ? 0.55 + sw * 0.12 + swingT * 1.1 : sw * 0.55 + br * 0.03, spreadN: 0.3, spreadP: 0.04 + Math.abs(br) * 0.02 };
       if (sb > 0.01) pp = skidPose(pp, sb, rc.playerSkidKind === 2);
       if (rc.fishing.active) { pp.armP = 0.95 + Math.sin(t * 1.3) * 0.04; pp.armN = 0.75; }
       if (rc.seated) { pp.legN = pp.legP = 1.45; pp.armN = 0.45; pp.armP = 0.4; }
@@ -814,7 +820,7 @@ export class World3D {
       if (tvp && tvp.kind === 'ladder') { const c = Math.sin(tvp.p * 14); pp.armN = 2.7 + c * 0.35; pp.armP = 2.7 - c * 0.35; pp.legN = 0.5 + c * 0.45; pp.legP = 0.5 - c * 0.45; }
       if (tvp && tvp.kind === 'vault') { pp.armN = pp.armP = 1.1; pp.legN = 0.6 - tvp.p * 0.9; pp.legP = -0.2 + tvp.p * 0.9; }
       pose(this.playerLimbs, pp, 1 - Math.exp(-dt * 16));
-      this.faceExpr(p, t, state.dread / 100, rc.fishing.active && rc.fishing.phase === 'result' ? 'happy' : rc.seated ? 'happy' : state.dread > 72 ? 'worried' : 'neutral');
+      this.faceExpr(p, t, state.dread / 100, moodFor({ dread01: state.dread / 100, happy: (rc.fishing.active && rc.fishing.phase === 'result') || !!rc.seated }));
       // the lantern hangs plumb from the hand and swings a little with the stride
       const an = this.playerLimbs.armN.rotation;
       const swingBlend = mb * (1 - sb);
@@ -1395,7 +1401,7 @@ export class World3D {
       if (a.wisp) { y = 0.35 + Math.sin(t * 1.3 + a.seed) * 0.14; rx = 0; rz = Math.sin(t * 0.8) * 0.06; }
       if (def.id === 'gideon' && performanceOn(state.minuteOfDay) && !moving) { rz = Math.sin(t * 3.2 + a.seed) * 0.16; y += Math.abs(Math.sin(t * 3.2)) * 0.03; }
       // blinking: quick and together at low Dread; slower, with one eye lagging, as Dread rises
-      this.faceExpr(a, t, dread01, averting || dread01 > 0.72 ? 'worried' : (a.nod ?? 0) > 0.05 || sp.kind === 'hum' || sp.kind === 'chant' ? 'happy' : 'neutral');
+      this.faceExpr(a, t, dread01, moodFor({ dread01, averting, happy: (a.nod ?? 0) > 0.05 || sp.kind === 'hum' || sp.kind === 'chant' }));
       // awareness body language
       if (a.nod && a.nod > 0) rx += Math.sin((a.nod / 0.7) * Math.PI) * 0.16;
       if (watching && !moving) { rx += 0.06 + Math.sin(t * 0.7 + a.seed) * 0.02; }
@@ -1444,6 +1450,7 @@ export class World3D {
         const sl = g.getObjectByName(`sleeve${side}`);
         if (sl) { sl.removeFromParent(); toLimb(this.playerLimbs, side === 'N' ? 'armN' : 'armP', sl); this.wearSleeves.push(sl); }
       }
+      asActor(this.player.body);
       this.defCloak.visible = !c; this.defHat.visible = !h && this.passportHair === 'cap';
     }
     for (const r of this.rugs) {

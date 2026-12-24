@@ -11,6 +11,21 @@ export function gcVertexMaterial(): THREE.MeshLambertMaterial {
   return shared;
 }
 
+/**
+ * Characters use the same vertex-coloured Lambert plus the actor block of gcShader (soft knee on close lamps, moonlit rim and fill).
+ * Still one shared instance, still no textures, specular or PBR; world props keep `gcVertexMaterial()`.
+ */
+let actor: THREE.MeshLambertMaterial | null = null;
+export function gcActorMaterial(): THREE.MeshLambertMaterial {
+  actor ??= applyGcShader(new THREE.MeshLambertMaterial({ vertexColors: true }), { actor: true });
+  return actor;
+}
+/** Move every plain vertex-coloured mesh under a character onto the actor material (dress kits, wearables, body shells). */
+export function asActor<T extends THREE.Object3D>(root: T): T {
+  root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.material === shared) m.material = gcActorMaterial(); });
+  return root;
+}
+
 /** Crisp painted-texture helper: every GC texture is 64x64 or 128x128 with NearestFilter. */
 export function gcTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   const size = canvas.width;

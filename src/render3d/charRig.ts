@@ -1,19 +1,19 @@
 import * as THREE from 'three';
+import rig from './recipes/rig.json';
 
 /**
  * Character rig: splits the shared villager body (baked GLB or its procedural twin, one merged mesh either way) into a core
  * and four limbs that swing about a shoulder / hip pivot. No skinning and no extra bake data: every recipe op is its own
  * closed shell, so triangles are grouped into shells by shared vertex positions and each shell is classified by its centre.
  * Arms are shells at |x| > ARM_X between hip and collar height; legs are shells whose centre sits below LEG_Y.
+ * Pivots, bands and attachment sockets live in `recipes/rig.json`, shared with the recipe scripts.
  * Keep `scripts/recipes/gen.mjs` within these bands (see the villager notes there).
  */
 export type Limb = 'armN' | 'armP' | 'legN' | 'legP';
 type Part = Limb | 'core';
 /** Pivots in body space (body origin on the ground, front +Z). N = the -X side (the character's right hand), P = +X. */
-export const PIVOT: Record<Limb, [number, number, number]> = {
-  armN: [-0.235, 0.655, 0], armP: [0.235, 0.655, 0], legN: [-0.1, 0.36, 0], legP: [0.1, 0.36, 0],
-};
-const ARM_X = 0.2, LEG_Y = 0.3, ARM_Y0 = 0.28, ARM_Y1 = 0.72;
+export const PIVOT = rig.limbs.pivot as Record<Limb, [number, number, number]>;
+const ARM_X = rig.limbs.armX, LEG_Y = rig.limbs.legY, [ARM_Y0, ARM_Y1] = rig.limbs.armY;
 export type Limbs = Record<Limb, THREE.Group>;
 
 const cache = new Map<string, Record<Part, THREE.BufferGeometry | null>>();

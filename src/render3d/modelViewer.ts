@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { gcVertexMaterial, makeBlobShadow } from './gcMaterial';
 import { setGcLook } from './gcShader';
+import { galleryPalette, tintKin } from './kinRig';
 import { loadModel, MODEL_NAMES, ModelSource } from './models';
 
 /**
  * Dev/CI-only gallery (models.html): lays out every prop under the GC camera rig
- * so scripts/verify_3d.mjs can screenshot them.   ?source=auto|glb|procedural
+ * so scripts/verify_3d.mjs can screenshot them.   ?source=auto|glb|procedural&only=<name prefix> (frames just those, e.g. only=kin_)
  */
 const params = new URLSearchParams(location.search);
+const only = params.get('only') ?? '';
+const names = MODEL_NAMES.filter((n) => n.startsWith(only));
 const prefer = (params.get('source') ?? 'auto') as 'auto' | ModelSource;
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
@@ -46,7 +49,7 @@ function frame(): void {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h);
   camera.aspect = w / h;
-  const dist = (w / h < 1 ? 15 : 10.5) * 1.0;
+  const dist = only ? (w / h < 1 ? 10 : 7.5) : w / h < 1 ? 15 : 10.5;
   camera.position.set(0, Math.sin(PITCH) * dist, Math.cos(PITCH) * dist + 0.4);
   camera.lookAt(0, 0.5, 0.4);
   camera.updateProjectionMatrix();
@@ -54,15 +57,16 @@ function frame(): void {
 }
 
 const report: Record<string, ModelSource> = {};
-const cols = window.innerWidth / window.innerHeight < 1 ? 2 : 3;
-const gap = 3.1;
-await Promise.all(MODEL_NAMES.map(async (name, i) => {
+const cols = window.innerWidth / window.innerHeight < 1 ? 2 : only ? 4 : 3;
+const gap = only ? 1.5 : 3.1;
+await Promise.all(names.map(async (name, i) => {
   const { object, source } = await loadModel(name, prefer);
   report[name] = source;
   const col = i % cols, row = Math.floor(i / cols);
-  const rows = Math.ceil(MODEL_NAMES.length / cols);
+  const rows = Math.ceil(names.length / cols);
   object.position.set((col - (cols - 1) / 2) * gap, 0, (row - (rows - 1) / 2) * gap);
   if (name === 'dock') object.rotation.y = Math.PI / 2;
+  if (name.startsWith('kin_')) object.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry = tintKin(m.geometry, galleryPalette(name)); });
   scene.add(object);
   const shadow = makeBlobShadow(name === 'villager' ? 0.4 : 0.8);
   shadow.position.set(object.position.x, 0.012, object.position.z);
